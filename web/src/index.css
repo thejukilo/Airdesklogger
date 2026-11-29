@@ -17,6 +17,23 @@ body {
 }
 
 /*
+ * iOS Safari zooms the whole page in whenever a focused text field has a
+ * font-size below 16px, and does not zoom back out — which left the sign-in
+ * form magnified and the next page shifted out of frame. Force every text-entry
+ * control to at least 16px on phones (where the auto-zoom happens); larger
+ * screens keep the denser type. This changes only the control's own text, never
+ * the surrounding layout, and leaves pinch-zoom available (we never set
+ * maximum-scale). type=checkbox/radio/range are excluded as they have no text.
+ */
+@media (max-width: 767px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
+
+/*
  * Safe-area insets for the native app (notch / status bar / home indicator).
  * env(safe-area-inset-*) is 0 on the web, so these are harmless there and only
  * take effect inside the Capacitor WebView (viewport-fit=cover is set in the
