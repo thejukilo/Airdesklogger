@@ -652,6 +652,9 @@ export function NewEntry() {
   // The endorsements/tags picker is collapsed by default; only active tags and
   // their value inputs show until the pilot opens it to add one.
   const [tagsOpen, setTagsOpen] = useState(false);
+  // Whether the looked-up aircraft's model/engine summary is expanded for manual
+  // editing (the "Edit" affordance on the summary line).
+  const [editAircraft, setEditAircraft] = useState(false);
   // Set true by the "Save & Next" button just before submit, so a successful
   // save re-opens a fresh form (carrying the aircraft and pilot) instead of
   // navigating away.
@@ -902,11 +905,18 @@ export function NewEntry() {
     return () => clearTimeout(t);
   }, [reg]);
 
+  // A new registration starts in the collapsed (summary) view, not edit mode.
+  useEffect(() => { setEditAircraft(false); }, [reg]);
+
   // If the registration is known and the chosen category is not one the type
   // allows (a motor-glider permits aeroplane or sailplane), warn and block: the
   // registration is authoritative for the category.
   const categoryMismatch = regAllowed.length > 0 && !regAllowed.includes(f.category);
   const aircraftNotFound = aircraftMsg === "Not found; enter the type manually.";
+  // The registration matched a known aircraft: its model/engine/category are
+  // filled in, so they collapse into a summary line (expandable via "Edit").
+  const aircraftFound = !simulator && !categoryMismatch && Boolean(aircraftMsg) && !aircraftNotFound;
+  const showAircraftSummary = aircraftFound && f.makeModelVariant.trim() !== "" && !editAircraft;
 
   // EASA times the flight from first movement (block) for aeroplanes, but from
   // rotor start to rotor stop for helicopters (AMC1 FCL.050 (g)). Balloons log
@@ -1221,97 +1231,139 @@ export function NewEntry() {
           </FormCard>
         )}
 
-        {/* ── Card 1: aircraft identity + route + times ── */}
-        <FormCard
-          title="Aircraft &amp; route"
-          right={!simulator && !categoryMismatch && aircraftMsg && !aircraftNotFound ? <Pill tone="green">Aircraft found</Pill> : undefined}
-        >
+        {/* ── Card 1: aircraft identity ── */}
+        <FormCard title="Aircraft">
           <div className="space-y-4">
             <div>
-              <Field label="Aircraft registration" mono value={f.registration} onChange={(e) => set("registration", e.target.value)} autoCapitalize="characters" autoCorrect="off" spellCheck={false} placeholder="e.g. HB-SGZ" required />
+              <label className="mb-1 block font-mono text-[11px] font-semibold uppercase tracking-wider text-slate-500">Aircraft registration</label>
+              <div className="relative">
+                <input
+                  aria-label="Aircraft registration"
+                  value={f.registration}
+                  onChange={(e) => set("registration", e.target.value)}
+                  autoCapitalize="characters"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  placeholder="e.g. HB-SGZ"
+                  required
+                  className="block min-h-[2.25rem] w-full appearance-none rounded-md border border-slate-200 bg-white px-2.5 pr-9 font-mono text-sm tracking-wide outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
+                />
+                {aircraftFound && (
+                  <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-3 flex items-center font-semibold text-emerald-600">✓</span>
+                )}
+              </div>
               {!simulator && !categoryMismatch && aircraftNotFound && (
                 <p className="mt-1 text-xs text-amber-600">{aircraftMsg}</p>
               )}
             </div>
-            <div>
-              <div className="mb-1 flex items-baseline justify-between gap-2">
-                <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Make / model / variant</span>
-                {f.makeModelVariant && <span className="truncate text-xs font-medium text-brand-700">{CATEGORY_LABELS[f.category]}</span>}
+
+            {/* The matched aircraft's model/engine/category collapse into one
+                summary line; "Edit" reveals the fields to override them. */}
+            {showAircraftSummary ? (
+              <div className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2.5">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="truncate text-sm font-semibold text-slate-800">{f.makeModelVariant}</div>
+                    <div className="mt-0.5 text-xs text-slate-500">
+                      {[isPowered ? (f.engineClass === "ME" ? "Multi-engine" : "Single-engine") : null, CATEGORY_LABELS[f.category]].filter(Boolean).join(" · ")}
+                    </div>
+                  </div>
+                  <button type="button" onClick={() => setEditAircraft(true)} className="shrink-0 text-xs font-medium text-brand-600 hover:text-brand-700">
+                    Edit
+                  </button>
+                </div>
               </div>
-              <input
-                aria-label="Make / model / variant"
-                value={f.makeModelVariant}
-                onChange={(e) => set("makeModelVariant", e.target.value)}
-                required
-                placeholder="Auto-filled from the registration"
-                className="block min-h-[2.25rem] w-full appearance-none rounded-md border border-slate-200 bg-white px-2.5 text-sm outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
-              />
-            </div>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              {isPowered && (
-                <Select label="Engine class" value={f.engineClass} onChange={(e) => set("engineClass", e.target.value)}>
-                  <option value="SE">Single-engine</option>
-                  <option value="ME">Multi-engine</option>
-                </Select>
-              )}
-              {isPowered && (
-                <label className="flex items-end gap-2 pb-2 text-sm">
+            ) : (
+              <div className="space-y-3">
+                <div>
+                  <div className="mb-1 flex items-baseline justify-between gap-2">
+                    <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Make / model / variant</span>
+                    {f.makeModelVariant && <span className="truncate text-xs font-medium text-brand-700">{CATEGORY_LABELS[f.category]}</span>}
+                  </div>
                   <input
-                    type="checkbox"
-                    checked={f.multiPilot}
-                    onChange={(e) => {
-                      const checked = e.target.checked;
-                      // Back to a crew of two when multi-pilot is cleared; the
-                      // logged time returns to the full block for a series, else
-                      // it is hidden and reset.
-                      setF((prev) => ({
-                        ...prev,
-                        multiPilot: checked,
-                        crewSize: checked ? prev.crewSize : 2,
-                        seriesTime: checked
-                          ? prev.seriesTime
-                          : prev.attributes.includes("series_of_flights") && computedBlock > 0
-                            ? fmtHHMM(computedBlock)
-                            : "",
-                      }));
-                    }}
+                    aria-label="Make / model / variant"
+                    value={f.makeModelVariant}
+                    onChange={(e) => set("makeModelVariant", e.target.value)}
+                    required
+                    placeholder="Auto-filled from the registration"
+                    className="block min-h-[2.25rem] w-full appearance-none rounded-md border border-slate-200 bg-white px-2.5 text-sm outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
                   />
-                  Multi-pilot operation
-                </label>
-              )}
-              {isPowered && f.multiPilot && (
-                <Select
-                  label="Operating crew"
-                  value={String(f.crewSize)}
+                </div>
+                {isPowered && (
+                  <Select label="Engine class" value={f.engineClass} onChange={(e) => set("engineClass", e.target.value)}>
+                    <option value="SE">Single-engine</option>
+                    <option value="ME">Multi-engine</option>
+                  </Select>
+                )}
+                {aircraftFound && (
+                  <button type="button" onClick={() => setEditAircraft(false)} className="text-xs font-medium text-slate-500 hover:text-slate-700">
+                    Done
+                  </button>
+                )}
+              </div>
+            )}
+
+            {isPowered && (
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={f.multiPilot}
                   onChange={(e) => {
-                    // Recompute the logged time to the new crew share so the field
-                    // tracks the selected crew (it is pre-filled, not left stale).
-                    const crew = Number(e.target.value);
-                    const share =
-                      crew === 3 ? Math.round((computedBlock * 2) / 3)
-                      : crew === 4 ? Math.round(computedBlock / 2)
-                      : computedBlock;
-                    setF((prev) => ({ ...prev, crewSize: crew, seriesTime: computedBlock > 0 ? fmtHHMM(share) : "" }));
+                    const checked = e.target.checked;
+                    // Back to a crew of two when multi-pilot is cleared; the logged
+                    // time returns to the full block for a series, else it is reset.
+                    setF((prev) => ({
+                      ...prev,
+                      multiPilot: checked,
+                      crewSize: checked ? prev.crewSize : 2,
+                      seriesTime: checked
+                        ? prev.seriesTime
+                        : prev.attributes.includes("series_of_flights") && computedBlock > 0
+                          ? fmtHHMM(computedBlock)
+                          : "",
+                    }));
                   }}
-                >
-                  <option value="2">2 pilots (standard — full time)</option>
-                  <option value="3">3 pilots (augmented — each logs ⅔)</option>
-                  <option value="4">4 pilots (augmented — each logs ½)</option>
-                </Select>
-              )}
-            </div>
+                />
+                Multi-pilot operation
+              </label>
+            )}
+            {isPowered && f.multiPilot && (
+              <Select
+                label="Operating crew"
+                value={String(f.crewSize)}
+                onChange={(e) => {
+                  // Recompute the logged time to the new crew share so the field
+                  // tracks the selected crew (it is pre-filled, not left stale).
+                  const crew = Number(e.target.value);
+                  const share =
+                    crew === 3 ? Math.round((computedBlock * 2) / 3)
+                    : crew === 4 ? Math.round(computedBlock / 2)
+                    : computedBlock;
+                  setF((prev) => ({ ...prev, crewSize: crew, seriesTime: computedBlock > 0 ? fmtHHMM(share) : "" }));
+                }}
+              >
+                <option value="2">2 pilots (standard — full time)</option>
+                <option value="3">3 pilots (augmented — each logs ⅔)</option>
+                <option value="4">4 pilots (augmented — each logs ½)</option>
+              </Select>
+            )}
+          </div>
+        </FormCard>
 
-            <div className="flex items-center justify-between gap-2 pt-1">
-              <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Route &amp; times</span>
-              <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                Format
-                <select value={timeMode} onChange={(e) => setTimeMode(e.target.value as TimeMode)} className="rounded border border-slate-200 bg-white px-1.5 py-0.5 font-mono text-xs normal-case tracking-normal">
-                  <option value="utc">UTC</option>
-                  {!isBalloon && <option value="local">Local</option>}
-                </select>
-              </span>
-            </div>
-
+        {/* ── Card 2: route + times ── */}
+        <FormCard
+          title="Route &amp; times"
+          right={
+            <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+              Format
+              <select value={timeMode} onChange={(e) => setTimeMode(e.target.value as TimeMode)} className="rounded border border-slate-200 bg-white px-1.5 py-0.5 font-mono text-xs normal-case tracking-normal">
+                <option value="utc">UTC</option>
+                {!isBalloon && <option value="local">Local</option>}
+              </select>
+            </span>
+          }
+        >
+          <div className="space-y-4">
             <Field label="Date of flight" type="date" max={today} value={f.date} onChange={(e) => set("date", e.target.value)} mono required />
 
             <div className="flex items-start gap-1.5">
