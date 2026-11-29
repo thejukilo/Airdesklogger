@@ -1312,6 +1312,8 @@ export function NewEntry() {
               </span>
             </div>
 
+            <Field label="Date of flight" type="date" max={today} value={f.date} onChange={(e) => set("date", e.target.value)} mono required />
+
             <div className="flex items-start gap-1.5">
               <div className="min-w-0 flex-1">
                 {isBalloon ? (
@@ -1410,17 +1412,14 @@ export function NewEntry() {
         {/* ── Card 2: crew, rules, landings ── */}
         <FormCard title="Crew &amp; rules">
           <div className="space-y-4">
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Field label="Date of flight" type="date" max={today} value={f.date} onChange={(e) => set("date", e.target.value)} mono required />
-              <Field
-                label={isDual ? "Name of PIC (flight instructor)" : "Name of PIC"}
-                mono
-                value={f.picName}
-                onChange={(e) => set("picName", e.target.value)}
-                hint={isDual ? "On a dual flight enter the instructor's name, not SELF." : undefined}
-                required
-              />
-            </div>
+            <Field
+              label={isDual ? "Name of PIC (flight instructor)" : "Name of PIC"}
+              mono
+              value={f.picName}
+              onChange={(e) => set("picName", e.target.value)}
+              hint={isDual ? "On a dual flight enter the instructor's name, not SELF." : undefined}
+              required
+            />
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <Select label="Pilot function" value={f.pilotFunction} onChange={(e) => set("pilotFunction", e.target.value)}>
