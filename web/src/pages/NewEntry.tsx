@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import * as api from "../api";
 import { Button, Field, NumberStepperField, Pill, Select } from "../components/ui";
@@ -682,6 +683,81 @@ function migrateLegacyDetails(attrs: string[], d?: api.AttributeDetails): api.At
   delete out.hecLevel;
   delete out.hoistCycles;
   return out;
+}
+
+/**
+ * A select rendered as a full-width trigger (styled like the other dropdowns)
+ * that opens a bottom-sheet picker, so a long regulated option list is chosen
+ * with one tap on mobile instead of a cramped native popover. Option labels are
+ * passed through verbatim.
+ */
+function BottomSheetSelect({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  options: ReadonlyArray<{ value: string; label: string }>;
+  onChange: (v: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const current = options.find((o) => o.value === value);
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [open]);
+  return (
+    <div>
+      <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-500">{label}</label>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="flex min-h-[2.25rem] w-full items-center justify-between gap-2 rounded-md border border-slate-200 bg-white px-2.5 text-left text-sm outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
+      >
+        <span className="truncate text-slate-800">{current?.label ?? "Select…"}</span>
+        <svg viewBox="0 0 20 20" className="h-4 w-4 shrink-0 text-slate-400" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+          <path d="M6 8l4 4 4-4" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </button>
+      {open && createPortal(
+        <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center" role="dialog" aria-modal="true" aria-label={label}>
+          <button type="button" aria-label="Close" onClick={() => setOpen(false)} className="absolute inset-0 bg-slate-900/40" />
+          <div className="relative z-10 flex max-h-[80vh] w-full flex-col overflow-hidden rounded-t-2xl bg-white shadow-xl sm:max-w-sm sm:rounded-2xl">
+            <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
+              <span className="text-sm font-semibold text-slate-800">{label}</span>
+              <button type="button" onClick={() => setOpen(false)} className="rounded px-2 py-1 text-sm font-medium text-slate-500 hover:bg-slate-100">Close</button>
+            </div>
+            <ul className="overflow-y-auto overscroll-contain pb-[env(safe-area-inset-bottom)]">
+              {options.map((o) => {
+                const active = o.value === value;
+                return (
+                  <li key={o.value}>
+                    <button
+                      type="button"
+                      onClick={() => { onChange(o.value); setOpen(false); }}
+                      className={`flex w-full items-center justify-between gap-3 px-4 py-3 text-left text-sm hover:bg-slate-50 ${active ? "font-semibold text-brand-700" : "text-slate-700"}`}
+                    >
+                      <span>{o.label}</span>
+                      {active && (
+                        <svg viewBox="0 0 20 20" className="h-4 w-4 shrink-0 text-brand-600" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                          <path d="M5 10l3 3 7-7" strokeLinecap="round" strokeLinejoin="round" />
+                        </svg>
+                      )}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        </div>,
+        document.body,
+      )}
+    </div>
+  );
 }
 
 export function NewEntry() {
@@ -1592,6 +1668,12 @@ export function NewEntry() {
         {/* ── Card 2: crew, rules, landings ── */}
         <FormCard title="Crew &amp; rules">
           <div className="space-y-4">
+            <BottomSheetSelect
+              label="Pilot function"
+              value={f.pilotFunction}
+              options={functionOptions.map((o) => ({ value: o.key, label: o.label }))}
+              onChange={(v) => set("pilotFunction", v)}
+            />
             <Field
               label={isDual ? "Name of PIC (flight instructor)" : "Name of PIC"}
               mono
@@ -1601,23 +1683,6 @@ export function NewEntry() {
               required
             />
 
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Select label="Pilot function" value={f.pilotFunction} onChange={(e) => set("pilotFunction", e.target.value)}>
-                {functionOptions.map((o) => (
-                  <option key={o.key} value={o.key}>
-                    {o.label}
-                  </option>
-                ))}
-              </Select>
-              {isPowered && (
-                <Select label="Operating role" value={f.operatingRole} onChange={(e) => set("operatingRole", e.target.value)}>
-                  <option value="">Not recorded (single pilot)</option>
-                  <option value="PILOT_FLYING">Pilot flying</option>
-                  <option value="PILOT_MONITORING">Pilot monitoring</option>
-                </Select>
-              )}
-            </div>
-
             {isSafety && (
               <label className="flex items-center gap-2 text-sm">
                 <input type="checkbox" checked={f.tookControl} onChange={(e) => set("tookControl", e.target.checked)} />
@@ -1625,49 +1690,58 @@ export function NewEntry() {
               </label>
             )}
 
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              {isPowered && (
-                <Select
-                  label="Flight rules"
-                  value={f.flightRules}
-                  onChange={(e) => {
-                    const v = e.target.value;
-                    // A changed-in-flight (Y/Z) flight is marked with the yz_flight
-                    // attribute so the record and export show only the IFR portion.
-                    setF((prev) => ({
-                      ...prev,
-                      flightRules: v,
-                      attributes:
-                        v === "MIXED"
-                          ? prev.attributes.includes("yz_flight")
-                            ? prev.attributes
-                            : [...prev.attributes, "yz_flight"]
-                          : prev.attributes.filter((a) => a !== "yz_flight"),
-                    }));
-                  }}
-                >
-                  <option value="VFR">VFR</option>
-                  <option value="IFR">IFR</option>
-                  <option value="MIXED">Part IFR, part VFR (changed in flight)</option>
-                </Select>
-              )}
-              {isSailplane && (
-                <Select label="Launch method" value={f.launchMethod} onChange={(e) => set("launchMethod", e.target.value)}>
-                  <option value="">Not recorded</option>
-                  <option value="WINCH">Winch</option>
-                  <option value="AEROTOW">Aerotow</option>
-                  <option value="SELF_LAUNCH">Self-launch</option>
-                  <option value="BUNGEE">Bungee</option>
-                  <option value="CAR_TOW">Car tow</option>
-                </Select>
-              )}
-              {isBalloon && (
-                <Select label="Flight type" value={f.balloonFlightType} onChange={(e) => set("balloonFlightType", e.target.value)}>
-                  <option value="">Not recorded</option>
-                  <option value="FREE">Free flight</option>
-                  <option value="TETHERED">Tethered flight</option>
-                </Select>
-              )}
+            {isPowered && (
+              <Select label="Operating role" value={f.operatingRole} onChange={(e) => set("operatingRole", e.target.value)}>
+                <option value="">Not recorded (single pilot)</option>
+                <option value="PILOT_FLYING">Pilot flying</option>
+                <option value="PILOT_MONITORING">Pilot monitoring</option>
+              </Select>
+            )}
+
+            <hr className="border-t border-slate-200" />
+
+            {isPowered && (
+              <Select
+                label="Flight rules"
+                value={f.flightRules}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  // A changed-in-flight (Y/Z) flight is marked with the yz_flight
+                  // attribute so the record and export show only the IFR portion.
+                  setF((prev) => ({
+                    ...prev,
+                    flightRules: v,
+                    attributes:
+                      v === "MIXED"
+                        ? prev.attributes.includes("yz_flight")
+                          ? prev.attributes
+                          : [...prev.attributes, "yz_flight"]
+                        : prev.attributes.filter((a) => a !== "yz_flight"),
+                  }));
+                }}
+              >
+                <option value="VFR">VFR</option>
+                <option value="IFR">IFR</option>
+                <option value="MIXED">Part IFR, part VFR (changed in flight)</option>
+              </Select>
+            )}
+            {isSailplane && (
+              <Select label="Launch method" value={f.launchMethod} onChange={(e) => set("launchMethod", e.target.value)}>
+                <option value="">Not recorded</option>
+                <option value="WINCH">Winch</option>
+                <option value="AEROTOW">Aerotow</option>
+                <option value="SELF_LAUNCH">Self-launch</option>
+                <option value="BUNGEE">Bungee</option>
+                <option value="CAR_TOW">Car tow</option>
+              </Select>
+            )}
+            {isBalloon && (
+              <Select label="Flight type" value={f.balloonFlightType} onChange={(e) => set("balloonFlightType", e.target.value)}>
+                <option value="">Not recorded</option>
+                <option value="FREE">Free flight</option>
+                <option value="TETHERED">Tethered flight</option>
+              </Select>
+            )}
               {isBalloon && (
                 <Select
                   label="Balloon group"
@@ -1681,15 +1755,20 @@ export function NewEntry() {
                   <option value="D">Group D (over 10,500 m³)</option>
                 </Select>
               )}
-            </div>
 
             {isPowered && f.flightRules === "MIXED" && (
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="text-sm font-medium text-slate-700">Time flown under IFR</span>
-                  <AttrTimeInput value={f.ifrTime} onChange={(v) => set("ifrTime", v)} />
-                </div>
-                <p className={`mt-1 text-xs ${parseHHMM(f.ifrTime) > computedBlock ? "text-rose-600" : "text-slate-500"}`}>
+              <div className="rounded-md border border-slate-200 border-l-2 border-l-brand-400 bg-slate-50 p-3">
+                <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-500">Time flown under IFR</label>
+                <input
+                  aria-label="Time flown under IFR"
+                  inputMode="numeric"
+                  maxLength={5}
+                  placeholder="HH:MM"
+                  value={f.ifrTime}
+                  onChange={(e) => set("ifrTime", autoFormatHHMM(e.target.value))}
+                  className="block min-h-[2.25rem] w-32 rounded-md border border-slate-200 bg-white px-2.5 text-left text-sm font-mono tabular-nums tracking-wider outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
+                />
+                <p className={`mt-1.5 text-xs ${parseHHMM(f.ifrTime) > computedBlock ? "text-rose-600" : "text-slate-500"}`}>
                   {parseHHMM(f.ifrTime) > computedBlock
                     ? `Cannot exceed the flight time ${fmtHHMM(computedBlock)}.`
                     : `The part of the flight flown under IFR; the rest counts as VFR (max ${fmtHHMM(computedBlock) || "—"}).`}

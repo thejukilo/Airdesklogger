@@ -124,17 +124,17 @@ export function NumberStepperField({ label, value, onChange }: { label: string; 
   return (
     <label className="block">
       {label && <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-500">{label}</span>}
-      <span className="inline-flex h-[2.25rem] items-stretch overflow-hidden rounded-md border border-slate-200 bg-white">
-        <button type="button" aria-label={`${label}: decrease`} onClick={() => onChange(Math.max(0, value - 1))} className="w-8 border-r border-slate-200 bg-slate-50 text-lg font-semibold leading-none text-slate-600 hover:bg-slate-100">−</button>
+      <span className="inline-flex h-11 items-stretch overflow-hidden rounded-md border border-slate-200 bg-white">
+        <button type="button" aria-label={`${label}: decrease`} onClick={() => onChange(Math.max(0, value - 1))} disabled={value <= 0} className="w-11 border-r border-slate-200 bg-slate-50 text-lg font-semibold leading-none text-slate-600 hover:bg-slate-100 disabled:cursor-not-allowed disabled:text-slate-300 disabled:hover:bg-slate-50">−</button>
         <input
           type="number"
           min={0}
           inputMode="numeric"
           value={value || ""}
           onChange={(e) => onChange(Math.max(0, Number(e.target.value) || 0))}
-          className="w-10 border-0 bg-transparent text-center font-mono text-sm font-semibold outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+          className="w-12 border-0 bg-transparent text-center font-mono text-sm font-semibold tabular-nums outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
         />
-        <button type="button" aria-label={`${label}: increase`} onClick={() => onChange(value + 1)} className="w-8 border-l border-slate-200 bg-slate-50 text-lg font-semibold leading-none text-slate-600 hover:bg-slate-100">+</button>
+        <button type="button" aria-label={`${label}: increase`} onClick={() => onChange(value + 1)} className="w-11 border-l border-slate-200 bg-slate-50 text-lg font-semibold leading-none text-slate-600 hover:bg-slate-100">+</button>
       </span>
     </label>
   );
