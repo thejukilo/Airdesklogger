@@ -37,11 +37,11 @@ export function Field({
 }: { label: string; hint?: string; mono?: boolean } & InputHTMLAttributes<HTMLInputElement>) {
   return (
     <label className="block">
-      <span className={`mb-1 block text-[11px] font-semibold uppercase text-slate-500 ${mono ? "font-mono tracking-wider" : "tracking-wide"}`}>{label}</span>
+      <span className={`mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-500 ${mono ? "font-mono" : ""}`}>{label}</span>
       <input
         {...props}
         // min-height keeps empty native date/time inputs from collapsing on iOS.
-        className={`block min-h-[2.25rem] w-full appearance-none rounded-md border border-slate-200 bg-white px-2.5 text-sm outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500 ${
+        className={`block min-h-[2.25rem] w-full appearance-none rounded-md border border-slate-200 bg-white px-2.5 text-sm outline-none transition placeholder:text-slate-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500 ${
           mono ? "font-mono tracking-wide" : ""
         }`}
       />
@@ -58,15 +58,20 @@ export function Select({
 }: { label: string; children: ReactNode; mono?: boolean } & SelectHTMLAttributes<HTMLSelectElement>) {
   return (
     <label className="block">
-      <span className={`mb-1 block text-[11px] font-semibold uppercase text-slate-500 ${mono ? "font-mono tracking-wider" : "tracking-wide"}`}>{label}</span>
-      <select
-        {...props}
-        className={`min-h-[2.25rem] w-full rounded-md border border-slate-200 bg-white px-2 text-sm outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 ${
-          mono ? "font-mono" : ""
-        }`}
-      >
-        {children}
-      </select>
+      <span className={`mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-500 ${mono ? "font-mono" : ""}`}>{label}</span>
+      <div className="relative">
+        <select
+          {...props}
+          className={`min-h-[2.25rem] w-full appearance-none rounded-md border border-slate-200 bg-white pl-2.5 pr-8 text-sm outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 ${
+            mono ? "font-mono" : ""
+          }`}
+        >
+          {children}
+        </select>
+        <svg viewBox="0 0 20 20" className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+          <path d="M6 8l4 4 4-4" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </div>
     </label>
   );
 }

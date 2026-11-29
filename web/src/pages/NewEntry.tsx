@@ -48,7 +48,7 @@ function TimeField({ label, value, onChange, action }: { label: string; value: s
           if (c.length === 4 && !c.includes(":")) c = `${c.slice(0, 2)}:${c.slice(2)}`;
           onChange(c);
         }}
-        className="block min-h-[2.25rem] w-full rounded-md border border-slate-200 bg-white px-2.5 text-left text-sm font-mono tabular-nums tracking-wider outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
+        className="block min-h-[2.25rem] w-full rounded-md border border-slate-200 bg-white px-2.5 text-left text-sm font-mono tabular-nums tracking-wider outline-none transition placeholder:text-slate-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
       />
     </div>
   );
@@ -195,7 +195,7 @@ function AttrTimeInput({ value, onChange, placeholder = "HH:MM" }: { value: stri
       value={value}
       onChange={(e) => onChange(autoFormatHHMM(e.target.value))}
       placeholder={placeholder}
-      className="block min-h-[2.25rem] w-32 rounded-md border border-slate-200 bg-white px-2.5 text-left text-sm font-mono tabular-nums tracking-wider outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
+      className="block min-h-[2.25rem] w-32 rounded-md border border-slate-200 bg-white px-2.5 text-left text-sm font-mono tabular-nums tracking-wider outline-none transition placeholder:text-slate-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
     />
   );
 }
@@ -729,14 +729,14 @@ function BottomSheetSelect({
   }, [open]);
   return (
     <div>
-      <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-500">{label}</label>
+      <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-500">{label}</label>
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="flex min-h-[2.25rem] w-full items-center justify-between gap-2 rounded-md border border-slate-200 bg-white px-2.5 text-left text-sm outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
+        className="flex min-h-[2.25rem] w-full items-center justify-between gap-2 rounded-md border border-slate-200 bg-white px-2.5 text-left text-sm outline-none transition placeholder:text-slate-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
       >
         <span className="truncate text-slate-800">{current?.label ?? "Select…"}</span>
-        <svg viewBox="0 0 20 20" className="h-4 w-4 shrink-0 text-slate-400" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+        <svg viewBox="0 0 20 20" className="h-4 w-4 shrink-0 text-slate-500" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
           <path d="M6 8l4 4 4-4" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
       </button>
@@ -1044,6 +1044,9 @@ export function NewEntry() {
             );
             return {
               ...prev,
+              // Canonicalise to the stored registration (proper hyphenation and
+              // case) so "hbsgz", "HBSGZ" and "hb-sgz" all settle on "HB-SGZ".
+              registration: match.registration || prev.registration,
               makeModelVariant: match.model || prev.makeModelVariant,
               category: next,
               // More than one engine means multi-engine; a known single engine
@@ -1310,28 +1313,35 @@ export function NewEntry() {
       </div>
 
       <div>
-        {/* Mobile: a single compact dropdown instead of a two-row pill grid, so
-            the chooser costs one line of height. */}
-        <select
-          aria-label="Entry category"
-          value={simulator ? "SIMULATOR" : f.category}
-          onChange={(e) => {
-            const v = e.target.value;
-            if (v === "SIMULATOR") { setSimulator(true); return; }
-            setSimulator(false);
-            set("category", v);
-          }}
-          className="block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base font-medium text-slate-800 outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 sm:hidden"
-        >
-          {ENTRY_CATEGORIES.map((c) => (
-            <option key={c} value={c} disabled={regAllowed.length > 0 && !regAllowed.includes(c)}>
-              {CATEGORY_LABELS[c]}
-            </option>
-          ))}
-          {!editing && (
-            <option value="SIMULATOR" disabled={regAllowed.length > 0}>Simulator</option>
-          )}
-        </select>
+        {/* Mobile: a compact, labelled dropdown instead of a two-row pill grid. */}
+        <div className="sm:hidden">
+          <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-500">Category</label>
+          <div className="relative">
+            <select
+              aria-label="Entry category"
+              value={simulator ? "SIMULATOR" : f.category}
+              onChange={(e) => {
+                const v = e.target.value;
+                if (v === "SIMULATOR") { setSimulator(true); return; }
+                setSimulator(false);
+                set("category", v);
+              }}
+              className="block w-full appearance-none rounded-lg border border-slate-300 bg-white py-2 pl-3 pr-9 text-base font-medium text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
+            >
+              {ENTRY_CATEGORIES.map((c) => (
+                <option key={c} value={c} disabled={regAllowed.length > 0 && !regAllowed.includes(c)}>
+                  {CATEGORY_LABELS[c]}
+                </option>
+              ))}
+              {!editing && (
+                <option value="SIMULATOR" disabled={regAllowed.length > 0}>Simulator</option>
+              )}
+            </select>
+            <svg viewBox="0 0 20 20" className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+              <path d="M6 8l4 4 4-4" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </div>
+        </div>
 
         {/* Desktop keeps the full pill row. */}
         <div className="hidden flex-wrap gap-1 rounded-lg border border-slate-200 bg-slate-100 p-1 sm:inline-flex">
@@ -1422,7 +1432,7 @@ export function NewEntry() {
                   spellCheck={false}
                   placeholder="e.g. HB-SGZ"
                   required
-                  className="block min-h-[2.25rem] w-full appearance-none rounded-md border border-slate-200 bg-white px-2.5 pr-9 font-mono text-sm tracking-wide outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
+                  className="block min-h-[2.25rem] w-full appearance-none rounded-md border border-slate-200 bg-white px-2.5 pr-9 font-mono text-sm tracking-wide outline-none transition placeholder:text-slate-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
                 />
                 {aircraftFound && (
                   <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-3 flex items-center font-semibold text-emerald-600">✓</span>
@@ -1453,7 +1463,7 @@ export function NewEntry() {
               <div className="space-y-3">
                 <div>
                   <div className="mb-1 flex items-baseline justify-between gap-2">
-                    <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Make / model / variant</span>
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Make / model / variant</span>
                     {f.makeModelVariant && <span className="truncate text-xs font-medium text-brand-700">{CATEGORY_LABELS[f.category]}</span>}
                   </div>
                   <input
@@ -1462,7 +1472,7 @@ export function NewEntry() {
                     onChange={(e) => set("makeModelVariant", e.target.value)}
                     required
                     placeholder="Auto-filled from the registration"
-                    className="block min-h-[2.25rem] w-full appearance-none rounded-md border border-slate-200 bg-white px-2.5 text-sm outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
+                    className="block min-h-[2.25rem] w-full appearance-none rounded-md border border-slate-200 bg-white px-2.5 text-sm outline-none transition placeholder:text-slate-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
                   />
                 </div>
                 {isPowered && (
@@ -1557,7 +1567,7 @@ export function NewEntry() {
 
             <div className="grid grid-cols-[1fr_auto_1fr] items-start gap-2">
               <div className="min-w-0">
-                <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-500">{isBalloon ? "Departure (place)" : "Departure (ICAO)"}</label>
+                <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-500">{isBalloon ? "Departure (place)" : "Departure (ICAO)"}</label>
                 {isBalloon ? (
                   <input
                     aria-label="Departure (place)"
@@ -1565,7 +1575,7 @@ export function NewEntry() {
                     onChange={(e) => set("departurePlace", e.target.value)}
                     placeholder="e.g. Hausen"
                     required
-                    className="block min-h-[2.25rem] w-full appearance-none rounded-md border border-slate-200 bg-white px-2.5 text-sm outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
+                    className="block min-h-[2.25rem] w-full appearance-none rounded-md border border-slate-200 bg-white px-2.5 text-sm outline-none transition placeholder:text-slate-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
                   />
                 ) : (
                   <>
@@ -1579,7 +1589,7 @@ export function NewEntry() {
                       autoCorrect="off"
                       spellCheck={false}
                       required
-                      className="block min-h-[2.25rem] w-full appearance-none rounded-md border border-slate-200 bg-white px-2.5 text-sm font-mono uppercase tabular-nums tracking-wide outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
+                      className="block min-h-[2.25rem] w-full appearance-none rounded-md border border-slate-200 bg-white px-2.5 text-sm font-mono uppercase tabular-nums tracking-wide outline-none transition placeholder:text-slate-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
                     />
                     <p className="mt-1 min-h-[20px] overflow-hidden text-ellipsis whitespace-nowrap text-xs text-slate-500">{depName ?? ""}</p>
                     {dep === "ZZZZ" && (
@@ -1603,7 +1613,7 @@ export function NewEntry() {
                 </button>
               </div>
               <div className="min-w-0">
-                <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-500">{isBalloon ? "Arrival (place)" : "Arrival (ICAO)"}</label>
+                <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-500">{isBalloon ? "Arrival (place)" : "Arrival (ICAO)"}</label>
                 {isBalloon ? (
                   <input
                     aria-label="Arrival (place)"
@@ -1611,7 +1621,7 @@ export function NewEntry() {
                     onChange={(e) => set("arrivalPlace", e.target.value)}
                     placeholder="e.g. Hausen"
                     required
-                    className="block min-h-[2.25rem] w-full appearance-none rounded-md border border-slate-200 bg-white px-2.5 text-sm outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
+                    className="block min-h-[2.25rem] w-full appearance-none rounded-md border border-slate-200 bg-white px-2.5 text-sm outline-none transition placeholder:text-slate-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
                   />
                 ) : (
                   <>
@@ -1625,7 +1635,7 @@ export function NewEntry() {
                       autoCorrect="off"
                       spellCheck={false}
                       required
-                      className="block min-h-[2.25rem] w-full appearance-none rounded-md border border-slate-200 bg-white px-2.5 text-sm font-mono uppercase tabular-nums tracking-wide outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
+                      className="block min-h-[2.25rem] w-full appearance-none rounded-md border border-slate-200 bg-white px-2.5 text-sm font-mono uppercase tabular-nums tracking-wide outline-none transition placeholder:text-slate-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
                     />
                     <p className="mt-1 min-h-[20px] overflow-hidden text-ellipsis whitespace-nowrap text-xs text-slate-500">{arrName ?? ""}</p>
                     {arr === "ZZZZ" && (
@@ -1699,7 +1709,6 @@ export function NewEntry() {
             />
             <Field
               label={isDual ? "Name of PIC (flight instructor)" : "Name of PIC"}
-              mono
               value={f.picName}
               onChange={(e) => set("picName", e.target.value)}
               hint={isDual ? "On a dual flight enter the instructor's name, not SELF." : undefined}
@@ -1781,7 +1790,7 @@ export function NewEntry() {
 
             {isPowered && f.flightRules === "MIXED" && (
               <div className="rounded-md border border-slate-200 border-l-2 border-l-brand-400 bg-slate-50 p-3">
-                <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-500">Time flown under IFR</label>
+                <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-500">Time flown under IFR</label>
                 <input
                   aria-label="Time flown under IFR"
                   inputMode="numeric"
@@ -1789,7 +1798,7 @@ export function NewEntry() {
                   placeholder="HH:MM"
                   value={f.ifrTime}
                   onChange={(e) => set("ifrTime", autoFormatHHMM(e.target.value))}
-                  className="block min-h-[2.25rem] w-32 rounded-md border border-slate-200 bg-white px-2.5 text-left text-sm font-mono tabular-nums tracking-wider outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
+                  className="block min-h-[2.25rem] w-32 rounded-md border border-slate-200 bg-white px-2.5 text-left text-sm font-mono tabular-nums tracking-wider outline-none transition placeholder:text-slate-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
                 />
                 <p className={`mt-1.5 text-xs ${parseHHMM(f.ifrTime) > computedBlock ? "text-rose-600" : "text-slate-500"}`}>
                   {parseHHMM(f.ifrTime) > computedBlock
@@ -1799,9 +1808,9 @@ export function NewEntry() {
               </div>
             )}
 
-            <div className="flex flex-wrap items-end justify-between gap-3">
+            <div className="flex items-center justify-between gap-3">
               <div>
-                <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">{isBalloon ? "Landings & inflations" : "Total landings"}</div>
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">{isBalloon ? "Landings & inflations" : "Total landings"}</div>
                 <div className="mt-0.5 text-xs text-slate-400">
                   {splitLandings ? "Day / night entered separately (crosses twilight)" : "Day / night calculated automatically"}
                 </div>
@@ -1847,13 +1856,13 @@ export function NewEntry() {
             onChange={(e) => set("remarks", e.target.value)}
             rows={3}
             placeholder="Any note for this entry — it appears in the logbook export."
-            className="block w-full resize-y rounded-md border border-slate-200 bg-white px-2.5 py-2 text-sm outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
+            className="block w-full resize-y rounded-md border border-slate-200 bg-white px-2.5 py-2 text-sm outline-none transition placeholder:text-slate-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
           />
         </FormCard>
 
         {/* Sticky action bar so Save and Cancel are always within reach on a
             phone. The extra bottom padding clears the iOS home indicator. */}
-        <div className="sticky bottom-0 z-10 -mx-4 flex items-center gap-3 border-t border-slate-200 bg-white/95 px-4 pt-3 pb-[calc(env(safe-area-inset-bottom)+0.85rem)] shadow-[0_-6px_16px_rgba(15,23,42,0.08)] backdrop-blur sm:hidden">
+        <div className="sticky bottom-0 z-10 -mx-4 flex items-center gap-3 border-t border-slate-200 bg-white/95 px-4 pt-3 pb-[calc(env(safe-area-inset-bottom)+0.85rem)] shadow-[0_-4px_12px_rgba(15,23,42,0.05)] backdrop-blur sm:hidden">
           <Button type="button" variant="ghost" onClick={() => navigate(editing && editId ? `/entry/${editId}` : "/")} className="py-2.5">Cancel</Button>
           <Button
             type="submit"
