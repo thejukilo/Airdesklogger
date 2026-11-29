@@ -1108,8 +1108,14 @@ export function NewEntry() {
 
   // On a dual flight the PIC is the instructor, so SELF is not valid: clear it
   // when the function switches to dual so the pilot must type the instructor.
+  // Switching back with the field still blank restores the SELF default, so a
+  // PIC → Dual → PIC round-trip does not leave the name empty.
   useEffect(() => {
-    if (isDual && f.picName.trim().toUpperCase() === "SELF") set("picName", "");
+    if (isDual) {
+      if (f.picName.trim().toUpperCase() === "SELF") set("picName", "");
+    } else if (f.picName.trim() === "") {
+      set("picName", "SELF");
+    }
   }, [isDual]);
 
   // Balloons and sailplanes are not aeroplane/helicopter: they have no SE/ME or
