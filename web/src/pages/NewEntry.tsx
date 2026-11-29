@@ -166,28 +166,9 @@ function visibleKeysForCategory(category: string): Set<string> {
   return out;
 }
 
-function AttrStepper({ value, onChange, max }: { value: number; onChange: (v: number) => void; max?: number }) {
-  return (
-    <span className="inline-flex h-[28px] items-stretch border border-slate-400 bg-white">
-      <button type="button" onClick={() => onChange(Math.max(0, value - 1))} className="w-7 border-r border-slate-400 bg-slate-100 text-base font-bold text-slate-700 hover:bg-slate-200">−</button>
-      <input
-        type="number"
-        inputMode="numeric"
-        value={value || ""}
-        onChange={(e) => {
-          const n = Math.max(0, Number(e.target.value) || 0);
-          onChange(max !== undefined ? Math.min(max, n) : n);
-        }}
-        className="w-10 border-0 bg-transparent text-center text-sm font-semibold outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-      />
-      <button type="button" onClick={() => onChange((max !== undefined ? Math.min(max, value + 1) : value + 1))} className="w-7 border-l border-slate-400 bg-slate-100 text-base font-bold text-slate-700 hover:bg-slate-200">+</button>
-    </span>
-  );
-}
-
 function AttrSeg<T extends string>({ value, onChange, options }: { value: T | undefined; onChange: (v: T) => void; options: ReadonlyArray<{ value: string; label: string }> }) {
   return (
-    <span className="inline-flex h-[28px] items-stretch border border-slate-400 bg-white">
+    <span className="inline-flex overflow-hidden rounded-md border border-slate-300 text-xs font-semibold">
       {options.map((opt, i) => {
         const active = value === opt.value;
         return (
@@ -195,7 +176,8 @@ function AttrSeg<T extends string>({ value, onChange, options }: { value: T | un
             key={opt.value}
             type="button"
             onClick={() => onChange(opt.value as T)}
-            className={`px-2.5 text-xs font-semibold ${i > 0 ? "border-l border-slate-300" : ""} ${active ? "bg-brand-600 text-white" : "bg-white text-slate-700 hover:bg-slate-100"}`}
+            aria-pressed={active}
+            className={`px-3 py-1.5 transition ${i > 0 ? "border-l border-slate-300" : ""} ${active ? "bg-brand-600 text-white" : "bg-white text-slate-700 hover:bg-slate-50"}`}
           >
             {opt.label}
           </button>
@@ -213,7 +195,7 @@ function AttrTimeInput({ value, onChange, placeholder = "HH:MM" }: { value: stri
       value={value}
       onChange={(e) => onChange(autoFormatHHMM(e.target.value))}
       placeholder={placeholder}
-      className="h-[28px] w-[72px] border border-slate-400 bg-white px-2 text-center text-sm font-semibold tabular-nums outline-none"
+      className="block min-h-[2.25rem] w-32 rounded-md border border-slate-200 bg-white px-2.5 text-left text-sm font-mono tabular-nums tracking-wider outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
     />
   );
 }
@@ -225,7 +207,7 @@ function AttrTextInput({ value, onChange, placeholder }: { value: string; onChan
       value={value}
       onChange={(e) => onChange(e.target.value)}
       placeholder={placeholder}
-      className="block h-[28px] w-full max-w-md border border-slate-400 bg-white px-2 text-sm outline-none placeholder:italic placeholder:text-slate-400"
+      className="block min-h-[2.25rem] w-full rounded-md border border-slate-200 bg-white px-2.5 text-sm outline-none transition placeholder:text-slate-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
     />
   );
 }
@@ -244,18 +226,18 @@ interface AttributesSectionProps {
   onSetSeries: (v: string) => void;
   onSetLaunch: (v: string) => void;
   onSetBalloonType: (v: string) => void;
-  /** The tag picker is collapsed by default; this opens the accordion. */
+  /** Whether the tag-picker bottom sheet is open. */
   open: boolean;
   onOpenChange: (v: boolean) => void;
 }
 
 /**
- * Endorsements & tags as a compact, collapsible card. By default it shows only
- * the tags already on the flight (as removable chips) plus, for any active tag
- * that carries a value (landing counts, hoist cycles, a comment), its input —
- * so nothing has to be reopened to edit it. "Add endorsement / tag" reveals the
- * full category picker in an accordion; it is closed again with "Done". No tag
- * or its data is lost — the picker still offers every tag the category allows.
+ * Endorsements & tags. The card shows the flight's current tags: simple ones as
+ * dismissible pills, and parameterised ones (a count, a segmented choice, a
+ * comment, an HH:MM) each as a rounded inset row carrying its own control — never
+ * duplicated as both a pill and a row. "Add endorsement / tag" opens a bottom
+ * sheet with the full category picker; the sheet offers every tag the category
+ * allows and closes with "Done". No tag or its data is lost.
  */
 function AttributesSection(p: AttributesSectionProps) {
   const groups = specForCategory(p.category);
@@ -274,7 +256,14 @@ function AttributesSection(p: AttributesSectionProps) {
       p.onSetBalloonType(isOn(item) ? "FREE" : item.entryToggle.whenValue);
       return;
     }
+    const turningOn = !isOn(item);
     p.onToggleAttr(item.key);
+    // A counter tag starts at 1, never blank, when first switched on.
+    if (turningOn && item.input?.kind === "count") {
+      const field = item.input.field;
+      const cur = (p.details as Record<string, unknown>)[field] as number | undefined;
+      if (!cur) p.onSetDetail(field as keyof api.AttributeDetails, 1 as api.AttributeDetails[keyof api.AttributeDetails]);
+    }
   };
 
   // Flatten the category spec into labelled rows: one per top-level group, or
@@ -283,17 +272,22 @@ function AttributesSection(p: AttributesSectionProps) {
     g.subs ? g.subs.map((s) => ({ label: s.title, items: s.items })) : [{ label: g.title, items: g.items ?? [] }],
   );
   const active = rows.flatMap((r) => r.items).filter(isOn);
-  const activeWithInput = active.filter((it) => it.input);
+  const simpleActive = active.filter((it) => !it.input); // dismissible pills
+  const paramActive = active.filter((it) => it.input); // inset rows with a control
 
   return (
     <FormCard
       title="Endorsements & tags"
-      right={<Pill tone={active.length > 0 ? "blue" : "slate"}>{active.length} active</Pill>}
+      right={active.length > 0 ? <Pill tone="blue">{active.length} active</Pill> : undefined}
     >
       <div className="space-y-3">
-        {active.length > 0 ? (
+        {active.length === 0 && (
+          <p className="text-sm text-slate-500">No endorsements or training tags on this flight.</p>
+        )}
+
+        {simpleActive.length > 0 && (
           <div className="flex flex-wrap items-center gap-2">
-            {active.map((item) => (
+            {simpleActive.map((item) => (
               <button
                 key={item.key}
                 type="button"
@@ -306,66 +300,88 @@ function AttributesSection(p: AttributesSectionProps) {
               </button>
             ))}
           </div>
-        ) : (
-          <p className="text-sm text-slate-400">No endorsements or training tags on this flight.</p>
         )}
 
-        {/* Values for any active tag that needs one, always editable. */}
-        {activeWithInput.length > 0 && (
-          <div className="space-y-1.5 border-l-2 border-brand-200 pl-3">
-            {activeWithInput.map((item) => (
-              <div key={item.key} className="flex flex-wrap items-center gap-2 text-sm">
-                <span className="text-xs font-medium text-slate-500">{item.label}:</span>
-                {renderInput(item, p.details, ctx, p.computedBlockMinutes, p.seriesExceeds, p.onSetDetail, p.onSetSeries, p.onSetLaunch)}
-              </div>
-            ))}
+        {paramActive.map((item) => (
+          <div key={item.key} className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+            <div className="mb-2 flex items-start justify-between gap-2">
+              <span className="text-sm font-medium text-slate-700">{item.label}</span>
+              <button
+                type="button"
+                onClick={() => toggle(item)}
+                aria-label={`Remove ${item.label}`}
+                title="Remove"
+                className="-mr-1 -mt-0.5 shrink-0 rounded px-1.5 text-base leading-none text-slate-400 hover:bg-slate-200 hover:text-slate-600"
+              >
+                ×
+              </button>
+            </div>
+            {renderInput(item, p.details, ctx, p.computedBlockMinutes, p.seriesExceeds, p.onSetDetail, p.onSetSeries, p.onSetLaunch)}
           </div>
-        )}
+        ))}
 
         <button
           type="button"
-          onClick={() => p.onOpenChange(!p.open)}
-          aria-expanded={p.open}
-          className="inline-flex items-center gap-1.5 rounded-md border border-dashed border-brand-300 bg-white px-3 py-2 text-sm font-medium text-brand-700 hover:bg-brand-50"
+          onClick={() => p.onOpenChange(true)}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-brand-300 bg-white px-3 py-2 text-sm font-medium text-brand-700 hover:bg-brand-50"
         >
-          <span aria-hidden="true" className="text-base leading-none">{p.open ? "×" : "+"}</span>
-          {p.open ? "Done" : "Add endorsement / tag"}
+          <span aria-hidden="true" className="text-base leading-none">+</span>
+          Add endorsement / tag
         </button>
-
-        {/* Accordion: the full category picker. Toggling a chip here reflects
-            straight into the active chips and value inputs above. */}
-        {p.open && (
-          <div className="divide-y divide-slate-100 rounded-md border border-slate-200">
-            {rows.map((row) => (
-              <div key={row.label} className="flex flex-col gap-1.5 px-3 py-2.5 sm:flex-row sm:items-start sm:gap-3">
-                <div className="shrink-0 pt-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400 sm:w-40">{row.label}</div>
-                <div className="flex min-w-0 flex-1 flex-wrap gap-1.5">
-                  {row.items.map((item) => {
-                    const on = isOn(item);
-                    return (
-                      <button
-                        key={item.key}
-                        type="button"
-                        onClick={() => toggle(item)}
-                        aria-pressed={on}
-                        title={item.note}
-                        className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors ${
-                          on
-                            ? "border-brand-600 bg-brand-600 text-white"
-                            : "border-slate-200 bg-white text-slate-600 hover:border-brand-300 hover:bg-brand-50"
-                        }`}
-                      >
-                        <span aria-hidden="true" className={on ? "text-white/70" : "text-slate-400"}>{on ? "✓" : "+"}</span>
-                        {item.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
       </div>
+
+      {p.open && createPortal(
+        <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center" role="dialog" aria-modal="true" aria-label="Add endorsements & tags">
+          <button type="button" aria-label="Close" onClick={() => p.onOpenChange(false)} className="absolute inset-0 bg-slate-900/40" />
+          <div className="relative z-10 flex max-h-[85vh] w-full flex-col overflow-hidden rounded-t-2xl bg-white shadow-xl sm:max-w-md sm:rounded-2xl">
+            <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
+              <span className="text-sm font-semibold text-slate-800">Add endorsements &amp; tags</span>
+              <button type="button" onClick={() => p.onOpenChange(false)} aria-label="Close" className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600">
+                <svg viewBox="0 0 20 20" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M6 6l8 8M14 6l-8 8" strokeLinecap="round" /></svg>
+              </button>
+            </div>
+            <div className="flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 py-4">
+              {rows.map((row) => (
+                <div key={row.label}>
+                  <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400">{row.label}</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {row.items.map((item) => {
+                      const on = isOn(item);
+                      return (
+                        <button
+                          key={item.key}
+                          type="button"
+                          onClick={() => toggle(item)}
+                          aria-pressed={on}
+                          title={item.note}
+                          className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                            on
+                              ? "border-brand-600 bg-brand-600 text-white"
+                              : "border-slate-200 bg-white text-slate-600 hover:border-brand-300 hover:bg-brand-50"
+                          }`}
+                        >
+                          <span aria-hidden="true" className={on ? "text-white/80" : "text-slate-400"}>{on ? "✓" : "+"}</span>
+                          {item.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="border-t border-slate-200 px-4 py-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)]">
+              <button
+                type="button"
+                onClick={() => p.onOpenChange(false)}
+                className="w-full rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-700"
+              >
+                {active.length > 0 ? `Done (${active.length} selected)` : "Done"}
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body,
+      )}
     </FormCard>
   );
 }
@@ -384,10 +400,11 @@ function renderInput(
   if (input.kind === "count") {
     const value = (details as Record<string, unknown>)[input.field] as number | undefined;
     return (
-      <>
-        <AttrStepper value={value ?? 0} onChange={(v) => onSetDetail(input.field as keyof api.AttributeDetails, v as api.AttributeDetails[keyof api.AttributeDetails])} />
-        <span className="text-xs text-slate-500">{input.unit}</span>
-      </>
+      <NumberStepperField
+        label=""
+        value={value ?? 0}
+        onChange={(v) => onSetDetail(input.field as keyof api.AttributeDetails, v as api.AttributeDetails[keyof api.AttributeDetails])}
+      />
     );
   }
   if (input.kind === "time") {
