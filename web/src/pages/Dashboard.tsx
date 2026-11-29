@@ -2,15 +2,14 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import * as api from "../api";
 import { useAuth } from "../auth";
-import { Alert, Panel, Pill } from "../components/ui";
+import { Alert } from "../components/ui";
 
 /**
- * Pilot's home screen. Three things, in this order: a glance at what they've
- * logged (total time, landings, flights, last-90-days time), three quick
- * actions (log a flight, generate the PDF, jump to the logbook), and a
- * five-row recent-flights preview. Everything is derived client-side from the
- * same listEntries call the logbook uses, so the dashboard has no extra
- * server cost.
+ * Pilot's home screen. A glance at what they've logged (the 2×2 KPI grid), a
+ * prominent "Log a flight" call to action, grouped utilities (logbook + PDF),
+ * and a scannable preview of the most recent flights. Everything is derived
+ * client-side from the same listEntries call the logbook uses, so the dashboard
+ * has no extra server cost.
  */
 export function Dashboard() {
   const { user } = useAuth();
@@ -29,7 +28,7 @@ export function Dashboard() {
   }, []);
 
   const stats = useMemo(() => computeStats(entries), [entries]);
-  const recent = useMemo(() => entries.slice(0, 5), [entries]);
+  const recent = useMemo(() => entries.slice(0, 3), [entries]);
 
   async function exportPdf() {
     setExporting(true);
@@ -45,8 +44,8 @@ export function Dashboard() {
 
   const firstName = (user?.name ?? "").split(" ")[0] ?? "";
 
-  // The four at-a-glance figures, grouped into one strip. Border classes give a
-  // clean 2×2 grid on mobile and a single divided row on desktop.
+  // The four at-a-glance figures. Border classes give a clean 2×2 grid on mobile
+  // and a single divided row on desktop.
   const cells = [
     { label: "Total flight time", value: hhmm(stats.totalMinutes), sub: `across ${stats.totalFlights} flight${stats.totalFlights === 1 ? "" : "s"}`, cls: "" },
     { label: "Landings", value: String(stats.totalLandings), sub: `${stats.dayLandings} day · ${stats.nightLandings} night`, cls: "border-l border-slate-200" },
@@ -56,168 +55,163 @@ export function Dashboard() {
 
   return (
     <div className="space-y-5">
-      <div className="border-b border-slate-200 pb-4">
-        <h1 className="text-2xl font-semibold tracking-tight text-ink">
-          {firstName ? `Welcome back, ${firstName}` : "Welcome back"}
-        </h1>
-        <p className="mt-1 text-sm text-slate-500">
-          {loading ? "Loading your logbook..." : `${entries.length} flight${entries.length === 1 ? "" : "s"} on file.`}
-        </p>
-      </div>
+      <h1 className="text-2xl font-semibold tracking-tight text-ink">
+        {firstName ? `Welcome back, ${firstName}` : "Welcome back"}
+      </h1>
 
       {error && <Alert>{error}</Alert>}
 
-      {/* Grouped status strip: one panel, internal dividers. */}
-      <div className="overflow-hidden rounded-md border border-slate-200 bg-white">
+      {/* 2×2 KPI grid: one card, internal dividers, muted figures until there's
+          something logged (so an empty dashboard reads calm, not like zeros). */}
+      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
         <div className="grid grid-cols-2 md:grid-cols-4">
           {cells.map((c) => (
             <div key={c.label} className={`px-5 py-4 ${c.cls}`}>
               <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">{c.label}</div>
-              <div className="mt-1 font-mono text-[28px] font-bold leading-tight tabular-nums text-slate-900">{c.value}</div>
+              <div className={`mt-1 font-mono text-[28px] font-bold leading-tight tabular-nums ${isZeroValue(c.value) ? "text-slate-400" : "text-slate-900"}`}>{c.value}</div>
               <div className="mt-1 text-xs text-slate-500">{c.sub}</div>
             </div>
           ))}
         </div>
       </div>
 
-      {/* Quick actions: soft utility cards, not loud banners. */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <ActionCard
-          onClick={() => navigate("/new")}
-          icon={<PencilIcon />}
-          title="Log a flight"
-          subtitle="Record a new entry in your logbook"
-          tone="brand"
-        />
-        <ActionCard
-          onClick={exportPdf}
-          icon={<DocumentIcon />}
-          title={exporting ? "Generating..." : "Generate logbook PDF"}
-          subtitle="FOCA-format export with audit appendix"
-          disabled={exporting || loading}
-          tone="emerald"
-        />
-        <ActionCard
-          onClick={() => navigate("/logbook")}
+      {/* Primary call to action. */}
+      <button
+        type="button"
+        onClick={() => navigate("/new")}
+        className="flex min-h-[3.25rem] w-full items-center justify-center gap-2 rounded-xl bg-brand-600 px-4 text-base font-semibold text-white shadow-sm transition hover:bg-brand-700"
+      >
+        <PlusIcon />
+        Log a flight
+      </button>
+
+      {/* Secondary utilities, grouped in one divided card. */}
+      <div className="divide-y divide-slate-200 overflow-hidden rounded-xl border border-slate-200 bg-white">
+        <UtilityRow
           icon={<TableIcon />}
           title="Open logbook"
           subtitle="Search, filter, sign off, edit"
-          tone="slate"
+          onClick={() => navigate("/logbook")}
+        />
+        <UtilityRow
+          icon={<DocumentIcon />}
+          title={exporting ? "Generating…" : "Generate logbook PDF"}
+          subtitle="FOCA-format export with audit appendix"
+          onClick={exportPdf}
+          disabled={exporting || loading}
         />
       </div>
 
-      <Panel
-        title="Recent flights"
-        badge={recent.length > 0 ? <Pill>{recent.length} shown</Pill> : undefined}
-        right={<Link to="/logbook" className="text-xs font-medium normal-case tracking-normal text-brand-600 hover:underline">View all →</Link>}
-      >
-        {loading ? (
-          <p className="p-4 text-sm text-slate-500">Loading...</p>
-        ) : recent.length === 0 ? (
-          <p className="p-4 text-sm italic text-slate-400">
-            No flights yet. <Link to="/new" className="not-italic text-brand-600 hover:underline">Log your first flight</Link>.
-          </p>
-        ) : (
-          <>
-            {/* Mobile: compact list that always fits — no horizontal scroll. */}
-            <ul className="divide-y divide-slate-100 sm:hidden">
-              {recent.map((e) => {
-                const c = e.content.columns;
-                const isFstd = Boolean(c?.fstd);
-                const sigMissing = !e.locked && c?.signatureRequired;
-                const reg = isFstd ? `FSTD ${c?.fstd?.deviceType}` : e.content.aircraft?.registration;
-                const route = isFstd ? "Simulator" : `${c?.departurePlace} → ${c?.arrivalPlace}`;
-                return (
-                  <li key={e.id}>
-                    <button
-                      type="button"
-                      onClick={() => navigate(`/entry/${e.id}`)}
-                      className={`flex w-full items-center justify-between gap-3 px-4 py-3 text-left outline-none focus-visible:bg-slate-50 ${sigMissing ? "bg-amber-50/60" : ""}`}
-                    >
-                      <span className="min-w-0 flex-1">
-                        <span className="block font-mono text-[11px] text-slate-500">{c?.date}</span>
-                        <span className="block truncate font-mono text-sm font-semibold text-slate-700">
-                          {[reg, route].filter(Boolean).join(" · ")}
-                        </span>
-                      </span>
-                      <span className="flex flex-none flex-col items-end gap-1">
-                        <span className="font-mono text-sm font-semibold tabular-nums text-slate-700">
-                          {hhmm(isFstd ? c?.fstd?.totalMinutes : c?.total)}
-                        </span>
-                        {e.locked ? (
-                          <Pill tone="green">Signed</Pill>
-                        ) : sigMissing ? (
-                          <span className="inline-flex items-center gap-1 whitespace-nowrap rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-700">
-                            <span className="h-1.5 w-1.5 rounded-full bg-amber-400" aria-hidden="true" />
-                            Sig missing
-                          </span>
-                        ) : null}
-                      </span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
+      {/* Recent flights. */}
+      <section>
+        <div className="mb-2 flex items-center justify-between">
+          <h2 className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Recent flights</h2>
+          {!loading && recent.length > 0 && (
+            <Link to="/logbook" className="text-xs font-medium text-brand-600 hover:underline">View all →</Link>
+          )}
+        </div>
 
-            {/* Desktop: full table. */}
-            <div className="hidden overflow-x-auto sm:block">
-              <table className="w-full text-left text-sm">
-                <thead>
-                  <tr className="border-b border-slate-200 text-[10px] uppercase tracking-wider text-slate-400">
-                    <th className="px-4 py-2 font-semibold">Date</th>
-                    <th className="px-3 py-2 font-semibold">Registration</th>
-                    <th className="px-3 py-2 font-semibold">Route</th>
-                    <th className="px-3 py-2 font-semibold">Status</th>
-                    <th className="px-4 py-2 text-right font-semibold">Duration</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {recent.map((e) => {
-                    const c = e.content.columns;
-                    const isFstd = Boolean(c?.fstd);
-                    const sigMissing = !e.locked && c?.signatureRequired;
-                    const go = () => navigate(`/entry/${e.id}`);
-                    return (
-                      <tr
-                        key={e.id}
-                        onClick={go}
-                        onKeyDown={(ev) => { if (ev.key === "Enter") go(); }}
-                        tabIndex={0}
-                        role="link"
-                        className={`cursor-pointer outline-none focus-visible:bg-slate-50 ${sigMissing ? "bg-amber-50/60 hover:bg-amber-50" : "hover:bg-slate-50"}`}
-                      >
-                        <td className="whitespace-nowrap px-4 py-2.5 font-mono text-xs text-slate-500">{c?.date}</td>
-                        <td className="whitespace-nowrap px-3 py-2.5 font-mono text-xs font-semibold text-slate-700">
-                          {isFstd ? `FSTD ${c?.fstd?.deviceType}` : e.content.aircraft?.registration}
-                        </td>
-                        <td className="whitespace-nowrap px-3 py-2.5 font-mono text-xs text-slate-500">
-                          {isFstd ? "Simulator" : `${c?.departurePlace} → ${c?.arrivalPlace}`}
-                        </td>
-                        <td className="px-3 py-2.5">
-                          {e.locked ? (
-                            <Pill tone="green">Signed</Pill>
-                          ) : sigMissing ? (
-                            <span className="inline-flex items-center gap-1.5 rounded border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700">
-                              <span className="h-1.5 w-1.5 rounded-full bg-amber-400" aria-hidden="true" />
-                              Sig missing
-                            </span>
-                          ) : (
-                            <span className="inline-block h-1.5 w-1.5 rounded-full bg-slate-300" aria-hidden="true" title="OK" />
-                          )}
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-2.5 text-right font-mono text-xs font-semibold tabular-nums text-slate-700">
-                          {hhmm(isFstd ? c?.fstd?.totalMinutes : c?.total)}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </>
+        {loading ? (
+          <div className="rounded-xl border border-slate-200 bg-white px-4 py-6 text-sm text-slate-500">Loading…</div>
+        ) : recent.length === 0 ? (
+          <div className="rounded-xl border border-slate-200 bg-white px-4 py-8 text-center">
+            <AirplaneIcon className="mx-auto h-8 w-8 text-slate-300" />
+            <p className="mt-2 text-sm text-slate-500">No flights yet.</p>
+            <Link to="/new" className="mt-1 inline-block text-sm font-medium text-brand-600 hover:underline">
+              Log your first flight →
+            </Link>
+          </div>
+        ) : (
+          <div className="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 bg-white">
+            {recent.map((e) => (
+              <RecentRow key={e.id} entry={e} onClick={() => navigate(`/entry/${e.id}`)} />
+            ))}
+          </div>
         )}
-      </Panel>
+      </section>
     </div>
+  );
+}
+
+/** One scannable recent-flight row: route + block time on top, metadata below. */
+function RecentRow({ entry, onClick }: { entry: api.EntryRow; onClick: () => void }) {
+  const c = entry.content.columns;
+  const isFstd = Boolean(c?.fstd);
+  const sigMissing = !entry.locked && c?.signatureRequired;
+  const route = isFstd ? "Simulator" : `${c?.departurePlace ?? "—"} → ${c?.arrivalPlace ?? "—"}`;
+  const reg = isFstd ? `FSTD ${c?.fstd?.deviceType ?? ""}`.trim() : entry.content.aircraft?.registration ?? "—";
+  const blockMin = isFstd ? c?.fstd?.totalMinutes : c?.total;
+  const fn = isFstd
+    ? "FSTD"
+    : (c?.pic ?? 0) > 0 ? "PIC"
+    : (c?.dual ?? 0) > 0 ? "DUAL"
+    : (c?.coPilot ?? 0) > 0 ? "CO-PILOT"
+    : (c?.instructor ?? 0) > 0 ? "INSTRUCTOR"
+    : null;
+  const rules = isFstd ? null : (c?.ifr ?? 0) > 0 ? ((c?.ifr ?? 0) >= (c?.total ?? 0) ? "IFR" : "Y/Z") : "VFR";
+
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`flex w-full flex-col gap-1 px-4 py-3 text-left outline-none transition focus-visible:bg-slate-50 hover:bg-slate-50 ${sigMissing ? "bg-amber-50/60" : ""}`}
+    >
+      <div className="flex items-baseline justify-between gap-3">
+        <span className="min-w-0 truncate font-mono text-sm font-semibold text-slate-800">{route}</span>
+        <span className="flex-none font-mono text-sm font-semibold tabular-nums text-slate-800">{hhmmPad(blockMin)}</span>
+      </div>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500">
+        <span className="font-mono tabular-nums">{formatDMY(c?.date)}</span>
+        <span aria-hidden="true" className="text-slate-300">·</span>
+        <span className="font-mono">{reg}</span>
+        {rules && <MetaTag>{rules}</MetaTag>}
+        {fn && <MetaTag>{fn}</MetaTag>}
+        {sigMissing && (
+          <span className="inline-flex items-center gap-1 rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-700">
+            <span className="h-1.5 w-1.5 rounded-full bg-amber-400" aria-hidden="true" />
+            Sig missing
+          </span>
+        )}
+      </div>
+    </button>
+  );
+}
+
+function MetaTag({ children }: { children: ReactNode }) {
+  return (
+    <span className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+      {children}
+    </span>
+  );
+}
+
+function UtilityRow({
+  icon,
+  title,
+  subtitle,
+  onClick,
+  disabled,
+}: {
+  icon: ReactNode;
+  title: string;
+  subtitle: string;
+  onClick: () => void;
+  disabled?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      className="flex w-full items-center gap-3 px-4 py-3.5 text-left transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+    >
+      <span className="flex h-9 w-9 flex-none items-center justify-center rounded-lg bg-slate-100 text-slate-500">{icon}</span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-sm font-semibold text-slate-800">{title}</span>
+        <span className="mt-0.5 block text-xs text-slate-500">{subtitle}</span>
+      </span>
+      <ChevronRight />
+    </button>
   );
 }
 
@@ -261,56 +255,51 @@ function computeStats(entries: api.EntryRow[]): Stats {
   return s;
 }
 
+/** "H:MM" for KPI figures ("0:00", "142:35"). */
 function hhmm(m: unknown): string {
   const n = Number(m ?? 0);
   if (!Number.isFinite(n) || n <= 0) return "0:00";
   return `${Math.floor(n / 60)}:${String(Math.round(n) % 60).padStart(2, "0")}`;
 }
 
-function ActionCard({
-  onClick,
-  icon,
-  title,
-  subtitle,
-  tone,
-  disabled,
-}: {
-  onClick: () => void;
-  icon: ReactNode;
-  title: string;
-  subtitle: string;
-  tone: "brand" | "emerald" | "slate";
-  disabled?: boolean;
-}) {
-  const badge =
-    tone === "brand" ? "bg-brand-600 text-white"
-    : tone === "emerald" ? "bg-emerald-50 text-emerald-600"
-    : "bg-slate-100 text-slate-600";
-  const card =
-    tone === "brand"
-      ? "border-brand-100 bg-gradient-to-br from-brand-50 to-white hover:border-brand-300"
-      : "border-slate-200 bg-gradient-to-br from-white to-slate-50 hover:border-slate-300";
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      className={`group flex items-start gap-3 rounded-md border p-4 text-left transition hover:shadow-sm disabled:cursor-not-allowed disabled:opacity-50 ${card}`}
-    >
-      <span className={`flex h-10 w-10 flex-none items-center justify-center rounded-lg ${badge}`}>{icon}</span>
-      <span className="min-w-0 flex-1">
-        <span className="block text-sm font-semibold text-slate-800">{title}</span>
-        <span className="mt-0.5 block text-xs text-slate-500">{subtitle}</span>
-      </span>
-      <span className="mt-0.5 flex-none text-slate-300 transition group-hover:translate-x-0.5 group-hover:text-slate-400" aria-hidden="true">›</span>
-    </button>
-  );
+/** Zero-padded "HH:MM" for a single flight's block time ("01:25", "00:00"). */
+function hhmmPad(m: unknown): string {
+  const n = Number(m ?? 0);
+  if (!Number.isFinite(n) || n <= 0) return "00:00";
+  return `${String(Math.floor(n / 60)).padStart(2, "0")}:${String(Math.round(n) % 60).padStart(2, "0")}`;
 }
 
-function PencilIcon() {
+function isZeroValue(v: string): boolean {
+  return v === "0" || v === "0:00";
+}
+
+const MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/** ISO "YYYY-MM-DD" -> "DD MMM YYYY" (e.g. "29 Nov 2026"). */
+function formatDMY(iso: string | undefined): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso ?? "");
+  if (!m) return iso ?? "—";
+  const mon = MONTHS_SHORT[Number(m[2]) - 1] ?? m[2]!;
+  return `${m[3]!} ${mon} ${m[1]!}`;
+}
+
+function PlusIcon() {
   return (
-    <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M16.5 3.5a2.121 2.121 0 113 3L7 19l-4 1 1-4L16.5 3.5z" />
+    <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 5v14M5 12h14" />
+    </svg>
+  );
+}
+function ChevronRight() {
+  return (
+    <svg viewBox="0 0 20 20" className="h-4 w-4 flex-none text-slate-300" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+      <path d="M8 6l4 4-4 4" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+function AirplaneIcon({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M10.5 3.5a1.5 1.5 0 013 0V9l8 5v2l-8-2.5V19l2.5 1.5V22L12 21l-3.5 1v-1.5L11 19v-5.5L3 16v-2l7.5-5V3.5z" />
     </svg>
   );
 }
