@@ -461,14 +461,6 @@ export function Logbook() {
         </div>
       </div>
 
-      {/* Mobile tabs. */}
-      <div className="md:hidden">
-        <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-sm font-medium">
-          <span className="rounded-md bg-white px-3 py-1 text-slate-800 shadow-sm">Flight log</span>
-          <button type="button" onClick={() => navigate("/account")} className="rounded-md px-3 py-1 text-slate-500 hover:text-slate-700">Settings</button>
-        </div>
-      </div>
-
       {/* Mobile action bar: primary CTA + overflow menu. */}
       <div className="flex items-center gap-2 md:hidden">
         <button
