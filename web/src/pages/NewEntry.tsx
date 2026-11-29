@@ -1123,8 +1123,32 @@ export function NewEntry() {
         )}
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="inline-flex flex-wrap gap-1 rounded-lg border border-slate-200 bg-slate-100 p-1">
+      <div>
+        {/* Mobile: a single compact dropdown instead of a two-row pill grid, so
+            the chooser costs one line of height. */}
+        <select
+          aria-label="Entry category"
+          value={simulator ? "SIMULATOR" : f.category}
+          onChange={(e) => {
+            const v = e.target.value;
+            if (v === "SIMULATOR") { setSimulator(true); return; }
+            setSimulator(false);
+            set("category", v);
+          }}
+          className="block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base font-medium text-slate-800 outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 sm:hidden"
+        >
+          {ENTRY_CATEGORIES.map((c) => (
+            <option key={c} value={c} disabled={regAllowed.length > 0 && !regAllowed.includes(c)}>
+              {CATEGORY_LABELS[c]}
+            </option>
+          ))}
+          {!editing && (
+            <option value="SIMULATOR" disabled={regAllowed.length > 0}>Simulator</option>
+          )}
+        </select>
+
+        {/* Desktop keeps the full pill row. */}
+        <div className="hidden flex-wrap gap-1 rounded-lg border border-slate-200 bg-slate-100 p-1 sm:inline-flex">
           {ENTRY_CATEGORIES.map((c) => (
             <CategoryTab
               key={c}
