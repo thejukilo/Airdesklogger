@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { Link } from "react-router-dom";
+import { EnvTag } from "../components/EnvTag";
 
 /**
  * FOCA acceptance status. The application has been submitted to FOCA but not yet
@@ -46,6 +47,7 @@ function TopBar() {
           <span className="text-lg font-semibold tracking-tight">
             Airdeck<span className="font-normal text-slate-500"> Log</span>
           </span>
+          <EnvTag />
         </Link>
         <nav className="flex items-center gap-2">
           <a href="#compliance" className="hidden rounded-md px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100 sm:inline">Compliance</a>

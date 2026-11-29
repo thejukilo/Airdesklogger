@@ -4,7 +4,7 @@ import { Capacitor } from "@capacitor/core";
 import { useAuth } from "./auth";
 import { ClockSkewBanner } from "./components/ClockSkewBanner";
 import { SubscriptionBanner } from "./components/SubscriptionBanner";
-import { EnvBanner } from "./components/EnvBanner";
+import { EnvTag } from "./components/EnvTag";
 import { Login } from "./pages/Login";
 import { Register } from "./pages/Register";
 import { Landing } from "./pages/Landing";
@@ -137,6 +137,7 @@ function Shell({ children }: { children: ReactNode }) {
               <span className="text-lg font-semibold tracking-tight text-ink">
                 Airdeck<span className="font-normal text-slate-500"> Log</span>
               </span>
+              <EnvTag />
             </Link>
             <NavTabs />
           </div>
@@ -230,7 +231,6 @@ export function App() {
         <Route path="/*" element={<MaybeLandingOrShell />} />
       </Routes>
       {locked && <LockScreen />}
-      <EnvBanner />
     </>
   );
 }
