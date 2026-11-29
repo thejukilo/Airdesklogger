@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { Link, useNavigate } from "react-router-dom";
 import { Capacitor } from "@capacitor/core";
 import * as api from "../api";
@@ -28,36 +29,24 @@ function clock(iso: string | undefined, local = false): string {
   return iso ? `${iso.slice(11, 16)}${local ? "L" : "Z"}` : "";
 }
 
-const ICON = "h-6 w-6";
-const iconProps = { fill: "none", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round" as const, strokeLinejoin: "round" as const, viewBox: "0 0 24 24" };
+const MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/** ISO "YYYY-MM-DD" -> "DD MMM YYYY" (e.g. "29 Nov 2026"). */
+function formatDMY(iso: string | undefined): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso ?? "");
+  if (!m) return iso ?? "";
+  const mon = MONTHS_SHORT[Number(m[2]) - 1] ?? m[2]!;
+  return `${m[3]!} ${mon} ${m[1]!}`;
+}
 
-function PlusIcon() {
-  return (
-    <svg className={ICON} {...iconProps}><path d="M12 5v14M5 12h14" /></svg>
-  );
-}
-function DownloadIcon() {
-  return (
-    <svg className={ICON} {...iconProps}><path d="M12 3v12m0 0l-4-4m4 4l4-4M5 21h14" /></svg>
-  );
-}
-function UploadIcon() {
-  return (
-    <svg className={ICON} {...iconProps}><path d="M12 21V9m0 0l-4 4m4-4l4 4M5 3h14" /></svg>
-  );
-}
-function LogIcon() {
-  return (
-    <svg className={ICON} {...iconProps}><path d="M4 5h16M4 12h16M4 19h10" /></svg>
-  );
-}
-function GearIcon() {
-  return (
-    <svg className={ICON} {...iconProps}>
-      <circle cx="12" cy="12" r="3" />
-      <path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2" />
-    </svg>
-  );
+/** A small neutral/semantic pill used in the mobile flight-card metadata row. */
+function Tag({ children, tone = "slate" }: { children: ReactNode; tone?: "slate" | "green" | "amber" | "sky" | "rose" }) {
+  const styles =
+    tone === "green" ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+    : tone === "amber" ? "border-amber-200 bg-amber-50 text-amber-700"
+    : tone === "sky" ? "border-sky-200 bg-sky-50 text-sky-700"
+    : tone === "rose" ? "border-rose-200 bg-rose-50 text-rose-700"
+    : "border-slate-200 bg-slate-50 text-slate-600";
+  return <span className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[11px] font-medium ${styles}`}>{children}</span>;
 }
 
 /**
@@ -161,6 +150,29 @@ function SourceFilter({
   );
 }
 
+/** A full-width select for the filters sheet, with the app's single chevron. */
+function SheetSelect({
+  label, value, onChange, options,
+}: { label: string; value: string; onChange: (v: string) => void; options: ReadonlyArray<readonly [string, string]> }) {
+  return (
+    <label className="block">
+      <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-500">{label}</span>
+      <div className="relative">
+        <select
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          className="block w-full appearance-none rounded-md border border-slate-200 bg-white py-2 pl-2.5 pr-8 text-sm outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
+        >
+          {options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+        </select>
+        <svg viewBox="0 0 20 20" className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+          <path d="M6 8l4 4 4-4" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </div>
+    </label>
+  );
+}
+
 function Caret({ open }: { open: boolean }) {
   return (
     <svg
@@ -176,21 +188,6 @@ function Caret({ open }: { open: boolean }) {
     >
       <path d="M9 5l7 7-7 7" />
     </svg>
-  );
-}
-
-/** An app-style quick-action button used on the mobile home screen. */
-function Tile({ icon, label, onClick, disabled }: { icon: ReactNode; label: string; onClick: () => void; disabled?: boolean }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      className="flex flex-col items-center justify-center gap-2 rounded-xl border border-slate-200/80 bg-white p-4 text-slate-700 shadow-card ring-1 ring-slate-900/[0.03] transition active:bg-brand-50 disabled:opacity-50"
-    >
-      <span className="flex h-11 w-11 items-center justify-center rounded-full bg-brand-100 text-brand-700">{icon}</span>
-      <span className="text-sm font-medium">{label}</span>
-    </button>
   );
 }
 
@@ -314,6 +311,12 @@ export function Logbook() {
   // Pilot can select unlocked entries and ask one signer to countersign the batch.
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [requestOpen, setRequestOpen] = useState(false);
+  // Multi-select sign-off is on-demand on mobile: checkboxes and the batch bar
+  // only appear once the pilot taps "Select".
+  const [selectMode, setSelectMode] = useState(false);
+  // Mobile-only overlays: the filters bottom sheet and the "⋯" overflow menu.
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   function toggleSelected(id: string) {
     setSelected((prev) => {
       const next = new Set(prev);
@@ -323,6 +326,10 @@ export function Logbook() {
     });
   }
   function clearSelection() {
+    setSelected(new Set());
+  }
+  function exitSelectMode() {
+    setSelectMode(false);
     setSelected(new Set());
   }
 
@@ -435,65 +442,107 @@ export function Logbook() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold">Logbook</h1>
+      {/* Header: title + inline KPIs on the left, desktop actions on the right. */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-semibold text-ink">Logbook</h1>
+          <p className="mt-0.5 text-sm text-slate-500">
+            <span className="font-mono font-semibold tabular-nums text-slate-700">{hhmm(totalMinutes) || "0:00"}</span> total
+            <span className="px-1.5 text-slate-300">·</span>
+            <span className="font-mono font-semibold tabular-nums text-slate-700">{totalLandings}</span> ldg
+          </p>
+        </div>
         <div className="hidden gap-2 md:flex">
-          <Link to="/import">
-            <Button variant="ghost">Import</Button>
-          </Link>
+          <Link to="/import"><Button variant="ghost">Import</Button></Link>
           <Button variant="ghost" onClick={exportPdf} disabled={exporting || filteredEntries.length === 0}>
             {exporting ? "Preparing..." : "Export PDF"}
           </Button>
-          <Link to="/new">
-            <Button>New entry</Button>
-          </Link>
+          <Link to="/new"><Button>New entry</Button></Link>
         </div>
       </div>
 
-      {/* Mobile home screen: a status widget and app-style quick actions. */}
-      <div className="space-y-4 md:hidden">
-        <div className="grid grid-cols-2 gap-3">
-          <div className="rounded-xl border border-brand-100 bg-gradient-to-br from-brand-50 to-white p-4 text-center shadow-card">
-            <div className="text-2xl font-semibold tabular-nums text-brand-700">{hhmm(totalMinutes) || "00:00"}</div>
-            <div className="mt-0.5 text-xs uppercase tracking-wide text-slate-500">Total time</div>
-          </div>
-          <div className="rounded-xl border border-brand-100 bg-gradient-to-br from-brand-50 to-white p-4 text-center shadow-card">
-            <div className="text-2xl font-semibold tabular-nums text-brand-700">{totalLandings}</div>
-            <div className="mt-0.5 text-xs uppercase tracking-wide text-slate-500">Landings</div>
-          </div>
+      {/* Mobile tabs. */}
+      <div className="md:hidden">
+        <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-sm font-medium">
+          <span className="rounded-md bg-white px-3 py-1 text-slate-800 shadow-sm">Flight log</span>
+          <button type="button" onClick={() => navigate("/account")} className="rounded-md px-3 py-1 text-slate-500 hover:text-slate-700">Settings</button>
         </div>
-        <div className="grid grid-cols-2 gap-3">
-          <Tile icon={<PlusIcon />} label="New flight" onClick={() => navigate("/new")} />
-          <Tile icon={<UploadIcon />} label="Import CSV" onClick={() => navigate("/import")} />
-          <Tile icon={<DownloadIcon />} label="Download report" onClick={exportPdf} disabled={exporting || filteredEntries.length === 0} />
-          <Tile icon={<LogIcon />} label="Flight log" onClick={() => listRef.current?.scrollIntoView({ behavior: "smooth" })} />
-          <Tile icon={<GearIcon />} label="Settings" onClick={() => navigate("/account")} />
+      </div>
+
+      {/* Mobile action bar: primary CTA + overflow menu. */}
+      <div className="flex items-center gap-2 md:hidden">
+        <button
+          type="button"
+          onClick={() => navigate("/new")}
+          className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-700"
+        >
+          <span className="text-base leading-none">+</span> New flight
+        </button>
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => setMoreOpen((v) => !v)}
+            aria-label="More actions"
+            aria-expanded={moreOpen}
+            className="flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+          >
+            <svg viewBox="0 0 24 24" className="h-5 w-5" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="19" cy="12" r="1.6" /></svg>
+          </button>
+          {moreOpen && (
+            <>
+              <button type="button" aria-hidden="true" tabIndex={-1} onClick={() => setMoreOpen(false)} className="fixed inset-0 z-10 cursor-default" />
+              <div className="absolute right-0 z-20 mt-1 w-48 overflow-hidden rounded-lg border border-slate-200 bg-white py-1 shadow-lg">
+                <button type="button" onClick={() => { setMoreOpen(false); navigate("/import"); }} className="block w-full px-3 py-2.5 text-left text-sm text-slate-700 hover:bg-slate-50">Import CSV</button>
+                <button type="button" onClick={() => { setMoreOpen(false); void exportPdf(); }} disabled={exporting || filteredEntries.length === 0} className="block w-full px-3 py-2.5 text-left text-sm text-slate-700 hover:bg-slate-50 disabled:opacity-50">{exporting ? "Preparing…" : "Download report"}</button>
+              </div>
+            </>
+          )}
         </div>
       </div>
 
       {error && <Alert>{error}</Alert>}
 
-      {selected.size > 0 ? (
-        <div className="flex items-center justify-between rounded-md border border-brand-200 bg-brand-50 px-3 py-2 text-sm">
-          <span className="font-medium text-brand-800">
-            {selected.size} {selected.size === 1 ? "entry" : "entries"} selected
-          </span>
+      {/* Mobile filters + select row. */}
+      {entries.length > 0 && (
+        <div className="flex items-center justify-between gap-2 md:hidden">
+          <button
+            type="button"
+            onClick={() => setFiltersOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-50"
+          >
+            <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 5h18l-7 8v5l-4 2v-7z" /></svg>
+            Filters
+            {nActiveFilters + (categoryFilter ? 1 : 0) + (sourceFilter ? 1 : 0) > 0 && (
+              <span className="inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-full bg-brand-600 px-1 text-[11px] font-semibold text-white">
+                {nActiveFilters + (categoryFilter ? 1 : 0) + (sourceFilter ? 1 : 0)}
+              </span>
+            )}
+          </button>
+          {selectMode ? (
+            <button type="button" onClick={exitSelectMode} className="text-sm font-medium text-slate-600 hover:text-slate-800">Cancel</button>
+          ) : (
+            <button type="button" onClick={() => setSelectMode(true)} className="text-sm font-medium text-brand-600 hover:text-brand-700">Select</button>
+          )}
+        </div>
+      )}
+
+      {/* Desktop advanced filter bar. */}
+      {entries.length > 0 && (
+        <div className="hidden md:block">
+          <FilterBar spec={filter} onChange={setFilter} activeCount={nActiveFilters} />
+        </div>
+      )}
+
+      {/* Desktop selection action bar. */}
+      {selected.size > 0 && (
+        <div className="hidden items-center justify-between rounded-md border border-brand-200 bg-brand-50 px-3 py-2 text-sm md:flex">
+          <span className="font-medium text-brand-800">{selected.size} {selected.size === 1 ? "entry" : "entries"} selected</span>
           <div className="flex gap-2">
             <Button variant="ghost" onClick={clearSelection}>Clear</Button>
             <Button onClick={() => setRequestOpen(true)}>Request sign-off</Button>
           </div>
         </div>
-      ) : entries.length > 0 ? (
-        <div className="flex items-start gap-2 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-600">
-          <svg className="mt-0.5 h-4 w-4 flex-none text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <circle cx="12" cy="12" r="9" />
-            <path d="M12 8h.01M11 12h1v4h1" />
-          </svg>
-          <span>
-            Tick the checkboxes to pick several flights, then ask one instructor or examiner to sign them off together with a single signature.
-          </span>
-        </div>
-      ) : null}
+      )}
 
       {requestOpen && (
         <BulkSignoffDialog
@@ -501,13 +550,40 @@ export function Logbook() {
           onClose={() => setRequestOpen(false)}
           onSuccess={() => {
             setRequestOpen(false);
-            clearSelection();
+            exitSelectMode();
           }}
         />
       )}
 
-      {entries.length > 0 && (
-        <FilterBar spec={filter} onChange={setFilter} activeCount={nActiveFilters} />
+      {/* Mobile filters bottom sheet. */}
+      {filtersOpen && createPortal(
+        <div className="fixed inset-0 z-40 flex items-end justify-center sm:items-center" role="dialog" aria-modal="true" aria-label="Filters">
+          <button type="button" aria-label="Close" onClick={() => setFiltersOpen(false)} className="absolute inset-0 bg-slate-900/40" />
+          <div className="relative z-10 flex max-h-[85vh] w-full flex-col overflow-hidden rounded-t-2xl bg-white shadow-xl sm:max-w-md sm:rounded-2xl">
+            <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
+              <span className="text-sm font-semibold text-slate-800">Filters</span>
+              <button type="button" onClick={() => setFiltersOpen(false)} aria-label="Close" className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600">
+                <svg viewBox="0 0 20 20" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M6 6l8 8M14 6l-8 8" strokeLinecap="round" /></svg>
+              </button>
+            </div>
+            <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4">
+              <SheetSelect label="Category" value={categoryFilter} onChange={setCategoryFilter} options={[["", `All (${entries.length})`], ["AEROPLANE", "Aeroplane"], ["HELICOPTER", "Helicopter"], ["SAILPLANE", "Sailplane"], ["BALLOON", "Balloon"], ["FSTD", "Synthetic (FSTD)"]]} />
+              <SheetSelect label="Source" value={sourceFilter} onChange={(v) => setSourceFilter(v as "" | "IMPORTED" | "MANUAL")} options={[["", "Any"], ["MANUAL", "Logged in app"], ["IMPORTED", "Imported"]]} />
+              <label className="flex items-center gap-2 text-sm text-slate-700">
+                <input type="checkbox" checked={showDeleted} onChange={(e) => setShowDeleted(e.target.checked)} />
+                Show deleted
+              </label>
+              <div>
+                <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Advanced</div>
+                <FilterBar spec={filter} onChange={setFilter} activeCount={nActiveFilters} />
+              </div>
+            </div>
+            <div className="border-t border-slate-200 px-4 py-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)]">
+              <button type="button" onClick={() => setFiltersOpen(false)} className="w-full rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-700">Done</button>
+            </div>
+          </div>
+        </div>,
+        document.body,
       )}
 
       <div ref={listRef} className="scroll-mt-4" />
@@ -673,121 +749,129 @@ export function Logbook() {
                 })}
               </tbody>
             </table>
-            <PageControls
-              page={page}
-              totalPages={totalPages}
-              pageSize={pageSize}
-              totalItems={sortedEntries.length}
-              onPage={setPage}
-              onPageSize={setPageSize}
-            />
+            {totalPages > 1 && (
+              <PageControls
+                page={page}
+                totalPages={totalPages}
+                pageSize={pageSize}
+                totalItems={sortedEntries.length}
+                onPage={setPage}
+                onPageSize={setPageSize}
+              />
+            )}
           </div>
         )}
 
-        {/* Mobile: a stacked card per entry instead of the wide table. */}
+        {/* Mobile: a scannable card per entry. */}
         {!loading && entries.length > 0 && (
           <div className="md:hidden">
-            <div className="mb-3 flex flex-wrap items-center gap-3">
-              <CategoryFilter value={categoryFilter} onChange={setCategoryFilter} count={filteredEntries.length} total={entries.length} />
-              <SourceFilter value={sourceFilter} onChange={setSourceFilter} />
-            </div>
-            {filteredEntries.length === 0 && (
+            {filteredEntries.length === 0 ? (
               <p className="text-sm italic text-slate-400">No entries match this filter.</p>
-            )}
-          <ul className="space-y-3">
-            {pageEntries.map((e) => {
-              const c = e.content.columns;
-              const fstd = c?.fstd;
-              const open = expanded.has(e.id);
-              const isVoided = Boolean(e.voided);
-              return (
-                <li key={e.id} className={`rounded-lg border bg-white active:bg-slate-50 ${isVoided ? "opacity-60" : ""}`}>
-                  <div className="flex gap-2 p-3">
-                    <input
-                      type="checkbox"
-                      aria-label={`Select entry ${c?.date ?? ""}`}
-                      className="mt-1 h-4 w-4 flex-none"
-                      checked={selected.has(e.id)}
-                      disabled={e.locked || isVoided}
-                      onChange={() => toggleSelected(e.id)}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => toggleExpanded(e.id)}
-                      aria-expanded={open}
-                      className={`flex-1 text-left ${isVoided ? "line-through decoration-rose-400" : ""}`}
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="flex items-center gap-1.5 font-medium">
-                          <Caret open={open} />
-                          {c?.date}
-                        </span>
-                        <div className="flex items-center gap-1 no-underline">
-                          {isVoided ? (
-                            <span className="rounded bg-rose-100 px-2 py-0.5 text-xs text-rose-700">Deleted{e.voided_at ? ` ${e.voided_at.slice(0, 10)}` : ""}</span>
-                          ) : e.locked ? (
-                            <span className="rounded bg-emerald-50 px-2 py-0.5 text-xs text-emerald-700">Signed</span>
-                          ) : (
-                            <span className="rounded bg-slate-100 px-2 py-0.5 text-xs text-slate-600">Open</span>
-                          )}
-                          {e.import_source && (
-                            <span
-                              className="rounded bg-sky-50 px-2 py-0.5 text-xs text-sky-700"
-                              title={`Imported from ${e.import_source}`}
-                            >
-                              Imported
+            ) : (
+              <>
+                <ul className="space-y-3">
+                  {pageEntries.map((e) => {
+                    const c = e.content.columns;
+                    const fstd = c?.fstd;
+                    const open = expanded.has(e.id);
+                    const isVoided = Boolean(e.voided);
+                    const selectable = !e.locked && !isVoided;
+                    const isSelected = selected.has(e.id);
+                    const route = fstd ? "Simulator" : `${c?.departurePlace ?? "—"} → ${c?.arrivalPlace ?? "—"}`;
+                    const block = hhmm(fstd ? fstd.totalMinutes : c?.total) || "00:00";
+                    const times = fstd ? "" : `${clock(c?.departureTime, c?.timesLocal)}–${clock(c?.arrivalTime, c?.timesLocal)}`;
+                    const aircraft = fstd
+                      ? `FSTD ${fstd.deviceType ?? ""}`.trim()
+                      : [e.content.aircraft?.registration, e.content.aircraft?.makeModelVariant].filter(Boolean).join(" · ");
+                    const fnKey = e.content.function?.primary;
+                    const fnLabel = fnKey ? FUNCTION_LABELS[fnKey] ?? fnKey : null;
+                    const pic = e.content.picName;
+                    const ldg = (c?.dayLandings ?? 0) + (c?.nightLandings ?? 0);
+                    const sigMissing = !e.locked && !isVoided && c?.signatureRequired;
+                    return (
+                      <li key={e.id} className={`overflow-hidden rounded-xl border bg-white ${isSelected ? "border-brand-300 ring-1 ring-brand-200" : "border-slate-200"} ${isVoided ? "opacity-60" : ""}`}>
+                        <button
+                          type="button"
+                          onClick={() => { if (selectMode) { if (selectable) toggleSelected(e.id); } else toggleExpanded(e.id); }}
+                          aria-expanded={!selectMode && open}
+                          className="flex w-full items-start gap-3 px-4 py-3 text-left outline-none transition active:bg-slate-50"
+                        >
+                          {selectMode && (
+                            <span className={`mt-0.5 flex h-5 w-5 flex-none items-center justify-center rounded-full border ${isSelected ? "border-brand-600 bg-brand-600 text-white" : "border-slate-300 bg-white"} ${selectable ? "" : "opacity-40"}`}>
+                              {isSelected && (
+                                <svg viewBox="0 0 20 20" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true"><path d="M5 10l3 3 7-7" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                              )}
                             </span>
                           )}
-                        </div>
-                      </div>
-                      <div className="mt-1 text-sm">
-                        {fstd ? (
-                          <span className="text-slate-500">FSTD {fstd.deviceType}</span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1.5 text-slate-700">
-                            <CategoryIcon category={c?.category} />
-                            <span>{e.content.aircraft?.registration}</span>
-                            <span className="text-slate-400">{e.content.aircraft?.makeModelVariant}</span>
+                          <span className={`min-w-0 flex-1 ${isVoided ? "line-through decoration-rose-400" : ""}`}>
+                            <span className="flex items-baseline justify-between gap-3">
+                              <span className="truncate font-mono text-sm font-semibold text-slate-800">{route}</span>
+                              <span className="flex-none font-mono text-sm font-semibold tabular-nums text-slate-800">{block}</span>
+                            </span>
+                            <span className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-slate-500">
+                              <span className="font-mono tabular-nums">{formatDMY(c?.date)}</span>
+                              {times && (<><span aria-hidden="true" className="text-slate-300">·</span><span className="font-mono tabular-nums">{times}</span></>)}
+                              {aircraft && (<><span aria-hidden="true" className="text-slate-300">·</span><span className="truncate font-mono">{aircraft}</span></>)}
+                            </span>
+                            <span className="mt-2 flex flex-wrap items-center gap-1.5">
+                              {fnLabel && <Tag>{fnLabel}{pic ? ` (${pic})` : ""}</Tag>}
+                              {ldg > 0 && <Tag>{ldg} Ldg</Tag>}
+                              {isVoided ? (
+                                <Tag tone="rose">Deleted{e.voided_at ? ` ${e.voided_at.slice(0, 10)}` : ""}</Tag>
+                              ) : e.locked ? (
+                                <Tag tone="green">Signed</Tag>
+                              ) : sigMissing ? (
+                                <Tag tone="amber">Sig missing</Tag>
+                              ) : null}
+                              {e.import_source && <Tag tone="sky">Imported</Tag>}
+                            </span>
                           </span>
+                          {!selectMode && <span className="mt-0.5 flex-none"><Caret open={open} /></span>}
+                        </button>
+                        {open && !selectMode && (
+                          <div className="border-t border-slate-100 px-4 pb-4 pt-3">
+                            <EntryDetailPanel entry={e} onEdit={() => navigate(`/entry/${e.id}`)} compact />
+                          </div>
                         )}
-                      </div>
-                      {!fstd && (
-                        <div className="mt-1 font-mono text-[13px] text-slate-600">
-                          {c?.departurePlace} {clock(c?.departureTime, c?.timesLocal)} to {c?.arrivalPlace} {clock(c?.arrivalTime, c?.timesLocal)}
-                        </div>
-                      )}
-                      <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600">
-                        <span>Total <span className="font-mono font-semibold text-ink">{fstd ? hhmm(fstd.totalMinutes) : hhmm(c?.total)}</span></span>
-                        {e.content.function?.primary && <span>{FUNCTION_LABELS[e.content.function.primary] ?? e.content.function.primary}</span>}
-                        {e.content.picName && <span>PIC {e.content.picName}</span>}
-                        {((c?.dayLandings ?? 0) + (c?.nightLandings ?? 0)) > 0 && (
-                          <span>Ldg {(c?.dayLandings ?? 0) + (c?.nightLandings ?? 0)}</span>
-                        )}
-                      </div>
-                    </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+
+                {/* Smart pagination: only shown when the list spans more than one page. */}
+                {totalPages > 1 && (
+                  <div className="mt-4 flex items-center justify-center gap-4 text-sm">
+                    <button type="button" disabled={page <= 1} onClick={() => setPage(page - 1)} className="rounded-md border border-slate-200 bg-white px-3 py-1.5 font-medium text-slate-600 disabled:opacity-40">‹ Prev</button>
+                    <span className="tabular-nums text-slate-500">Page {page} of {totalPages}</span>
+                    <button type="button" disabled={page >= totalPages} onClick={() => setPage(page + 1)} className="rounded-md border border-slate-200 bg-white px-3 py-1.5 font-medium text-slate-600 disabled:opacity-40">Next ›</button>
                   </div>
-                  {open && (
-                    <div className="border-t border-slate-100 px-3 pb-3 pt-3">
-                      <EntryDetailPanel entry={e} onEdit={() => navigate(`/entry/${e.id}`)} compact />
-                    </div>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-          <div className="mt-3">
-            <PageControls
-              page={page}
-              totalPages={totalPages}
-              pageSize={pageSize}
-              totalItems={sortedEntries.length}
-              onPage={setPage}
-              onPageSize={setPageSize}
-            />
-          </div>
+                )}
+
+                {/* Spacer so the sticky sign-off bar never hides the last card. */}
+                {selectMode && <div className="h-24" aria-hidden="true" />}
+              </>
+            )}
           </div>
         )}
       </Card>
+
+      {/* Sticky batch sign-off bar (mobile select mode). */}
+      {selectMode && createPortal(
+        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 px-4 pt-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] shadow-[0_-4px_12px_rgba(15,23,42,0.05)] backdrop-blur md:hidden">
+          {selected.size === 0 && (
+            <p className="mb-2 text-center text-xs text-slate-500">Pick the flights one signer should countersign together.</p>
+          )}
+          <button
+            type="button"
+            disabled={selected.size === 0}
+            onClick={() => setRequestOpen(true)}
+            className="w-full rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-700 disabled:opacity-50"
+          >
+            Request sign-off ({selected.size})
+          </button>
+        </div>,
+        document.body,
+      )}
 
       {isSigner && (
         <Card>
@@ -849,10 +933,10 @@ function EntryDetailPanel({
   return (
     <div className={`${compact ? "" : "px-5 pb-5 pt-4"} grid gap-5 ${compact ? "" : "md:grid-cols-3"}`}>
       <div>
-        <h3 className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+        <h3 className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
           Time breakdown
         </h3>
-        <dl className="grid grid-cols-[max-content_1fr] gap-x-3 gap-y-1 text-[13px]">
+        <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1.5 text-[13px]">
           {fstd ? (
             <>
               <Dt>FSTD total</Dt><Dd mono>{hhmm(fstd.totalMinutes)}</Dd>
@@ -881,10 +965,10 @@ function EntryDetailPanel({
       </div>
 
       <div>
-        <h3 className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+        <h3 className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
           Function &amp; classification
         </h3>
-        <dl className="grid grid-cols-[max-content_1fr] gap-x-3 gap-y-1 text-[13px]">
+        <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1.5 text-[13px]">
           {entry.content.function?.primary && (
             <><Dt>Pilot function</Dt><Dd>{FUNCTION_LABELS[entry.content.function.primary] ?? entry.content.function.primary}</Dd></>
           )}
@@ -916,7 +1000,7 @@ function EntryDetailPanel({
       </div>
 
       <div>
-        <h3 className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+        <h3 className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
           Remarks &amp; sign-off
         </h3>
         {entry.content.remarks ? (
@@ -954,7 +1038,7 @@ function Dt({ children }: { children: ReactNode }) {
   return <dt className="text-slate-500">{children}</dt>;
 }
 function Dd({ children, mono = false }: { children: ReactNode; mono?: boolean }) {
-  return <dd className={`m-0 ${mono ? "font-mono" : ""}`}>{children}</dd>;
+  return <dd className={`m-0 text-right text-slate-900 ${mono ? "font-mono tabular-nums" : ""}`}>{children}</dd>;
 }
 
 const CAPACITY_LABELS: Record<string, string> = {
