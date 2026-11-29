@@ -47,8 +47,69 @@ function TimeField({ label, value, onChange, action }: { label: string; value: s
           if (c.length === 4 && !c.includes(":")) c = `${c.slice(0, 2)}:${c.slice(2)}`;
           onChange(c);
         }}
-        className="block min-h-[2.25rem] w-full rounded-md border border-slate-200 bg-white px-2.5 text-center text-sm font-mono tracking-wider outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
+        className="block min-h-[2.25rem] w-full rounded-md border border-slate-200 bg-white px-2.5 text-left text-sm font-mono tabular-nums tracking-wider outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
       />
+    </div>
+  );
+}
+
+const MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** ISO "YYYY-MM-DD" -> unambiguous "DD MMM YYYY" (e.g. "12 Nov 2026"). */
+function formatDMY(iso: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (!m) return "";
+  const mon = MONTHS_SHORT[Number(m[2]) - 1] ?? m[2]!;
+  return `${m[3]!} ${mon} ${m[1]!}`;
+}
+
+function CalendarIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0 text-slate-400" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="3" y="4" width="18" height="18" rx="2" />
+      <path d="M16 2v4M8 2v4M3 10h18" />
+    </svg>
+  );
+}
+
+/**
+ * Date-of-flight picker. A native <input type="date"> (so the OS date picker and
+ * numeric entry work) lies transparently over a custom display showing the date
+ * as "DD MMM YYYY" with a calendar glyph, and a muted placeholder when empty.
+ * The stored value stays the plain ISO "YYYY-MM-DD" string.
+ */
+function DateField({ value, max, onChange }: { value: string; max: string; onChange: (v: string) => void }) {
+  const isToday = value !== "" && value === max;
+  const display = formatDMY(value);
+  return (
+    <div>
+      <div className="mb-1 flex h-4 items-center justify-between gap-2">
+        <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-slate-500">Date of flight</span>
+        {value !== "" && !isToday && (
+          <button
+            type="button"
+            onClick={() => onChange(max)}
+            className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium leading-none text-slate-600 hover:bg-slate-200"
+          >
+            Today
+          </button>
+        )}
+      </div>
+      <div className="relative">
+        <input
+          type="date"
+          aria-label="Date of flight"
+          max={max}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          required
+          className="peer absolute inset-0 h-full w-full cursor-pointer opacity-0"
+        />
+        <div className="pointer-events-none flex min-h-[2.25rem] items-center justify-between rounded-md border border-slate-200 bg-white px-2.5 text-sm transition peer-focus:border-brand-500 peer-focus:ring-2 peer-focus:ring-brand-500/20">
+          <span className={`font-mono tabular-nums ${value ? "text-slate-800" : "text-slate-400"}`}>{display || "DD MMM YYYY"}</span>
+          <CalendarIcon />
+        </div>
+      </div>
     </div>
   );
 }
@@ -702,6 +763,17 @@ export function NewEntry() {
   // Calculated flight time from the block times, used as the ceiling for a
   // series of flights (which may only be logged with a reduced time).
   const computedBlock = f.blockStart && f.blockEnd ? blockMinutes(f.date || "1970-01-01", f.blockStart, f.blockEnd) : 0;
+  // Arrival earlier than departure => the flight crossed midnight (next-day
+  // arrival); surfaced as a "+1d" badge on the block-on field.
+  const overnight = (() => {
+    const toMin = (s: string) => {
+      const m = /^(\d{1,2}):(\d{2})$/.exec(s.trim());
+      return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+    };
+    const a = toMin(f.blockStart);
+    const b = toMin(f.blockEnd);
+    return a !== null && b !== null && b < a;
+  })();
 
   // The automatically calculated loggable time: the block time with the
   // augmented-crew share (2/3 for three pilots, 1/2 for four) applied. This is
@@ -946,6 +1018,11 @@ export function NewEntry() {
   // The date cannot be in the future, so cap the picker at today (device date).
   const now = new Date();
   const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  // A new flight defaults to today's date (unless the device clock looks wrong).
+  useEffect(() => {
+    if (!editing && !clockBlocked && !f.date) set("date", today);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // The selected pilot function resolves to a primary capacity plus, for the
   // instructor/examiner choices, a seat position.
@@ -1354,34 +1431,65 @@ export function NewEntry() {
         <FormCard
           title="Route &amp; times"
           right={
-            <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-              Format
-              <select value={timeMode} onChange={(e) => setTimeMode(e.target.value as TimeMode)} className="rounded border border-slate-200 bg-white px-1.5 py-0.5 font-mono text-xs normal-case tracking-normal">
-                <option value="utc">UTC</option>
-                {!isBalloon && <option value="local">Local</option>}
-              </select>
-            </span>
+            <div className="inline-flex overflow-hidden rounded-md border border-slate-300 text-[11px] font-semibold">
+              <button
+                type="button"
+                onClick={() => setTimeMode("utc")}
+                aria-pressed={timeMode === "utc"}
+                className={`px-2.5 py-1 transition ${timeMode === "utc" ? "bg-brand-600 text-white" : "bg-white text-slate-600 hover:bg-slate-50"}`}
+              >
+                UTC
+              </button>
+              {!isBalloon && (
+                <button
+                  type="button"
+                  onClick={() => setTimeMode("local")}
+                  aria-pressed={timeMode === "local"}
+                  className={`border-l border-slate-300 px-2.5 py-1 transition ${timeMode === "local" ? "bg-brand-600 text-white" : "bg-white text-slate-600 hover:bg-slate-50"}`}
+                >
+                  Local
+                </button>
+              )}
+            </div>
           }
         >
           <div className="space-y-4">
-            <Field label="Date of flight" type="date" max={today} value={f.date} onChange={(e) => set("date", e.target.value)} mono required />
+            <DateField value={f.date} max={today} onChange={(v) => set("date", v)} />
 
-            <div className="flex items-start gap-1.5">
-              <div className="min-w-0 flex-1">
+            <div className="grid grid-cols-[1fr_auto_1fr] items-start gap-2">
+              <div className="min-w-0">
+                <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-500">{isBalloon ? "Departure (place)" : "Departure (ICAO)"}</label>
                 {isBalloon ? (
-                  <Field label="Departure (place)" value={f.departurePlace} onChange={(e) => set("departurePlace", e.target.value)} required />
+                  <input
+                    aria-label="Departure (place)"
+                    value={f.departurePlace}
+                    onChange={(e) => set("departurePlace", e.target.value)}
+                    placeholder="e.g. Hausen"
+                    required
+                    className="block min-h-[2.25rem] w-full appearance-none rounded-md border border-slate-200 bg-white px-2.5 text-sm outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
+                  />
                 ) : (
                   <>
-                    <Field label="Departure (ICAO)" mono maxLength={4} placeholder="e.g. LSZH or ZZZZ" value={f.departurePlace} onChange={(e) => set("departurePlace", e.target.value)} autoCapitalize="characters" autoCorrect="off" spellCheck={false} required />
-                    {depName && <p className="mt-1 text-xs font-medium text-brand-700">{depName}</p>}
+                    <input
+                      aria-label="Departure (ICAO)"
+                      value={f.departurePlace}
+                      onChange={(e) => set("departurePlace", e.target.value)}
+                      maxLength={4}
+                      placeholder="LSZH"
+                      autoCapitalize="characters"
+                      autoCorrect="off"
+                      spellCheck={false}
+                      required
+                      className="block min-h-[2.25rem] w-full appearance-none rounded-md border border-slate-200 bg-white px-2.5 text-sm font-mono uppercase tabular-nums tracking-wide outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
+                    />
+                    <p className="mt-1 min-h-[20px] overflow-hidden text-ellipsis whitespace-nowrap text-xs text-slate-500">{depName ?? ""}</p>
                     {dep === "ZZZZ" && (
                       <Field label="Departure place name" value={f.departurePlaceName} onChange={(e) => set("departurePlaceName", e.target.value)} required />
                     )}
                   </>
                 )}
               </div>
-              {!isBalloon && (
-                <div className="shrink-0">
+              <div className="flex flex-col">
                   {/* Invisible label-height spacer keeps the button top level with the
                       input boxes, so the icon centres on the route pair. */}
                   <span aria-hidden="true" className="mb-1 block text-[11px] opacity-0">{" "}</span>
@@ -1393,16 +1501,34 @@ export function NewEntry() {
                     className="flex h-9 w-9 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-500 hover:bg-slate-50"
                   >
                     ⇄
-                  </button>
-                </div>
-              )}
-              <div className="min-w-0 flex-1">
+                </button>
+              </div>
+              <div className="min-w-0">
+                <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-500">{isBalloon ? "Arrival (place)" : "Arrival (ICAO)"}</label>
                 {isBalloon ? (
-                  <Field label="Arrival (place)" value={f.arrivalPlace} onChange={(e) => set("arrivalPlace", e.target.value)} required />
+                  <input
+                    aria-label="Arrival (place)"
+                    value={f.arrivalPlace}
+                    onChange={(e) => set("arrivalPlace", e.target.value)}
+                    placeholder="e.g. Hausen"
+                    required
+                    className="block min-h-[2.25rem] w-full appearance-none rounded-md border border-slate-200 bg-white px-2.5 text-sm outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
+                  />
                 ) : (
                   <>
-                    <Field label="Arrival (ICAO)" mono maxLength={4} placeholder="e.g. LSZH or ZZZZ" value={f.arrivalPlace} onChange={(e) => set("arrivalPlace", e.target.value)} autoCapitalize="characters" autoCorrect="off" spellCheck={false} required />
-                    {arrName && <p className="mt-1 text-xs font-medium text-brand-700">{arrName}</p>}
+                    <input
+                      aria-label="Arrival (ICAO)"
+                      value={f.arrivalPlace}
+                      onChange={(e) => set("arrivalPlace", e.target.value)}
+                      maxLength={4}
+                      placeholder="LSGG"
+                      autoCapitalize="characters"
+                      autoCorrect="off"
+                      spellCheck={false}
+                      required
+                      className="block min-h-[2.25rem] w-full appearance-none rounded-md border border-slate-200 bg-white px-2.5 text-sm font-mono uppercase tabular-nums tracking-wide outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
+                    />
+                    <p className="mt-1 min-h-[20px] overflow-hidden text-ellipsis whitespace-nowrap text-xs text-slate-500">{arrName ?? ""}</p>
                     {arr === "ZZZZ" && (
                       <Field label="Arrival place name" value={f.arrivalPlaceName} onChange={(e) => set("arrivalPlaceName", e.target.value)} required />
                     )}
@@ -1411,13 +1537,14 @@ export function NewEntry() {
               </div>
             </div>
 
-            <div className="mt-3 flex flex-wrap gap-4">
-              <div className="w-32">
-                <TimeField label={timeLabels.off} value={f.blockStart} onChange={(v) => set("blockStart", v)} />
-              </div>
-              <div className="w-32">
-                <TimeField label={timeLabels.on} value={f.blockEnd} onChange={(v) => set("blockEnd", v)} />
-              </div>
+            <div className="grid grid-cols-2 gap-4">
+              <TimeField label={timeLabels.off} value={f.blockStart} onChange={(v) => set("blockStart", v)} />
+              <TimeField
+                label={timeLabels.on}
+                value={f.blockEnd}
+                onChange={(v) => set("blockEnd", v)}
+                action={overnight ? <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-700">+1d</span> : undefined}
+              />
             </div>
 
             {isPowered && f.crewSize > 2 && !isSeries && (
@@ -1440,12 +1567,13 @@ export function NewEntry() {
               </p>
             )}
 
-            {/* Total block time: the highlighted result badge. */}
-            <div className="flex items-center justify-between gap-3 rounded-lg border border-brand-200 bg-brand-50 px-4 py-3">
+            {/* Total block time: a neutral surface until both times are valid,
+                then a soft blue highlight with the duration. */}
+            <div className={`flex items-center justify-between gap-3 rounded-lg border px-4 py-3 transition-colors ${computedBlock > 0 ? "border-brand-200 bg-brand-50" : "border-slate-200 bg-slate-50"}`}>
               <div>
-                <div className="text-[10px] font-semibold uppercase tracking-wider text-brand-500">{timeLabels.total}</div>
+                <div className={`text-[10px] font-semibold uppercase tracking-wider ${computedBlock > 0 ? "text-brand-500" : "text-slate-400"}`}>{timeLabels.total}</div>
                 <div className="flex items-baseline gap-2">
-                  <span className="font-mono text-2xl font-bold tabular-nums text-brand-800">
+                  <span className={`font-mono text-2xl font-bold tabular-nums ${computedBlock > 0 ? "text-brand-800" : "text-slate-400"}`}>
                     {computedBlock > 0
                       ? `${String(Math.floor(computedBlock / 60)).padStart(2, "0")}:${String(computedBlock % 60).padStart(2, "0")}`
                       : "--:--"}
@@ -1455,7 +1583,7 @@ export function NewEntry() {
               </div>
               <div className="flex flex-col items-end gap-1 text-right">
                 {has("cross_country") && <Pill tone="green">Cross-country (XC)</Pill>}
-                {!isBalloon && (dep || arr) && <span className="font-mono text-[11px] text-slate-400">{dep || "—"} → {arr || "—"}</span>}
+                {!isBalloon && (dep || arr) && <span className="font-mono text-[11px] tabular-nums text-slate-400">{dep || "—"} → {arr || "—"}</span>}
               </div>
             </div>
           </div>
