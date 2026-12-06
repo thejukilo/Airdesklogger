@@ -13,12 +13,17 @@ import { SimulatorSession } from "./SimulatorSession";
 // session, which has its own form.
 const ENTRY_CATEGORIES = ["AEROPLANE", "HELICOPTER", "SAILPLANE", "BALLOON"] as const;
 
+// The flight form is presented as a step wizard (left rail + one section at a
+// time). The same fields as before, just grouped into these ordered steps.
+const WIZARD_STEPS = ["Aircraft", "Route & times", "Crew & rules", "Endorsements", "Remarks"] as const;
+const INTER = "'Inter', system-ui, -apple-system, sans-serif";
+
 /** A clean, spaced card that groups related fields. The whole form is a short
  * stack of these, so it reads well on a phone: a title bar (with an optional
  * right-aligned badge) above a padded body. */
 function FormCard({ title, right, children }: { title: string; right?: ReactNode; children: ReactNode }) {
   return (
-    <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+    <section className="rounded-md border border-slate-200 bg-white p-4 shadow-sm">
       <div className="mb-3 flex items-center justify-between gap-2">
         <h2 className="text-sm font-semibold text-slate-800">{title}</h2>
         {right}
@@ -303,7 +308,7 @@ function AttributesSection(p: AttributesSectionProps) {
         )}
 
         {paramActive.map((item) => (
-          <div key={item.key} className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+          <div key={item.key} className="rounded-md border border-slate-200 bg-slate-50 p-3">
             <div className="mb-2 flex items-start justify-between gap-2">
               <span className="text-sm font-medium text-slate-700">{item.label}</span>
               <button
@@ -323,7 +328,7 @@ function AttributesSection(p: AttributesSectionProps) {
         <button
           type="button"
           onClick={() => p.onOpenChange(true)}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-brand-300 bg-white px-3 py-2 text-sm font-medium text-brand-700 hover:bg-brand-50"
+          className="inline-flex items-center gap-1.5 rounded-md border border-dashed border-brand-300 bg-white px-3 py-2 text-sm font-medium text-brand-700 hover:bg-brand-50"
         >
           <span aria-hidden="true" className="text-base leading-none">+</span>
           Add endorsement / tag
@@ -373,7 +378,7 @@ function AttributesSection(p: AttributesSectionProps) {
               <button
                 type="button"
                 onClick={() => p.onOpenChange(false)}
-                className="w-full rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-700"
+                className="w-full rounded-md bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-700"
               >
                 {active.length > 0 ? `Done (${active.length} selected)` : "Done"}
               </button>
@@ -809,6 +814,8 @@ export function NewEntry() {
   // Whether the looked-up aircraft's model/engine summary is expanded for manual
   // editing (the "Edit" affordance on the summary line).
   const [editAircraft, setEditAircraft] = useState(false);
+  // Which wizard step is shown (1-based, see WIZARD_STEPS).
+  const [step, setStep] = useState(1);
   // Set true by the "Save & Next" button just before submit, so a successful
   // save re-opens a fresh form (carrying the aircraft and pilot) instead of
   // navigating away.
@@ -1256,6 +1263,7 @@ export function NewEntry() {
             pilotFunction: prev.pilotFunction,
             departurePlace: prev.arrivalPlace,
           }));
+          setStep(1);
           window.scrollTo({ top: 0, behavior: "smooth" });
         } else {
           navigate("/");
@@ -1273,43 +1281,11 @@ export function NewEntry() {
   }
 
   return (
-    <div className="mx-auto max-w-2xl space-y-4">
+    <div className="mx-auto max-w-4xl space-y-4" style={{ fontFamily: INTER }}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <h1 className="text-xl font-semibold">
           {editing ? "Edit flight entry" : simulator ? "New simulator session" : "New entry"}
         </h1>
-        {!simulator && (
-          <div className="hidden items-center gap-2 sm:flex">
-            <Button
-              type="button"
-              variant="ghost"
-              onClick={() => navigate(editing && editId ? `/entry/${editId}` : "/")}
-            >
-              Discard
-            </Button>
-            {!editing && (
-              <Button
-                type="submit"
-                form="entry-form"
-                variant="ghost"
-                onClick={() => { saveNext.current = true; }}
-                disabled={busy || clockBlocked}
-                className="border-brand-300 text-brand-700 hover:bg-brand-50"
-              >
-                Save &amp; Next
-              </Button>
-            )}
-            <Button
-              type="submit"
-              form="entry-form"
-              onClick={() => { saveNext.current = false; }}
-              disabled={busy || clockBlocked}
-              title={clockBlocked ? "Your computer's clock is off by more than 30 minutes. Fix it before saving." : undefined}
-            >
-              {busy ? "Saving..." : editing ? "Save changes" : "Save entry"}
-            </Button>
-          </div>
-        )}
       </div>
 
       <div>
@@ -1326,7 +1302,7 @@ export function NewEntry() {
                 setSimulator(false);
                 set("category", v);
               }}
-              className="block w-full appearance-none rounded-lg border border-slate-300 bg-white py-2 pl-3 pr-9 text-base font-medium text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
+              className="block w-full appearance-none rounded-md border border-slate-300 bg-white py-2 pl-3 pr-9 text-base font-medium text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
             >
               {ENTRY_CATEGORIES.map((c) => (
                 <option key={c} value={c} disabled={regAllowed.length > 0 && !regAllowed.includes(c)}>
@@ -1344,7 +1320,7 @@ export function NewEntry() {
         </div>
 
         {/* Desktop keeps the full pill row. */}
-        <div className="hidden flex-wrap gap-1 rounded-lg border border-slate-200 bg-slate-100 p-1 sm:inline-flex">
+        <div className="hidden flex-wrap gap-1 rounded-md border border-slate-200 bg-slate-100 p-1 sm:inline-flex">
           {ENTRY_CATEGORIES.map((c) => (
             <CategoryTab
               key={c}
@@ -1387,7 +1363,7 @@ export function NewEntry() {
       {error && (
         // Fixed at the top so a save error is visible regardless of how far the
         // pilot has scrolled (the Save button is at the bottom of a long form).
-        <div className="fixed left-1/2 top-4 z-40 w-[min(36rem,calc(100%-1.5rem))] -translate-x-1/2 rounded-lg border-2 border-red-300 bg-red-50 px-4 py-3 text-sm font-medium text-red-800 shadow-lg">
+        <div className="fixed left-1/2 top-4 z-40 w-[min(36rem,calc(100%-1.5rem))] -translate-x-1/2 rounded-md border-2 border-red-300 bg-red-50 px-4 py-3 text-sm font-medium text-red-800 shadow-lg">
           <div className="flex items-start gap-3">
             <span className="flex-1">{error}</span>
             <button
@@ -1405,7 +1381,53 @@ export function NewEntry() {
       {simulator ? (
         <SimulatorSession />
       ) : (
-      <form id="entry-form" onSubmit={onSubmit} className="space-y-4">
+      <form id="entry-form" onSubmit={onSubmit}>
+        <div className="overflow-hidden rounded-md border border-slate-200 bg-white md:flex">
+          {/* Mobile: a compact progress strip. */}
+          <div className="border-b border-slate-200 bg-slate-100 px-4 py-3 md:hidden">
+            <div className="flex items-center gap-1.5">
+              {WIZARD_STEPS.map((_, i) => (
+                <span key={i} className={`h-1.5 flex-1 rounded-md ${i + 1 <= step ? "bg-brand-500" : "bg-slate-300"}`} />
+              ))}
+            </div>
+            <div className="mt-2 text-sm font-semibold text-slate-800">Step {step} of {WIZARD_STEPS.length} · {WIZARD_STEPS[step - 1]}</div>
+          </div>
+
+          {/* Desktop: the step rail. */}
+          <aside className="hidden shrink-0 bg-slate-100 p-6 md:block md:w-60">
+            <ol>
+              {WIZARD_STEPS.map((label, i) => {
+                const n = i + 1;
+                const active = n === step;
+                const done = n < step;
+                const last = i === WIZARD_STEPS.length - 1;
+                return (
+                  <li key={label} className="relative flex items-center gap-3 pb-6 last:pb-0">
+                    {!last && <span className="absolute left-[13px] top-7 h-[calc(100%-1.75rem)] w-px bg-slate-300" aria-hidden="true" />}
+                    <button
+                      type="button"
+                      onClick={() => setStep(n)}
+                      className={`relative z-10 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold transition ${
+                        active ? "bg-brand-600 text-white" : done ? "bg-brand-500 text-white" : "bg-slate-200 text-slate-500"
+                      }`}
+                      aria-current={active ? "step" : undefined}
+                    >
+                      {done ? (
+                        <svg viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true"><path d="M5 10l3 3 7-7" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                      ) : n}
+                    </button>
+                    <span className={`text-sm font-semibold ${active || done ? "text-slate-900" : "text-slate-400"}`}>{label}</span>
+                  </li>
+                );
+              })}
+            </ol>
+          </aside>
+
+          {/* Step content. */}
+          <div className="flex min-w-0 flex-1 flex-col bg-slate-50 p-4 sm:p-6">
+            <div className="flex-1 space-y-4">
+              {step === 1 && (
+                <>
         {editing && (
           <FormCard title="Change">
             <Field
@@ -1535,7 +1557,10 @@ export function NewEntry() {
             )}
           </div>
         </FormCard>
-
+                </>
+              )}
+              {step === 2 && (
+                <>
         {/* ── Card 2: route + times ── */}
         <FormCard
           title="Route &amp; times"
@@ -1678,7 +1703,7 @@ export function NewEntry() {
 
             {/* Total block time: a neutral surface until both times are valid,
                 then a soft blue highlight with the duration. */}
-            <div className={`flex items-center justify-between gap-3 rounded-lg border px-4 py-3 transition-colors ${computedBlock > 0 ? "border-brand-200 bg-brand-50" : "border-slate-200 bg-slate-50"}`}>
+            <div className={`flex items-center justify-between gap-3 rounded-md border px-4 py-3 transition-colors ${computedBlock > 0 ? "border-brand-200 bg-brand-50" : "border-slate-200 bg-slate-50"}`}>
               <div>
                 <div className={`text-[10px] font-semibold uppercase tracking-wider ${computedBlock > 0 ? "text-brand-500" : "text-slate-400"}`}>{timeLabels.total}</div>
                 <div className="flex items-baseline gap-2">
@@ -1697,7 +1722,10 @@ export function NewEntry() {
             </div>
           </div>
         </FormCard>
-
+                </>
+              )}
+              {step === 3 && (
+                <>
         {/* ── Card 2: crew, rules, landings ── */}
         <FormCard title="Crew &amp; rules">
           <div className="space-y-4">
@@ -1831,7 +1859,10 @@ export function NewEntry() {
             </div>
           </div>
         </FormCard>
-
+                </>
+              )}
+              {step === 4 && (
+                <>
         <AttributesSection
           category={f.category}
           attributes={f.attributes}
@@ -1849,7 +1880,10 @@ export function NewEntry() {
           open={tagsOpen}
           onOpenChange={setTagsOpen}
         />
-
+                </>
+              )}
+              {step === 5 && (
+                <>
         <FormCard title="Remarks">
           <textarea
             value={f.remarks}
@@ -1859,19 +1893,46 @@ export function NewEntry() {
             className="block w-full resize-y rounded-md border border-slate-200 bg-white px-2.5 py-2 text-sm outline-none transition placeholder:text-slate-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
           />
         </FormCard>
+                </>
+              )}
+            </div>
 
-        {/* Sticky action bar so Save and Cancel are always within reach on a
-            phone. The extra bottom padding clears the iOS home indicator. */}
-        <div className="sticky bottom-0 z-10 -mx-4 flex items-center gap-3 border-t border-slate-200 bg-white/95 px-4 pt-3 pb-[calc(env(safe-area-inset-bottom)+0.85rem)] shadow-[0_-4px_12px_rgba(15,23,42,0.05)] backdrop-blur sm:hidden">
-          <Button type="button" variant="ghost" onClick={() => navigate(editing && editId ? `/entry/${editId}` : "/")} className="py-2.5">Cancel</Button>
-          <Button
-            type="submit"
-            disabled={busy || clockBlocked}
-            title={clockBlocked ? "Your computer's clock is off by more than 30 minutes. Fix it before saving." : undefined}
-            className="flex-1 py-2.5"
-          >
-            {busy ? "Saving..." : editing ? "Save changes" : "Save entry"}
-          </Button>
+            {/* Wizard navigation. */}
+            <div className="mt-6 flex items-center justify-between gap-3 border-t border-slate-200 pt-4">
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => (step === 1 ? navigate(editing && editId ? `/entry/${editId}` : "/") : setStep((s) => Math.max(1, s - 1)))}
+              >
+                {step === 1 ? "Cancel" : "Previous"}
+              </Button>
+              {step < WIZARD_STEPS.length ? (
+                <Button type="button" onClick={() => setStep((s) => Math.min(WIZARD_STEPS.length, s + 1))}>Next</Button>
+              ) : (
+                <div className="flex gap-2">
+                  {!editing && (
+                    <Button
+                      type="submit"
+                      variant="ghost"
+                      onClick={() => { saveNext.current = true; }}
+                      disabled={busy || clockBlocked}
+                      className="border-brand-300 text-brand-700 hover:bg-brand-50"
+                    >
+                      Save &amp; add another
+                    </Button>
+                  )}
+                  <Button
+                    type="submit"
+                    onClick={() => { saveNext.current = false; }}
+                    disabled={busy || clockBlocked}
+                    title={clockBlocked ? "Your computer's clock is off by more than 30 minutes. Fix it before saving." : undefined}
+                  >
+                    {busy ? "Saving..." : editing ? "Save changes" : "Save entry"}
+                  </Button>
+                </div>
+              )}
+            </div>
+          </div>
         </div>
       </form>
       )}
