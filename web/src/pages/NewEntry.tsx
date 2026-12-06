@@ -1210,19 +1210,36 @@ export function NewEntry() {
   const pad2 = (t: string) => { const [h, m] = t.split(":"); return `${(h ?? "").padStart(2, "0")}:${m ?? "00"}`; };
   const startValid = HHMM_RE.test(f.blockStart.trim());
   const endValid = HHMM_RE.test(f.blockEnd.trim());
-  const futureGraceMs = timeMode === "local" ? 14 * 60 * 60 * 1000 + 60_000 : 60_000;
-  const futureCutoff = Date.now() + futureGraceMs;
-  const depFutureMs = f.date && startValid ? Date.parse(`${f.date}T${pad2(f.blockStart.trim())}:00Z`) : NaN;
-  const arrDate = f.date && startValid && endValid ? (parseHHMM(f.blockEnd) > parseHHMM(f.blockStart) ? f.date : nextDay(f.date)) : "";
-  const arrFutureMs = arrDate ? Date.parse(`${arrDate}T${pad2(f.blockEnd.trim())}:00Z`) : NaN;
+  // The arrival instant vs now, exactly as the save guard computes it. In local
+  // mode the wall-clock is resolved to true UTC through the arrival aerodrome's
+  // timezone and checked tightly (60s); only when that timezone is unknown does
+  // it fall back to the wide UTC+14 window the server uses as a last resort.
+  let arrFutureMs = NaN;
+  let futureGraceMs = 60_000;
+  if (f.date && startValid && endValid) {
+    const arrDate = parseHHMM(f.blockEnd) > parseHHMM(f.blockStart) ? f.date : nextDay(f.date);
+    const wall = `${arrDate}T${pad2(f.blockEnd.trim())}`;
+    if (timeMode === "local") {
+      const tz = arrivalAirport?.timezone ?? null;
+      const utc = tz ? zonedWallClockToUtc(wall, tz) : null;
+      if (utc && !Number.isNaN(utc.getTime())) {
+        arrFutureMs = utc.getTime();
+      } else {
+        arrFutureMs = Date.parse(`${wall}:00Z`);
+        futureGraceMs = 14 * 60 * 60 * 1000 + 60_000;
+      }
+    } else {
+      arrFutureMs = Date.parse(`${wall}:00Z`);
+    }
+  }
+  const arrFuture = !Number.isNaN(arrFutureMs) && arrFutureMs > Date.now() + futureGraceMs;
   const FUTURE_MSG = "A flight can’t be logged with a time in the future.";
 
   if (!f.blockStart.trim()) fieldErrors.blockStart = `Enter the ${timeLabels.off.toLowerCase()} time.`;
   else if (!startValid) fieldErrors.blockStart = "Use 24-hour HH:MM.";
-  else if (!Number.isNaN(depFutureMs) && depFutureMs > futureCutoff) fieldErrors.blockStart = FUTURE_MSG;
   if (!f.blockEnd.trim()) fieldErrors.blockEnd = `Enter the ${timeLabels.on.toLowerCase()} time.`;
   else if (!endValid) fieldErrors.blockEnd = "Use 24-hour HH:MM.";
-  else if (!Number.isNaN(arrFutureMs) && arrFutureMs > futureCutoff) fieldErrors.blockEnd = FUTURE_MSG;
+  else if (arrFuture) fieldErrors.blockEnd = FUTURE_MSG;
   if (!f.picName.trim()) fieldErrors.picName = "Enter the name of the PIC.";
 
   // Which wizard step each validated field lives on, so "Next" can gate the
