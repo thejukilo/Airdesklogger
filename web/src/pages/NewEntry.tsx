@@ -1202,10 +1202,27 @@ export function NewEntry() {
     if (dep === "ZZZZ" && !f.departurePlaceName.trim()) fieldErrors.departurePlaceName = "Enter the departure place name.";
     if (arr === "ZZZZ" && !f.arrivalPlaceName.trim()) fieldErrors.arrivalPlaceName = "Enter the arrival place name.";
   }
+  // Flag a time in the future with the same rule the save enforces: the arrival
+  // instant (block-on, rolled to the next day when it is at/before block-off)
+  // against now. UTC entries get 60s of slack; a local-time entry's offset is
+  // unknown, so — like the server — allow up to UTC+14 before it is certainly
+  // in the future. Shown on the field instead of only after saving.
+  const pad2 = (t: string) => { const [h, m] = t.split(":"); return `${(h ?? "").padStart(2, "0")}:${m ?? "00"}`; };
+  const startValid = HHMM_RE.test(f.blockStart.trim());
+  const endValid = HHMM_RE.test(f.blockEnd.trim());
+  const futureGraceMs = timeMode === "local" ? 14 * 60 * 60 * 1000 + 60_000 : 60_000;
+  const futureCutoff = Date.now() + futureGraceMs;
+  const depFutureMs = f.date && startValid ? Date.parse(`${f.date}T${pad2(f.blockStart.trim())}:00Z`) : NaN;
+  const arrDate = f.date && startValid && endValid ? (parseHHMM(f.blockEnd) > parseHHMM(f.blockStart) ? f.date : nextDay(f.date)) : "";
+  const arrFutureMs = arrDate ? Date.parse(`${arrDate}T${pad2(f.blockEnd.trim())}:00Z`) : NaN;
+  const FUTURE_MSG = "A flight can’t be logged with a time in the future.";
+
   if (!f.blockStart.trim()) fieldErrors.blockStart = `Enter the ${timeLabels.off.toLowerCase()} time.`;
-  else if (!HHMM_RE.test(f.blockStart.trim())) fieldErrors.blockStart = "Use 24-hour HH:MM.";
+  else if (!startValid) fieldErrors.blockStart = "Use 24-hour HH:MM.";
+  else if (!Number.isNaN(depFutureMs) && depFutureMs > futureCutoff) fieldErrors.blockStart = FUTURE_MSG;
   if (!f.blockEnd.trim()) fieldErrors.blockEnd = `Enter the ${timeLabels.on.toLowerCase()} time.`;
-  else if (!HHMM_RE.test(f.blockEnd.trim())) fieldErrors.blockEnd = "Use 24-hour HH:MM.";
+  else if (!endValid) fieldErrors.blockEnd = "Use 24-hour HH:MM.";
+  else if (!Number.isNaN(arrFutureMs) && arrFutureMs > futureCutoff) fieldErrors.blockEnd = FUTURE_MSG;
   if (!f.picName.trim()) fieldErrors.picName = "Enter the name of the PIC.";
 
   // Which wizard step each validated field lives on, so "Next" can gate the
