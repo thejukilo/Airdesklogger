@@ -35,30 +35,37 @@ function FormCard({ title, right, children }: { title: string; right?: ReactNode
 
 /** 24-hour HH:MM clock-time input (no native AM/PM picker). Four typed digits
  * get an automatic colon; the stored value stays the plain "HH:MM" string. */
-function TimeField({ label, value, onChange, action, error, onBlur }: { label: string; value: string; onChange: (v: string) => void; action?: ReactNode; error?: string; onBlur?: () => void }) {
+function TimeField({ label, value, onChange, action, error, onBlur, suffix }: { label: string; value: string; onChange: (v: string) => void; action?: ReactNode; error?: string; onBlur?: () => void; suffix?: string }) {
   return (
     <div>
       <div className="mb-1 flex h-4 items-center justify-between gap-2">
         <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-slate-500">{label}</span>
         {action}
       </div>
-      <input
-        aria-label={label}
-        aria-invalid={error ? true : undefined}
-        inputMode="numeric"
-        maxLength={5}
-        placeholder="HH:MM"
-        value={value}
-        onBlur={onBlur}
-        onChange={(e) => {
-          let c = e.target.value.replace(/[^0-9:]/g, "");
-          if (c.length === 4 && !c.includes(":")) c = `${c.slice(0, 2)}:${c.slice(2)}`;
-          onChange(c);
-        }}
-        className={`block min-h-[2.25rem] w-full rounded-md border bg-white px-2.5 text-left text-sm font-mono tabular-nums tracking-wider outline-none transition placeholder:text-slate-400 focus:ring-2 ${
-          error ? "border-rose-400 focus:border-rose-500 focus:ring-rose-500/30" : "border-slate-200 focus:border-brand-500 focus:ring-brand-500/20"
-        }`}
-      />
+      <div className="relative">
+        <input
+          aria-label={suffix ? `${label} (${suffix})` : label}
+          aria-invalid={error ? true : undefined}
+          inputMode="numeric"
+          maxLength={5}
+          placeholder="HH:MM"
+          value={value}
+          onBlur={onBlur}
+          onChange={(e) => {
+            let c = e.target.value.replace(/[^0-9:]/g, "");
+            if (c.length === 4 && !c.includes(":")) c = `${c.slice(0, 2)}:${c.slice(2)}`;
+            onChange(c);
+          }}
+          className={`block min-h-[2.25rem] w-full rounded-md border bg-white px-2.5 text-left text-sm font-mono tabular-nums tracking-wider outline-none transition placeholder:text-slate-400 focus:ring-2 ${suffix ? "pr-14" : ""} ${
+            error ? "border-rose-400 focus:border-rose-500 focus:ring-rose-500/30" : "border-slate-200 focus:border-brand-500 focus:ring-brand-500/20"
+          }`}
+        />
+        {suffix && (
+          <span className="pointer-events-none absolute inset-y-0 right-2.5 flex items-center font-mono text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+            {suffix}
+          </span>
+        )}
+      </div>
       {error && <p className="mt-1 text-xs text-rose-600">{error}</p>}
     </div>
   );
@@ -1819,13 +1826,14 @@ export function NewEntry() {
             </div>
 
             <div className="grid grid-cols-2 gap-4">
-              <TimeField label={timeLabels.off} value={f.blockStart} onChange={(v) => set("blockStart", v)} error={showErr("blockStart")} onBlur={() => markTouched("blockStart")} />
+              <TimeField label={timeLabels.off} value={f.blockStart} onChange={(v) => set("blockStart", v)} error={showErr("blockStart")} onBlur={() => markTouched("blockStart")} suffix={timeMode === "utc" ? "UTC" : "LOCAL"} />
               <TimeField
                 label={timeLabels.on}
                 value={f.blockEnd}
                 onChange={(v) => set("blockEnd", v)}
                 error={showErr("blockEnd")}
                 onBlur={() => markTouched("blockEnd")}
+                suffix={timeMode === "utc" ? "UTC" : "LOCAL"}
                 action={overnight ? <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-700">+1d</span> : undefined}
               />
             </div>
