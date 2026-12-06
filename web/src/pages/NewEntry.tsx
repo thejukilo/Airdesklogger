@@ -35,7 +35,7 @@ function FormCard({ title, right, children }: { title: string; right?: ReactNode
 
 /** 24-hour HH:MM clock-time input (no native AM/PM picker). Four typed digits
  * get an automatic colon; the stored value stays the plain "HH:MM" string. */
-function TimeField({ label, value, onChange, action }: { label: string; value: string; onChange: (v: string) => void; action?: ReactNode }) {
+function TimeField({ label, value, onChange, action, error, onBlur }: { label: string; value: string; onChange: (v: string) => void; action?: ReactNode; error?: string; onBlur?: () => void }) {
   return (
     <div>
       <div className="mb-1 flex h-4 items-center justify-between gap-2">
@@ -44,17 +44,22 @@ function TimeField({ label, value, onChange, action }: { label: string; value: s
       </div>
       <input
         aria-label={label}
+        aria-invalid={error ? true : undefined}
         inputMode="numeric"
         maxLength={5}
         placeholder="HH:MM"
         value={value}
+        onBlur={onBlur}
         onChange={(e) => {
           let c = e.target.value.replace(/[^0-9:]/g, "");
           if (c.length === 4 && !c.includes(":")) c = `${c.slice(0, 2)}:${c.slice(2)}`;
           onChange(c);
         }}
-        className="block min-h-[2.25rem] w-full rounded-md border border-slate-200 bg-white px-2.5 text-left text-sm font-mono tabular-nums tracking-wider outline-none transition placeholder:text-slate-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
+        className={`block min-h-[2.25rem] w-full rounded-md border bg-white px-2.5 text-left text-sm font-mono tabular-nums tracking-wider outline-none transition placeholder:text-slate-400 focus:ring-2 ${
+          error ? "border-rose-400 focus:border-rose-500 focus:ring-rose-500/30" : "border-slate-200 focus:border-brand-500 focus:ring-brand-500/20"
+        }`}
       />
+      {error && <p className="mt-1 text-xs text-rose-600">{error}</p>}
     </div>
   );
 }
@@ -84,7 +89,7 @@ function CalendarIcon() {
  * as "DD MMM YYYY" with a calendar glyph, and a muted placeholder when empty.
  * The stored value stays the plain ISO "YYYY-MM-DD" string.
  */
-function DateField({ value, max, onChange }: { value: string; max: string; onChange: (v: string) => void }) {
+function DateField({ value, max, onChange, error, onBlur }: { value: string; max: string; onChange: (v: string) => void; error?: string; onBlur?: () => void }) {
   const isToday = value !== "" && value === max;
   const display = formatDMY(value);
   return (
@@ -105,17 +110,24 @@ function DateField({ value, max, onChange }: { value: string; max: string; onCha
         <input
           type="date"
           aria-label="Date of flight"
+          aria-invalid={error ? true : undefined}
           max={max}
           value={value}
           onChange={(e) => onChange(e.target.value)}
+          onBlur={onBlur}
           required
           className="peer absolute inset-0 h-full w-full cursor-pointer opacity-0"
         />
-        <div className="pointer-events-none flex min-h-[2.25rem] items-center justify-between rounded-md border border-slate-200 bg-white px-2.5 text-sm transition peer-focus:border-brand-500 peer-focus:ring-2 peer-focus:ring-brand-500/20">
+        <div
+          className={`pointer-events-none flex min-h-[2.25rem] items-center justify-between rounded-md border bg-white px-2.5 text-sm transition peer-focus:ring-2 ${
+            error ? "border-rose-400 peer-focus:border-rose-500 peer-focus:ring-rose-500/30" : "border-slate-200 peer-focus:border-brand-500 peer-focus:ring-brand-500/20"
+          }`}
+        >
           <span className={`font-mono tabular-nums ${value ? "text-slate-800" : "text-slate-400"}`}>{display || "DD MMM YYYY"}</span>
           <CalendarIcon />
         </div>
       </div>
+      {error && <p className="mt-1 text-xs text-rose-600">{error}</p>}
     </div>
   );
 }
@@ -816,6 +828,11 @@ export function NewEntry() {
   const [editAircraft, setEditAircraft] = useState(false);
   // Which wizard step is shown (1-based, see WIZARD_STEPS).
   const [step, setStep] = useState(1);
+  // Inline validation: a field's error shows once it has been blurred
+  // (`touched`) or once the pilot tries to advance/save (`showErrors`), and
+  // clears live as it is corrected — no waiting for the save round-trip.
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
+  const [showErrors, setShowErrors] = useState(false);
   // Set true by the "Save & Next" button just before submit, so a successful
   // save re-opens a fresh form (carrying the aircraft and pilot) instead of
   // navigating away.
@@ -1163,9 +1180,71 @@ export function NewEntry() {
     if (isBalloon && timeMode === "local") setTimeMode("utc");
   }, [f.category]);
 
+  // ── Inline field validation ───────────────────────────────────────────────
+  // The required/format rules the save would otherwise enforce, evaluated every
+  // render so each field can surface its own message. Keys are the field
+  // identifiers used by showErr()/markTouched() below and FIELD_STEP.
+  const ICAO_RE = /^[A-Z]{4}$/;
+  const HHMM_RE = /^([01]?\d|2[0-3]):[0-5]\d$/;
+  const fieldErrors: Record<string, string | undefined> = {};
+  if (!f.registration.trim()) fieldErrors.registration = "Enter the aircraft registration.";
+  if (!f.makeModelVariant.trim()) fieldErrors.makeModelVariant = "Enter the aircraft type.";
+  if (!f.date) fieldErrors.date = "Enter the date of flight.";
+  else if (f.date > today) fieldErrors.date = "The date can’t be in the future.";
+  if (isBalloon) {
+    if (!f.departurePlace.trim()) fieldErrors.departurePlace = "Enter the departure place.";
+    if (!f.arrivalPlace.trim()) fieldErrors.arrivalPlace = "Enter the arrival place.";
+  } else {
+    if (!dep) fieldErrors.departurePlace = "Enter the departure aerodrome.";
+    else if (!ICAO_RE.test(dep)) fieldErrors.departurePlace = "Use the 4-letter ICAO code (e.g. LSZH).";
+    if (!arr) fieldErrors.arrivalPlace = "Enter the arrival aerodrome.";
+    else if (!ICAO_RE.test(arr)) fieldErrors.arrivalPlace = "Use the 4-letter ICAO code (e.g. LSGG).";
+    if (dep === "ZZZZ" && !f.departurePlaceName.trim()) fieldErrors.departurePlaceName = "Enter the departure place name.";
+    if (arr === "ZZZZ" && !f.arrivalPlaceName.trim()) fieldErrors.arrivalPlaceName = "Enter the arrival place name.";
+  }
+  if (!f.blockStart.trim()) fieldErrors.blockStart = `Enter the ${timeLabels.off.toLowerCase()} time.`;
+  else if (!HHMM_RE.test(f.blockStart.trim())) fieldErrors.blockStart = "Use 24-hour HH:MM.";
+  if (!f.blockEnd.trim()) fieldErrors.blockEnd = `Enter the ${timeLabels.on.toLowerCase()} time.`;
+  else if (!HHMM_RE.test(f.blockEnd.trim())) fieldErrors.blockEnd = "Use 24-hour HH:MM.";
+  if (!f.picName.trim()) fieldErrors.picName = "Enter the name of the PIC.";
+
+  // Which wizard step each validated field lives on, so "Next" can gate the
+  // current step and "Save" can jump to the first step that still has an error.
+  const FIELD_STEP: Record<string, number> = {
+    registration: 1, makeModelVariant: 1,
+    date: 2, departurePlace: 2, arrivalPlace: 2, departurePlaceName: 2, arrivalPlaceName: 2, blockStart: 2, blockEnd: 2,
+    picName: 3,
+  };
+  const markTouched = (k: string) => setTouched((p) => (p[k] ? p : { ...p, [k]: true }));
+  const showErr = (k: string): string | undefined => ((showErrors || touched[k]) ? fieldErrors[k] : undefined);
+  // Border/focus classes for a raw <input>, turned red when its error shows.
+  const ringCls = (k: string): string =>
+    showErr(k)
+      ? "border-rose-400 focus:border-rose-500 focus:ring-rose-500/30"
+      : "border-slate-200 focus:border-brand-500 focus:ring-brand-500/20";
+  const stepHasError = (n: number) => Object.keys(fieldErrors).some((k) => fieldErrors[k] && FIELD_STEP[k] === n);
+  const firstErrorStep = (): number | null => {
+    for (let n = 1; n <= WIZARD_STEPS.length; n++) if (stepHasError(n)) return n;
+    return null;
+  };
+  // Advance only when the current step validates; otherwise reveal its errors.
+  function goNext() {
+    if (stepHasError(step)) { setShowErrors(true); return; }
+    setStep((s) => Math.min(WIZARD_STEPS.length, s + 1));
+  }
+
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
+    // Reveal every field error and jump to the first offending step instead of
+    // relying on the server to reject (the wizard only mounts the current step,
+    // so native required validation never sees the others).
+    if (Object.values(fieldErrors).some(Boolean)) {
+      setShowErrors(true);
+      const n = firstErrorStep();
+      if (n) setStep(n);
+      return;
+    }
     if (categoryMismatch) {
       setError(`${reg} must be logged as ${indefinite(CATEGORY_LABELS[regAllowed[0]!]!)} ${regAllowed.map((c) => CATEGORY_LABELS[c]).join(" or ")}, not ${indefinite(CATEGORY_LABELS[f.category]!)} ${CATEGORY_LABELS[f.category]}. Correct the category or the registration.`);
       return;
@@ -1264,6 +1343,8 @@ export function NewEntry() {
             departurePlace: prev.arrivalPlace,
           }));
           setStep(1);
+          setTouched({});
+          setShowErrors(false);
           window.scrollTo({ top: 0, behavior: "smooth" });
         } else {
           navigate("/");
@@ -1387,7 +1468,7 @@ export function NewEntry() {
           <div className="border-b border-slate-200 bg-slate-100 px-4 py-3 md:hidden">
             <div className="flex items-center gap-1.5">
               {WIZARD_STEPS.map((_, i) => (
-                <span key={i} className={`h-1.5 flex-1 rounded-md ${i + 1 <= step ? "bg-brand-500" : "bg-slate-300"}`} />
+                <span key={i} className={`h-1.5 flex-1 rounded-md ${showErrors && stepHasError(i + 1) ? "bg-rose-400" : i + 1 <= step ? "bg-brand-500" : "bg-slate-300"}`} />
               ))}
             </div>
             <div className="mt-2 text-sm font-semibold text-slate-800">Step {step} of {WIZARD_STEPS.length} · {WIZARD_STEPS[step - 1]}</div>
@@ -1400,6 +1481,7 @@ export function NewEntry() {
                 const n = i + 1;
                 const active = n === step;
                 const done = n < step;
+                const errored = showErrors && stepHasError(n);
                 const last = i === WIZARD_STEPS.length - 1;
                 return (
                   <li key={label} className="relative flex items-center gap-3 pb-6 last:pb-0">
@@ -1408,11 +1490,11 @@ export function NewEntry() {
                       type="button"
                       onClick={() => setStep(n)}
                       className={`relative z-10 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold transition ${
-                        active ? "bg-brand-600 text-white" : done ? "bg-brand-500 text-white" : "bg-slate-200 text-slate-500"
+                        errored ? "bg-rose-500 text-white ring-2 ring-rose-200" : active ? "bg-brand-600 text-white" : done ? "bg-brand-500 text-white" : "bg-slate-200 text-slate-500"
                       }`}
                       aria-current={active ? "step" : undefined}
                     >
-                      {done ? (
+                      {errored ? "!" : done ? (
                         <svg viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true"><path d="M5 10l3 3 7-7" strokeLinecap="round" strokeLinejoin="round" /></svg>
                       ) : n}
                     </button>
@@ -1447,21 +1529,27 @@ export function NewEntry() {
               <div className="relative">
                 <input
                   aria-label="Aircraft registration"
+                  aria-invalid={showErr("registration") ? true : undefined}
                   value={f.registration}
                   onChange={(e) => set("registration", e.target.value)}
+                  onBlur={() => markTouched("registration")}
                   autoCapitalize="characters"
                   autoCorrect="off"
                   spellCheck={false}
                   placeholder="e.g. HB-SGZ"
                   required
-                  className="block min-h-[2.25rem] w-full appearance-none rounded-md border border-slate-200 bg-white px-2.5 pr-9 font-mono text-sm tracking-wide outline-none transition placeholder:text-slate-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
+                  className={`block min-h-[2.25rem] w-full appearance-none rounded-md border bg-white px-2.5 pr-9 font-mono text-sm tracking-wide outline-none transition placeholder:text-slate-400 focus:ring-2 ${ringCls("registration")}`}
                 />
                 {aircraftFound && (
                   <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-3 flex items-center font-semibold text-emerald-600">✓</span>
                 )}
               </div>
-              {!simulator && !categoryMismatch && aircraftNotFound && (
-                <p className="mt-1 text-xs text-amber-600">{aircraftMsg}</p>
+              {showErr("registration") ? (
+                <p className="mt-1 text-xs text-rose-600">{showErr("registration")}</p>
+              ) : (
+                !simulator && !categoryMismatch && aircraftNotFound && (
+                  <p className="mt-1 text-xs text-amber-600">{aircraftMsg}</p>
+                )
               )}
             </div>
 
@@ -1490,12 +1578,15 @@ export function NewEntry() {
                   </div>
                   <input
                     aria-label="Make / model / variant"
+                    aria-invalid={showErr("makeModelVariant") ? true : undefined}
                     value={f.makeModelVariant}
                     onChange={(e) => set("makeModelVariant", e.target.value)}
+                    onBlur={() => markTouched("makeModelVariant")}
                     required
                     placeholder="Auto-filled from the registration"
-                    className="block min-h-[2.25rem] w-full appearance-none rounded-md border border-slate-200 bg-white px-2.5 text-sm outline-none transition placeholder:text-slate-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
+                    className={`block min-h-[2.25rem] w-full appearance-none rounded-md border bg-white px-2.5 text-sm outline-none transition placeholder:text-slate-400 focus:ring-2 ${ringCls("makeModelVariant")}`}
                   />
+                  {showErr("makeModelVariant") && <p className="mt-1 text-xs text-rose-600">{showErr("makeModelVariant")}</p>}
                 </div>
                 {isPowered && (
                   <Select label="Engine class" value={f.engineClass} onChange={(e) => set("engineClass", e.target.value)}>
@@ -1588,37 +1679,48 @@ export function NewEntry() {
           }
         >
           <div className="space-y-4">
-            <DateField value={f.date} max={today} onChange={(v) => set("date", v)} />
+            <DateField value={f.date} max={today} onChange={(v) => set("date", v)} error={showErr("date")} onBlur={() => markTouched("date")} />
 
             <div className="grid grid-cols-[1fr_auto_1fr] items-start gap-2">
               <div className="min-w-0">
                 <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-500">{isBalloon ? "Departure (place)" : "Departure (ICAO)"}</label>
                 {isBalloon ? (
-                  <input
-                    aria-label="Departure (place)"
-                    value={f.departurePlace}
-                    onChange={(e) => set("departurePlace", e.target.value)}
-                    placeholder="e.g. Hausen"
-                    required
-                    className="block min-h-[2.25rem] w-full appearance-none rounded-md border border-slate-200 bg-white px-2.5 text-sm outline-none transition placeholder:text-slate-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
-                  />
+                  <>
+                    <input
+                      aria-label="Departure (place)"
+                      aria-invalid={showErr("departurePlace") ? true : undefined}
+                      value={f.departurePlace}
+                      onChange={(e) => set("departurePlace", e.target.value)}
+                      onBlur={() => markTouched("departurePlace")}
+                      placeholder="e.g. Hausen"
+                      required
+                      className={`block min-h-[2.25rem] w-full appearance-none rounded-md border bg-white px-2.5 text-sm outline-none transition placeholder:text-slate-400 focus:ring-2 ${ringCls("departurePlace")}`}
+                    />
+                    {showErr("departurePlace") && <p className="mt-1 text-xs text-rose-600">{showErr("departurePlace")}</p>}
+                  </>
                 ) : (
                   <>
                     <input
                       aria-label="Departure (ICAO)"
+                      aria-invalid={showErr("departurePlace") ? true : undefined}
                       value={f.departurePlace}
                       onChange={(e) => set("departurePlace", e.target.value)}
+                      onBlur={() => markTouched("departurePlace")}
                       maxLength={4}
                       placeholder="LSZH"
                       autoCapitalize="characters"
                       autoCorrect="off"
                       spellCheck={false}
                       required
-                      className="block min-h-[2.25rem] w-full appearance-none rounded-md border border-slate-200 bg-white px-2.5 text-sm font-mono uppercase tabular-nums tracking-wide outline-none transition placeholder:text-slate-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
+                      className={`block min-h-[2.25rem] w-full appearance-none rounded-md border bg-white px-2.5 text-sm font-mono uppercase tabular-nums tracking-wide outline-none transition placeholder:text-slate-400 focus:ring-2 ${ringCls("departurePlace")}`}
                     />
-                    <p className="mt-1 min-h-[20px] overflow-hidden text-ellipsis whitespace-nowrap text-xs text-slate-500">{depName ?? ""}</p>
+                    {showErr("departurePlace") ? (
+                      <p className="mt-1 min-h-[20px] text-xs text-rose-600">{showErr("departurePlace")}</p>
+                    ) : (
+                      <p className="mt-1 min-h-[20px] overflow-hidden text-ellipsis whitespace-nowrap text-xs text-slate-500">{depName ?? ""}</p>
+                    )}
                     {dep === "ZZZZ" && (
-                      <Field label="Departure place name" value={f.departurePlaceName} onChange={(e) => set("departurePlaceName", e.target.value)} required />
+                      <Field label="Departure place name" value={f.departurePlaceName} onChange={(e) => set("departurePlaceName", e.target.value)} onBlur={() => markTouched("departurePlaceName")} error={showErr("departurePlaceName")} required />
                     )}
                   </>
                 )}
@@ -1640,31 +1742,42 @@ export function NewEntry() {
               <div className="min-w-0">
                 <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-500">{isBalloon ? "Arrival (place)" : "Arrival (ICAO)"}</label>
                 {isBalloon ? (
-                  <input
-                    aria-label="Arrival (place)"
-                    value={f.arrivalPlace}
-                    onChange={(e) => set("arrivalPlace", e.target.value)}
-                    placeholder="e.g. Hausen"
-                    required
-                    className="block min-h-[2.25rem] w-full appearance-none rounded-md border border-slate-200 bg-white px-2.5 text-sm outline-none transition placeholder:text-slate-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
-                  />
+                  <>
+                    <input
+                      aria-label="Arrival (place)"
+                      aria-invalid={showErr("arrivalPlace") ? true : undefined}
+                      value={f.arrivalPlace}
+                      onChange={(e) => set("arrivalPlace", e.target.value)}
+                      onBlur={() => markTouched("arrivalPlace")}
+                      placeholder="e.g. Hausen"
+                      required
+                      className={`block min-h-[2.25rem] w-full appearance-none rounded-md border bg-white px-2.5 text-sm outline-none transition placeholder:text-slate-400 focus:ring-2 ${ringCls("arrivalPlace")}`}
+                    />
+                    {showErr("arrivalPlace") && <p className="mt-1 text-xs text-rose-600">{showErr("arrivalPlace")}</p>}
+                  </>
                 ) : (
                   <>
                     <input
                       aria-label="Arrival (ICAO)"
+                      aria-invalid={showErr("arrivalPlace") ? true : undefined}
                       value={f.arrivalPlace}
                       onChange={(e) => set("arrivalPlace", e.target.value)}
+                      onBlur={() => markTouched("arrivalPlace")}
                       maxLength={4}
                       placeholder="LSGG"
                       autoCapitalize="characters"
                       autoCorrect="off"
                       spellCheck={false}
                       required
-                      className="block min-h-[2.25rem] w-full appearance-none rounded-md border border-slate-200 bg-white px-2.5 text-sm font-mono uppercase tabular-nums tracking-wide outline-none transition placeholder:text-slate-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
+                      className={`block min-h-[2.25rem] w-full appearance-none rounded-md border bg-white px-2.5 text-sm font-mono uppercase tabular-nums tracking-wide outline-none transition placeholder:text-slate-400 focus:ring-2 ${ringCls("arrivalPlace")}`}
                     />
-                    <p className="mt-1 min-h-[20px] overflow-hidden text-ellipsis whitespace-nowrap text-xs text-slate-500">{arrName ?? ""}</p>
+                    {showErr("arrivalPlace") ? (
+                      <p className="mt-1 min-h-[20px] text-xs text-rose-600">{showErr("arrivalPlace")}</p>
+                    ) : (
+                      <p className="mt-1 min-h-[20px] overflow-hidden text-ellipsis whitespace-nowrap text-xs text-slate-500">{arrName ?? ""}</p>
+                    )}
                     {arr === "ZZZZ" && (
-                      <Field label="Arrival place name" value={f.arrivalPlaceName} onChange={(e) => set("arrivalPlaceName", e.target.value)} required />
+                      <Field label="Arrival place name" value={f.arrivalPlaceName} onChange={(e) => set("arrivalPlaceName", e.target.value)} onBlur={() => markTouched("arrivalPlaceName")} error={showErr("arrivalPlaceName")} required />
                     )}
                   </>
                 )}
@@ -1672,11 +1785,13 @@ export function NewEntry() {
             </div>
 
             <div className="grid grid-cols-2 gap-4">
-              <TimeField label={timeLabels.off} value={f.blockStart} onChange={(v) => set("blockStart", v)} />
+              <TimeField label={timeLabels.off} value={f.blockStart} onChange={(v) => set("blockStart", v)} error={showErr("blockStart")} onBlur={() => markTouched("blockStart")} />
               <TimeField
                 label={timeLabels.on}
                 value={f.blockEnd}
                 onChange={(v) => set("blockEnd", v)}
+                error={showErr("blockEnd")}
+                onBlur={() => markTouched("blockEnd")}
                 action={overnight ? <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-700">+1d</span> : undefined}
               />
             </div>
@@ -1739,7 +1854,9 @@ export function NewEntry() {
               label={isDual ? "Name of PIC (flight instructor)" : "Name of PIC"}
               value={f.picName}
               onChange={(e) => set("picName", e.target.value)}
+              onBlur={() => markTouched("picName")}
               hint={isDual ? "On a dual flight enter the instructor's name, not SELF." : undefined}
+              error={showErr("picName")}
               required
             />
 
@@ -1907,7 +2024,7 @@ export function NewEntry() {
                 {step === 1 ? "Cancel" : "Previous"}
               </Button>
               {step < WIZARD_STEPS.length ? (
-                <Button type="button" onClick={() => setStep((s) => Math.min(WIZARD_STEPS.length, s + 1))}>Next</Button>
+                <Button type="button" onClick={goNext}>Next</Button>
               ) : (
                 <div className="flex gap-2">
                   {!editing && (

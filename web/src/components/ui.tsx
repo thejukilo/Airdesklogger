@@ -33,19 +33,27 @@ export function Field({
   label,
   hint,
   mono,
+  error,
   ...props
-}: { label: string; hint?: string; mono?: boolean } & InputHTMLAttributes<HTMLInputElement>) {
+}: { label: string; hint?: string; mono?: boolean; error?: string } & InputHTMLAttributes<HTMLInputElement>) {
   return (
     <label className="block">
       <span className={`mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-500 ${mono ? "font-mono" : ""}`}>{label}</span>
       <input
         {...props}
+        aria-invalid={error ? true : undefined}
         // min-height keeps empty native date/time inputs from collapsing on iOS.
-        className={`block min-h-[2.25rem] w-full appearance-none rounded-md border border-slate-200 bg-white px-2.5 text-sm outline-none transition placeholder:text-slate-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500 ${
-          mono ? "font-mono tracking-wide" : ""
-        }`}
+        className={`block min-h-[2.25rem] w-full appearance-none rounded-md border bg-white px-2.5 text-sm outline-none transition placeholder:text-slate-400 focus:ring-2 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500 ${
+          error
+            ? "border-rose-400 focus:border-rose-500 focus:ring-rose-500/30"
+            : "border-slate-200 focus:border-brand-500 focus:ring-brand-500/20"
+        } ${mono ? "font-mono tracking-wide" : ""}`}
       />
-      {hint && <span className="mt-1 block text-xs text-slate-500">{hint}</span>}
+      {error ? (
+        <span className="mt-1 block text-xs text-rose-600">{error}</span>
+      ) : (
+        hint && <span className="mt-1 block text-xs text-slate-500">{hint}</span>
+      )}
     </label>
   );
 }
