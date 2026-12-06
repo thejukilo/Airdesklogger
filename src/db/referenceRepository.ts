@@ -135,6 +135,24 @@ export function normalizeRegistration(registration: string): string {
   return registration.toUpperCase().replace(/[^A-Z0-9]/g, "");
 }
 
+/**
+ * A Postgres `date` column as a canonical `YYYY-MM-DD` string. node-postgres
+ * parses `date` into a JS Date (local midnight), and `String(date)` yields
+ * "Thu Jan 01 1970 …", so the old `.slice(0, 10)` produced "Thu Jan 01" — which
+ * then failed a `::date` cast when the record was written back (e.g. the lookup
+ * correction upsert), 500-ing the request. Read the Date's local components so
+ * there is no timezone off-by-one, and pass a string through unchanged.
+ */
+function isoDateString(v: unknown): string {
+  if (v instanceof Date) {
+    const y = v.getFullYear();
+    const m = String(v.getMonth() + 1).padStart(2, "0");
+    const d = String(v.getDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
+  }
+  return String(v).slice(0, 10);
+}
+
 function mapAircraftRow(r: Record<string, unknown>): AircraftRecord {
   return {
     registration: r.registration as string,
@@ -146,7 +164,7 @@ function mapAircraftRow(r: Record<string, unknown>): AircraftRecord {
     engineCount: (r.engine_count as number) ?? undefined,
     multiPilot: r.multi_pilot as boolean,
     balloonGroup: (r.balloon_group as string) ?? undefined,
-    validFrom: String(r.valid_from).slice(0, 10),
+    validFrom: isoDateString(r.valid_from),
   };
 }
 
@@ -177,7 +195,7 @@ export async function listAircraft(query: string, limit = 50): Promise<AircraftR
     engineCount: r.engine_count ?? undefined,
     multiPilot: r.multi_pilot,
     balloonGroup: r.balloon_group ?? undefined,
-    validFrom: String(r.valid_from).slice(0, 10),
+    validFrom: isoDateString(r.valid_from),
   }));
 }
 
