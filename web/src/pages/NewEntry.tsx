@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import * as api from "../api";
-import { Button, Field, NumberStepperField, Panel, Pill, Select, SubHead } from "../components/ui";
+import { Button, Field, NumberStepperField, Pill, Select } from "../components/ui";
 import { SEVERE_SKEW_MS, useClockSkew } from "../lib/clockSkew";
 import { spansTwilight, zonedWallClockToUtc } from "../lib/twilight";
 import { CATEGORY_LABELS } from "../labels";
@@ -12,41 +13,128 @@ import { SimulatorSession } from "./SimulatorSession";
 // session, which has its own form.
 const ENTRY_CATEGORIES = ["AEROPLANE", "HELICOPTER", "SAILPLANE", "BALLOON"] as const;
 
-/** A titled card that groups related fields, so the form reads as sections.
- * A light header bar carries the section name; the body holds the fields. */
-function Section({ title, children }: { title: string; children: ReactNode }) {
+// The flight form is presented as a step wizard (left rail + one section at a
+// time). The same fields as before, just grouped into these ordered steps.
+const WIZARD_STEPS = ["Aircraft", "Route & times", "Crew & rules", "Endorsements", "Remarks"] as const;
+const INTER = "'Inter', system-ui, -apple-system, sans-serif";
+
+/** A clean, spaced card that groups related fields. The whole form is a short
+ * stack of these, so it reads well on a phone: a title bar (with an optional
+ * right-aligned badge) above a padded body. */
+function FormCard({ title, right, children }: { title: string; right?: ReactNode; children: ReactNode }) {
   return (
-    <section>
-      <div className="flex h-9 items-center border-b border-slate-200 bg-slate-50 px-3 text-[11px] font-semibold uppercase tracking-wide text-slate-600">
-        {title}
+    <section className="rounded-md border border-slate-200 bg-white p-4 shadow-sm">
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <h2 className="text-sm font-semibold text-slate-800">{title}</h2>
+        {right}
       </div>
-      <div className="space-y-3 p-3">{children}</div>
+      {children}
     </section>
   );
 }
 
 /** 24-hour HH:MM clock-time input (no native AM/PM picker). Four typed digits
  * get an automatic colon; the stored value stays the plain "HH:MM" string. */
-function TimeField({ label, value, onChange, action }: { label: string; value: string; onChange: (v: string) => void; action?: ReactNode }) {
+function TimeField({ label, value, onChange, action, error, onBlur, suffix }: { label: string; value: string; onChange: (v: string) => void; action?: ReactNode; error?: string; onBlur?: () => void; suffix?: string }) {
   return (
     <div>
       <div className="mb-1 flex h-4 items-center justify-between gap-2">
         <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-slate-500">{label}</span>
         {action}
       </div>
-      <input
-        aria-label={label}
-        inputMode="numeric"
-        maxLength={5}
-        placeholder="HH:MM"
-        value={value}
-        onChange={(e) => {
-          let c = e.target.value.replace(/[^0-9:]/g, "");
-          if (c.length === 4 && !c.includes(":")) c = `${c.slice(0, 2)}:${c.slice(2)}`;
-          onChange(c);
-        }}
-        className="block min-h-[2.25rem] w-full rounded-md border border-slate-200 bg-white px-2.5 text-center text-sm font-mono tracking-wider outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
-      />
+      <div className="relative">
+        <input
+          aria-label={suffix ? `${label} (${suffix})` : label}
+          aria-invalid={error ? true : undefined}
+          inputMode="numeric"
+          maxLength={5}
+          placeholder="HH:MM"
+          value={value}
+          onBlur={onBlur}
+          onChange={(e) => {
+            let c = e.target.value.replace(/[^0-9:]/g, "");
+            if (c.length === 4 && !c.includes(":")) c = `${c.slice(0, 2)}:${c.slice(2)}`;
+            onChange(c);
+          }}
+          className={`block min-h-[2.25rem] w-full rounded-md border bg-white px-2.5 text-left text-sm font-mono tabular-nums tracking-wider outline-none transition placeholder:text-slate-400 focus:ring-2 ${suffix ? "pr-14" : ""} ${
+            error ? "border-rose-400 focus:border-rose-500 focus:ring-rose-500/30" : "border-slate-200 focus:border-brand-500 focus:ring-brand-500/20"
+          }`}
+        />
+        {suffix && (
+          <span className="pointer-events-none absolute inset-y-0 right-2.5 flex items-center font-mono text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+            {suffix}
+          </span>
+        )}
+      </div>
+      {error && <p className="mt-1 text-xs text-rose-600">{error}</p>}
+    </div>
+  );
+}
+
+const MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** ISO "YYYY-MM-DD" -> unambiguous "DD MMM YYYY" (e.g. "12 Nov 2026"). */
+function formatDMY(iso: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (!m) return "";
+  const mon = MONTHS_SHORT[Number(m[2]) - 1] ?? m[2]!;
+  return `${m[3]!} ${mon} ${m[1]!}`;
+}
+
+function CalendarIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0 text-slate-400" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="3" y="4" width="18" height="18" rx="2" />
+      <path d="M16 2v4M8 2v4M3 10h18" />
+    </svg>
+  );
+}
+
+/**
+ * Date-of-flight picker. A native <input type="date"> (so the OS date picker and
+ * numeric entry work) lies transparently over a custom display showing the date
+ * as "DD MMM YYYY" with a calendar glyph, and a muted placeholder when empty.
+ * The stored value stays the plain ISO "YYYY-MM-DD" string.
+ */
+function DateField({ value, max, onChange, error, onBlur }: { value: string; max: string; onChange: (v: string) => void; error?: string; onBlur?: () => void }) {
+  const isToday = value !== "" && value === max;
+  const display = formatDMY(value);
+  return (
+    <div>
+      <div className="mb-1 flex h-4 items-center justify-between gap-2">
+        <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-slate-500">Date of flight</span>
+        {value !== "" && !isToday && (
+          <button
+            type="button"
+            onClick={() => onChange(max)}
+            className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium leading-none text-slate-600 hover:bg-slate-200"
+          >
+            Today
+          </button>
+        )}
+      </div>
+      <div className="relative">
+        <input
+          type="date"
+          aria-label="Date of flight"
+          aria-invalid={error ? true : undefined}
+          max={max}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          onBlur={onBlur}
+          required
+          className="peer absolute inset-0 h-full w-full cursor-pointer opacity-0"
+        />
+        <div
+          className={`pointer-events-none flex min-h-[2.25rem] items-center justify-between rounded-md border bg-white px-2.5 text-sm transition peer-focus:ring-2 ${
+            error ? "border-rose-400 peer-focus:border-rose-500 peer-focus:ring-rose-500/30" : "border-slate-200 peer-focus:border-brand-500 peer-focus:ring-brand-500/20"
+          }`}
+        >
+          <span className={`font-mono tabular-nums ${value ? "text-slate-800" : "text-slate-400"}`}>{display || "DD MMM YYYY"}</span>
+          <CalendarIcon />
+        </div>
+      </div>
+      {error && <p className="mt-1 text-xs text-rose-600">{error}</p>}
     </div>
   );
 }
@@ -102,28 +190,9 @@ function visibleKeysForCategory(category: string): Set<string> {
   return out;
 }
 
-function AttrStepper({ value, onChange, max }: { value: number; onChange: (v: number) => void; max?: number }) {
-  return (
-    <span className="inline-flex h-[28px] items-stretch border border-slate-400 bg-white">
-      <button type="button" onClick={() => onChange(Math.max(0, value - 1))} className="w-7 border-r border-slate-400 bg-slate-100 text-base font-bold text-slate-700 hover:bg-slate-200">−</button>
-      <input
-        type="number"
-        inputMode="numeric"
-        value={value || ""}
-        onChange={(e) => {
-          const n = Math.max(0, Number(e.target.value) || 0);
-          onChange(max !== undefined ? Math.min(max, n) : n);
-        }}
-        className="w-10 border-0 bg-transparent text-center text-sm font-semibold outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-      />
-      <button type="button" onClick={() => onChange((max !== undefined ? Math.min(max, value + 1) : value + 1))} className="w-7 border-l border-slate-400 bg-slate-100 text-base font-bold text-slate-700 hover:bg-slate-200">+</button>
-    </span>
-  );
-}
-
 function AttrSeg<T extends string>({ value, onChange, options }: { value: T | undefined; onChange: (v: T) => void; options: ReadonlyArray<{ value: string; label: string }> }) {
   return (
-    <span className="inline-flex h-[28px] items-stretch border border-slate-400 bg-white">
+    <span className="inline-flex overflow-hidden rounded-md border border-slate-300 text-xs font-semibold">
       {options.map((opt, i) => {
         const active = value === opt.value;
         return (
@@ -131,7 +200,8 @@ function AttrSeg<T extends string>({ value, onChange, options }: { value: T | un
             key={opt.value}
             type="button"
             onClick={() => onChange(opt.value as T)}
-            className={`px-2.5 text-xs font-semibold ${i > 0 ? "border-l border-slate-300" : ""} ${active ? "bg-brand-600 text-white" : "bg-white text-slate-700 hover:bg-slate-100"}`}
+            aria-pressed={active}
+            className={`px-3 py-1.5 transition ${i > 0 ? "border-l border-slate-300" : ""} ${active ? "bg-brand-600 text-white" : "bg-white text-slate-700 hover:bg-slate-50"}`}
           >
             {opt.label}
           </button>
@@ -149,7 +219,7 @@ function AttrTimeInput({ value, onChange, placeholder = "HH:MM" }: { value: stri
       value={value}
       onChange={(e) => onChange(autoFormatHHMM(e.target.value))}
       placeholder={placeholder}
-      className="h-[28px] w-[72px] border border-slate-400 bg-white px-2 text-center text-sm font-semibold tabular-nums outline-none"
+      className="block min-h-[2.25rem] w-32 rounded-md border border-slate-200 bg-white px-2.5 text-left text-sm font-mono tabular-nums tracking-wider outline-none transition placeholder:text-slate-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
     />
   );
 }
@@ -161,7 +231,7 @@ function AttrTextInput({ value, onChange, placeholder }: { value: string; onChan
       value={value}
       onChange={(e) => onChange(e.target.value)}
       placeholder={placeholder}
-      className="block h-[28px] w-full max-w-md border border-slate-400 bg-white px-2 text-sm outline-none placeholder:italic placeholder:text-slate-400"
+      className="block min-h-[2.25rem] w-full rounded-md border border-slate-200 bg-white px-2.5 text-sm outline-none transition placeholder:text-slate-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
     />
   );
 }
@@ -180,8 +250,19 @@ interface AttributesSectionProps {
   onSetSeries: (v: string) => void;
   onSetLaunch: (v: string) => void;
   onSetBalloonType: (v: string) => void;
+  /** Whether the tag-picker bottom sheet is open. */
+  open: boolean;
+  onOpenChange: (v: boolean) => void;
 }
 
+/**
+ * Endorsements & tags. The card shows the flight's current tags: simple ones as
+ * dismissible pills, and parameterised ones (a count, a segmented choice, a
+ * comment, an HH:MM) each as a rounded inset row carrying its own control — never
+ * duplicated as both a pill and a row. "Add endorsement / tag" opens a bottom
+ * sheet with the full category picker; the sheet offers every tag the category
+ * allows and closes with "Done". No tag or its data is lost.
+ */
 function AttributesSection(p: AttributesSectionProps) {
   const groups = specForCategory(p.category);
   if (groups.length === 0) return null;
@@ -199,7 +280,14 @@ function AttributesSection(p: AttributesSectionProps) {
       p.onSetBalloonType(isOn(item) ? "FREE" : item.entryToggle.whenValue);
       return;
     }
+    const turningOn = !isOn(item);
     p.onToggleAttr(item.key);
+    // A counter tag starts at 1, never blank, when first switched on.
+    if (turningOn && item.input?.kind === "count") {
+      const field = item.input.field;
+      const cur = (p.details as Record<string, unknown>)[field] as number | undefined;
+      if (!cur) p.onSetDetail(field as keyof api.AttributeDetails, 1 as api.AttributeDetails[keyof api.AttributeDetails]);
+    }
   };
 
   // Flatten the category spec into labelled rows: one per top-level group, or
@@ -208,17 +296,22 @@ function AttributesSection(p: AttributesSectionProps) {
     g.subs ? g.subs.map((s) => ({ label: s.title, items: s.items })) : [{ label: g.title, items: g.items ?? [] }],
   );
   const active = rows.flatMap((r) => r.items).filter(isOn);
+  const simpleActive = active.filter((it) => !it.input); // dismissible pills
+  const paramActive = active.filter((it) => it.input); // inset rows with a control
 
   return (
-    <Panel
-      title="Attributes & endorsements"
-      badge={<Pill tone={active.length > 0 ? "blue" : "slate"}>{active.length} active</Pill>}
-      right="Click to tag"
+    <FormCard
+      title="Endorsements & tags"
+      right={active.length > 0 ? <Pill tone="blue">{active.length} active</Pill> : undefined}
     >
-      <div className="space-y-3 p-4">
-        {active.length > 0 && (
+      <div className="space-y-3">
+        {active.length === 0 && (
+          <p className="text-sm text-slate-500">No endorsements or training tags on this flight.</p>
+        )}
+
+        {simpleActive.length > 0 && (
           <div className="flex flex-wrap items-center gap-2">
-            {active.map((item) => (
+            {simpleActive.map((item) => (
               <button
                 key={item.key}
                 type="button"
@@ -232,82 +325,88 @@ function AttributesSection(p: AttributesSectionProps) {
             ))}
           </div>
         )}
-        <div className="divide-y divide-slate-100 rounded-md border border-slate-200">
-          {rows.map((row) => (
-            <div key={row.label} className="flex flex-col gap-1.5 px-3 py-2.5 sm:flex-row sm:items-start sm:gap-3">
-              <div className="shrink-0 pt-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400 sm:w-40">{row.label}</div>
-              <div className="min-w-0 flex-1">
-                <ChipRow
-                  items={row.items}
-                  isOn={isOn}
-                  toggle={toggle}
-                  details={p.details}
-                  ctx={ctx}
-                  computedBlockMinutes={p.computedBlockMinutes}
-                  seriesExceeds={p.seriesExceeds}
-                  onSetDetail={p.onSetDetail}
-                  onSetSeries={p.onSetSeries}
-                  onSetLaunch={p.onSetLaunch}
-                />
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-    </Panel>
-  );
-}
 
-function ChipRow({
-  items, isOn, toggle, details, ctx, computedBlockMinutes, seriesExceeds, onSetDetail, onSetSeries, onSetLaunch,
-}: {
-  items: AttrItem[];
-  isOn: (it: AttrItem) => boolean;
-  toggle: (it: AttrItem) => void;
-  details: api.AttributeDetails;
-  ctx: { launchMethod: string; balloonFlightType: string; seriesTimeHHMM: string };
-  computedBlockMinutes: number;
-  seriesExceeds: boolean;
-  onSetDetail: <K extends keyof api.AttributeDetails>(field: K, value: api.AttributeDetails[K]) => void;
-  onSetSeries: (v: string) => void;
-  onSetLaunch: (v: string) => void;
-}) {
-  const activeWithInput = items.filter((it) => isOn(it) && it.input);
-  return (
-    <div>
-      <div className="flex flex-wrap gap-1.5">
-        {items.map((item) => {
-          const on = isOn(item);
-          return (
-            <button
-              key={item.key}
-              type="button"
-              onClick={() => toggle(item)}
-              aria-pressed={on}
-              title={item.note}
-              className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors ${
-                on
-                  ? "border-brand-600 bg-brand-600 text-white"
-                  : "border-slate-200 bg-white text-slate-600 hover:border-brand-300 hover:bg-brand-50"
-              }`}
-            >
-              <span aria-hidden="true" className={on ? "text-white/70" : "text-slate-400"}>{on ? "✓" : "+"}</span>
-              {item.label}
-            </button>
-          );
-        })}
-      </div>
-      {activeWithInput.length > 0 && (
-        <div className="mt-2 space-y-1.5 border-l-2 border-brand-200 pl-3">
-          {activeWithInput.map((item) => (
-            <div key={item.key} className="flex flex-wrap items-center gap-2 text-sm">
-              <span className="text-xs font-medium text-slate-500">{item.label}:</span>
-              {renderInput(item, details, ctx, computedBlockMinutes, seriesExceeds, onSetDetail, onSetSeries, onSetLaunch)}
+        {paramActive.map((item) => (
+          <div key={item.key} className="rounded-md border border-slate-200 bg-slate-50 p-3">
+            <div className="mb-2 flex items-start justify-between gap-2">
+              <span className="text-sm font-medium text-slate-700">{item.label}</span>
+              <button
+                type="button"
+                onClick={() => toggle(item)}
+                aria-label={`Remove ${item.label}`}
+                title="Remove"
+                className="-mr-1 -mt-0.5 shrink-0 rounded px-1.5 text-base leading-none text-slate-400 hover:bg-slate-200 hover:text-slate-600"
+              >
+                ×
+              </button>
             </div>
-          ))}
-        </div>
+            {renderInput(item, p.details, ctx, p.computedBlockMinutes, p.seriesExceeds, p.onSetDetail, p.onSetSeries, p.onSetLaunch)}
+          </div>
+        ))}
+
+        <button
+          type="button"
+          onClick={() => p.onOpenChange(true)}
+          className="inline-flex items-center gap-1.5 rounded-md border border-dashed border-brand-300 bg-white px-3 py-2 text-sm font-medium text-brand-700 hover:bg-brand-50"
+        >
+          <span aria-hidden="true" className="text-base leading-none">+</span>
+          Add endorsement / tag
+        </button>
+      </div>
+
+      {p.open && createPortal(
+        <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center" role="dialog" aria-modal="true" aria-label="Add endorsements & tags">
+          <button type="button" aria-label="Close" onClick={() => p.onOpenChange(false)} className="absolute inset-0 bg-slate-900/40" />
+          <div className="relative z-10 flex max-h-[85vh] w-full flex-col overflow-hidden rounded-t-2xl bg-white shadow-xl sm:max-w-md sm:rounded-2xl">
+            <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
+              <span className="text-sm font-semibold text-slate-800">Add endorsements &amp; tags</span>
+              <button type="button" onClick={() => p.onOpenChange(false)} aria-label="Close" className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600">
+                <svg viewBox="0 0 20 20" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M6 6l8 8M14 6l-8 8" strokeLinecap="round" /></svg>
+              </button>
+            </div>
+            <div className="flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 py-4">
+              {rows.map((row) => (
+                <div key={row.label}>
+                  <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400">{row.label}</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {row.items.map((item) => {
+                      const on = isOn(item);
+                      return (
+                        <button
+                          key={item.key}
+                          type="button"
+                          onClick={() => toggle(item)}
+                          aria-pressed={on}
+                          title={item.note}
+                          className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                            on
+                              ? "border-brand-600 bg-brand-600 text-white"
+                              : "border-slate-200 bg-white text-slate-600 hover:border-brand-300 hover:bg-brand-50"
+                          }`}
+                        >
+                          <span aria-hidden="true" className={on ? "text-white/80" : "text-slate-400"}>{on ? "✓" : "+"}</span>
+                          {item.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="border-t border-slate-200 px-4 py-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)]">
+              <button
+                type="button"
+                onClick={() => p.onOpenChange(false)}
+                className="w-full rounded-md bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-700"
+              >
+                {active.length > 0 ? `Done (${active.length} selected)` : "Done"}
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body,
       )}
-    </div>
+    </FormCard>
   );
 }
 
@@ -325,10 +424,11 @@ function renderInput(
   if (input.kind === "count") {
     const value = (details as Record<string, unknown>)[input.field] as number | undefined;
     return (
-      <>
-        <AttrStepper value={value ?? 0} onChange={(v) => onSetDetail(input.field as keyof api.AttributeDetails, v as api.AttributeDetails[keyof api.AttributeDetails])} />
-        <span className="text-xs text-slate-500">{input.unit}</span>
-      </>
+      <NumberStepperField
+        label=""
+        value={value ?? 0}
+        onChange={(v) => onSetDetail(input.field as keyof api.AttributeDetails, v as api.AttributeDetails[keyof api.AttributeDetails])}
+      />
     );
   }
   if (input.kind === "time") {
@@ -626,76 +726,78 @@ function migrateLegacyDetails(attrs: string[], d?: api.AttributeDetails): api.At
   return out;
 }
 
-/** A compact ledger of the pilot's most recent entries, shown under the form. */
-function RecentEntries({ entries }: { entries: api.EntryRow[] }) {
-  const usable = entries.filter((e) => !e.voided && e.content.columns);
-  const rows = usable
-    .map((e) => {
-      const c = e.content.columns!;
-      const landings = (c.dayLandings ?? 0) + (c.nightLandings ?? 0);
-      const fn =
-        c.pic > 0 ? "PIC"
-        : c.dual > 0 ? "DUAL"
-        : c.coPilot > 0 ? "CO-PILOT"
-        : c.instructor > 0 ? "INSTRUCTOR"
-        : "—";
-      const rules = c.ifr > 0 ? (c.ifr >= c.total ? "IFR" : "Y/Z") : "VFR";
-      return {
-        id: e.id,
-        date: c.date,
-        reg: e.content.aircraft?.registration ?? "—",
-        model: e.content.aircraft?.makeModelVariant ?? "—",
-        route: `${c.departurePlace || "—"} → ${c.arrivalPlace || "—"}`,
-        rules,
-        fn,
-        landings,
-        block: fmtHHMM(c.total) || "00:00",
-        dec: (c.total / 60).toFixed(2),
-      };
-    })
-    .sort((a, b) => (a.date < b.date ? 1 : -1))
-    .slice(0, 5);
-  if (rows.length === 0) return null;
-  const totalMin = usable.reduce((s, e) => s + (e.content.columns!.total ?? 0), 0);
+/**
+ * A select rendered as a full-width trigger (styled like the other dropdowns)
+ * that opens a bottom-sheet picker, so a long regulated option list is chosen
+ * with one tap on mobile instead of a cramped native popover. Option labels are
+ * passed through verbatim.
+ */
+function BottomSheetSelect({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  options: ReadonlyArray<{ value: string; label: string }>;
+  onChange: (v: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const current = options.find((o) => o.value === value);
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [open]);
   return (
-    <Panel
-      title="Recent logbook entries"
-      badge={<Pill>{rows.length} {rows.length === 1 ? "record" : "records"}</Pill>}
-      right={<span>Total logged: <span className="font-mono font-semibold text-brand-700">{(totalMin / 60).toFixed(2)} hrs</span></span>}
-    >
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[640px] text-left text-sm">
-          <thead>
-            <tr className="border-b border-slate-200 text-[10px] uppercase tracking-wider text-slate-400">
-              <th className="px-4 py-2 font-semibold">Date</th>
-              <th className="px-3 py-2 font-semibold">Reg</th>
-              <th className="px-3 py-2 font-semibold">Model</th>
-              <th className="px-3 py-2 font-semibold">Route</th>
-              <th className="px-3 py-2 font-semibold">Rules</th>
-              <th className="px-3 py-2 font-semibold">Function</th>
-              <th className="px-3 py-2 text-right font-semibold">Landings</th>
-              <th className="px-3 py-2 text-right font-semibold">Block time</th>
-              <th className="px-4 py-2 text-right font-semibold">Dec. hrs</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {rows.map((r) => (
-              <tr key={r.id} className="text-slate-700">
-                <td className="whitespace-nowrap px-4 py-2 font-mono text-xs">{r.date}</td>
-                <td className="whitespace-nowrap px-3 py-2 font-mono text-xs font-semibold text-brand-700">{r.reg}</td>
-                <td className="whitespace-nowrap px-3 py-2">{r.model}</td>
-                <td className="whitespace-nowrap px-3 py-2 font-mono text-xs">{r.route}</td>
-                <td className="px-3 py-2"><span className="inline-flex rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[11px] font-medium text-slate-600">{r.rules}</span></td>
-                <td className="whitespace-nowrap px-3 py-2 text-xs">{r.fn}</td>
-                <td className="px-3 py-2 text-right font-mono tabular-nums">{r.landings}</td>
-                <td className="px-3 py-2 text-right font-mono tabular-nums">{r.block}</td>
-                <td className="px-4 py-2 text-right font-mono font-semibold tabular-nums text-brand-700">{r.dec}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </Panel>
+    <div>
+      <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-500">{label}</label>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="flex min-h-[2.25rem] w-full items-center justify-between gap-2 rounded-md border border-slate-200 bg-white px-2.5 text-left text-sm outline-none transition placeholder:text-slate-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
+      >
+        <span className="truncate text-slate-800">{current?.label ?? "Select…"}</span>
+        <svg viewBox="0 0 20 20" className="h-4 w-4 shrink-0 text-slate-500" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+          <path d="M6 8l4 4 4-4" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </button>
+      {open && createPortal(
+        <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center" role="dialog" aria-modal="true" aria-label={label}>
+          <button type="button" aria-label="Close" onClick={() => setOpen(false)} className="absolute inset-0 bg-slate-900/40" />
+          <div className="relative z-10 flex max-h-[80vh] w-full flex-col overflow-hidden rounded-t-2xl bg-white shadow-xl sm:max-w-sm sm:rounded-2xl">
+            <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
+              <span className="text-sm font-semibold text-slate-800">{label}</span>
+              <button type="button" onClick={() => setOpen(false)} className="rounded px-2 py-1 text-sm font-medium text-slate-500 hover:bg-slate-100">Close</button>
+            </div>
+            <ul className="overflow-y-auto overscroll-contain pb-[env(safe-area-inset-bottom)]">
+              {options.map((o) => {
+                const active = o.value === value;
+                return (
+                  <li key={o.value}>
+                    <button
+                      type="button"
+                      onClick={() => { onChange(o.value); setOpen(false); }}
+                      className={`flex w-full items-center justify-between gap-3 px-4 py-3 text-left text-sm hover:bg-slate-50 ${active ? "font-semibold text-brand-700" : "text-slate-700"}`}
+                    >
+                      <span>{o.label}</span>
+                      {active && (
+                        <svg viewBox="0 0 20 20" className="h-4 w-4 shrink-0 text-brand-600" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                          <path d="M5 10l3 3 7-7" strokeLinecap="round" strokeLinejoin="round" />
+                        </svg>
+                      )}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        </div>,
+        document.body,
+      )}
+    </div>
   );
 }
 
@@ -725,20 +827,23 @@ export function NewEntry() {
   const [regAllowed, setRegAllowed] = useState<string[]>([]);
   const [depName, setDepName] = useState<string | null>(null);
   const [arrName, setArrName] = useState<string | null>(null);
-  // The pilot's most recent entries, shown as a ledger strip under the form.
-  const [recent, setRecent] = useState<api.EntryRow[]>([]);
+  // The endorsements/tags picker is collapsed by default; only active tags and
+  // their value inputs show until the pilot opens it to add one.
+  const [tagsOpen, setTagsOpen] = useState(false);
+  // Whether the looked-up aircraft's model/engine summary is expanded for manual
+  // editing (the "Edit" affordance on the summary line).
+  const [editAircraft, setEditAircraft] = useState(false);
+  // Which wizard step is shown (1-based, see WIZARD_STEPS).
+  const [step, setStep] = useState(1);
+  // Inline validation: a field's error shows once it has been blurred
+  // (`touched`) or once the pilot tries to advance/save (`showErrors`), and
+  // clears live as it is corrected — no waiting for the save round-trip.
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
+  const [showErrors, setShowErrors] = useState(false);
   // Set true by the "Save & Next" button just before submit, so a successful
   // save re-opens a fresh form (carrying the aircraft and pilot) instead of
   // navigating away.
   const saveNext = useRef(false);
-
-  function loadRecent() {
-    api.listEntries().then((r) => setRecent(r.entries ?? [])).catch(() => {});
-  }
-  useEffect(() => {
-    if (editing || simulator) return;
-    loadRecent();
-  }, [editing, simulator]);
 
   useEffect(() => {
     if (!editId) return;
@@ -782,6 +887,17 @@ export function NewEntry() {
   // Calculated flight time from the block times, used as the ceiling for a
   // series of flights (which may only be logged with a reduced time).
   const computedBlock = f.blockStart && f.blockEnd ? blockMinutes(f.date || "1970-01-01", f.blockStart, f.blockEnd) : 0;
+  // Arrival earlier than departure => the flight crossed midnight (next-day
+  // arrival); surfaced as a "+1d" badge on the block-on field.
+  const overnight = (() => {
+    const toMin = (s: string) => {
+      const m = /^(\d{1,2}):(\d{2})$/.exec(s.trim());
+      return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+    };
+    const a = toMin(f.blockStart);
+    const b = toMin(f.blockEnd);
+    return a !== null && b !== null && b < a;
+  })();
 
   // The automatically calculated loggable time: the block time with the
   // augmented-crew share (2/3 for three pilots, 1/2 for four) applied. This is
@@ -959,6 +1075,9 @@ export function NewEntry() {
             );
             return {
               ...prev,
+              // Canonicalise to the stored registration (proper hyphenation and
+              // case) so "hbsgz", "HBSGZ" and "hb-sgz" all settle on "HB-SGZ".
+              registration: match.registration || prev.registration,
               makeModelVariant: match.model || prev.makeModelVariant,
               category: next,
               // More than one engine means multi-engine; a known single engine
@@ -985,11 +1104,18 @@ export function NewEntry() {
     return () => clearTimeout(t);
   }, [reg]);
 
+  // A new registration starts in the collapsed (summary) view, not edit mode.
+  useEffect(() => { setEditAircraft(false); }, [reg]);
+
   // If the registration is known and the chosen category is not one the type
   // allows (a motor-glider permits aeroplane or sailplane), warn and block: the
   // registration is authoritative for the category.
   const categoryMismatch = regAllowed.length > 0 && !regAllowed.includes(f.category);
   const aircraftNotFound = aircraftMsg === "Not found; enter the type manually.";
+  // The registration matched a known aircraft: its model/engine/category are
+  // filled in, so they collapse into a summary line (expandable via "Edit").
+  const aircraftFound = !simulator && !categoryMismatch && Boolean(aircraftMsg) && !aircraftNotFound;
+  const showAircraftSummary = aircraftFound && f.makeModelVariant.trim() !== "" && !editAircraft;
 
   // EASA times the flight from first movement (block) for aeroplanes, but from
   // rotor start to rotor stop for helicopters (AMC1 FCL.050 (g)). Balloons log
@@ -1019,6 +1145,11 @@ export function NewEntry() {
   // The date cannot be in the future, so cap the picker at today (device date).
   const now = new Date();
   const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  // A new flight defaults to today's date (unless the device clock looks wrong).
+  useEffect(() => {
+    if (!editing && !clockBlocked && !f.date) set("date", today);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // The selected pilot function resolves to a primary capacity plus, for the
   // instructor/examiner choices, a seat position.
@@ -1028,8 +1159,14 @@ export function NewEntry() {
 
   // On a dual flight the PIC is the instructor, so SELF is not valid: clear it
   // when the function switches to dual so the pilot must type the instructor.
+  // Switching back with the field still blank restores the SELF default, so a
+  // PIC → Dual → PIC round-trip does not leave the name empty.
   useEffect(() => {
-    if (isDual && f.picName.trim().toUpperCase() === "SELF") set("picName", "");
+    if (isDual) {
+      if (f.picName.trim().toUpperCase() === "SELF") set("picName", "");
+    } else if (f.picName.trim() === "") {
+      set("picName", "SELF");
+    }
   }, [isDual]);
 
   // Balloons and sailplanes are not aeroplane/helicopter: they have no SE/ME or
@@ -1050,9 +1187,105 @@ export function NewEntry() {
     if (isBalloon && timeMode === "local") setTimeMode("utc");
   }, [f.category]);
 
+  // ── Inline field validation ───────────────────────────────────────────────
+  // The required/format rules the save would otherwise enforce, evaluated every
+  // render so each field can surface its own message. Keys are the field
+  // identifiers used by showErr()/markTouched() below and FIELD_STEP.
+  const ICAO_RE = /^[A-Z]{4}$/;
+  const HHMM_RE = /^([01]?\d|2[0-3]):[0-5]\d$/;
+  const fieldErrors: Record<string, string | undefined> = {};
+  if (!f.registration.trim()) fieldErrors.registration = "Enter the aircraft registration.";
+  if (!f.makeModelVariant.trim()) fieldErrors.makeModelVariant = "Enter the aircraft type.";
+  if (!f.date) fieldErrors.date = "Enter the date of flight.";
+  else if (f.date > today) fieldErrors.date = "The date can’t be in the future.";
+  if (isBalloon) {
+    if (!f.departurePlace.trim()) fieldErrors.departurePlace = "Enter the departure place.";
+    if (!f.arrivalPlace.trim()) fieldErrors.arrivalPlace = "Enter the arrival place.";
+  } else {
+    if (!dep) fieldErrors.departurePlace = "Enter the departure aerodrome.";
+    else if (!ICAO_RE.test(dep)) fieldErrors.departurePlace = "Use the 4-letter ICAO code (e.g. LSZH).";
+    if (!arr) fieldErrors.arrivalPlace = "Enter the arrival aerodrome.";
+    else if (!ICAO_RE.test(arr)) fieldErrors.arrivalPlace = "Use the 4-letter ICAO code (e.g. LSGG).";
+    if (dep === "ZZZZ" && !f.departurePlaceName.trim()) fieldErrors.departurePlaceName = "Enter the departure place name.";
+    if (arr === "ZZZZ" && !f.arrivalPlaceName.trim()) fieldErrors.arrivalPlaceName = "Enter the arrival place name.";
+  }
+  // Flag a time in the future with the same rule the save enforces: the arrival
+  // instant (block-on, rolled to the next day when it is at/before block-off)
+  // against now. UTC entries get 60s of slack; a local-time entry's offset is
+  // unknown, so — like the server — allow up to UTC+14 before it is certainly
+  // in the future. Shown on the field instead of only after saving.
+  const pad2 = (t: string) => { const [h, m] = t.split(":"); return `${(h ?? "").padStart(2, "0")}:${m ?? "00"}`; };
+  const startValid = HHMM_RE.test(f.blockStart.trim());
+  const endValid = HHMM_RE.test(f.blockEnd.trim());
+  // The arrival instant vs now, exactly as the save guard computes it. In local
+  // mode the wall-clock is resolved to true UTC through the arrival aerodrome's
+  // timezone and checked tightly (60s); only when that timezone is unknown does
+  // it fall back to the wide UTC+14 window the server uses as a last resort.
+  let arrFutureMs = NaN;
+  let futureGraceMs = 60_000;
+  if (f.date && startValid && endValid) {
+    const arrDate = parseHHMM(f.blockEnd) > parseHHMM(f.blockStart) ? f.date : nextDay(f.date);
+    const wall = `${arrDate}T${pad2(f.blockEnd.trim())}`;
+    if (timeMode === "local") {
+      const tz = arrivalAirport?.timezone ?? null;
+      const utc = tz ? zonedWallClockToUtc(wall, tz) : null;
+      if (utc && !Number.isNaN(utc.getTime())) {
+        arrFutureMs = utc.getTime();
+      } else {
+        arrFutureMs = Date.parse(`${wall}:00Z`);
+        futureGraceMs = 14 * 60 * 60 * 1000 + 60_000;
+      }
+    } else {
+      arrFutureMs = Date.parse(`${wall}:00Z`);
+    }
+  }
+  const arrFuture = !Number.isNaN(arrFutureMs) && arrFutureMs > Date.now() + futureGraceMs;
+  const FUTURE_MSG = "A flight can’t be logged with a time in the future.";
+
+  if (!f.blockStart.trim()) fieldErrors.blockStart = `Enter the ${timeLabels.off.toLowerCase()} time.`;
+  else if (!startValid) fieldErrors.blockStart = "Use 24-hour HH:MM.";
+  if (!f.blockEnd.trim()) fieldErrors.blockEnd = `Enter the ${timeLabels.on.toLowerCase()} time.`;
+  else if (!endValid) fieldErrors.blockEnd = "Use 24-hour HH:MM.";
+  else if (arrFuture) fieldErrors.blockEnd = FUTURE_MSG;
+  if (!f.picName.trim()) fieldErrors.picName = "Enter the name of the PIC.";
+
+  // Which wizard step each validated field lives on, so "Next" can gate the
+  // current step and "Save" can jump to the first step that still has an error.
+  const FIELD_STEP: Record<string, number> = {
+    registration: 1, makeModelVariant: 1,
+    date: 2, departurePlace: 2, arrivalPlace: 2, departurePlaceName: 2, arrivalPlaceName: 2, blockStart: 2, blockEnd: 2,
+    picName: 3,
+  };
+  const markTouched = (k: string) => setTouched((p) => (p[k] ? p : { ...p, [k]: true }));
+  const showErr = (k: string): string | undefined => ((showErrors || touched[k]) ? fieldErrors[k] : undefined);
+  // Border/focus classes for a raw <input>, turned red when its error shows.
+  const ringCls = (k: string): string =>
+    showErr(k)
+      ? "border-rose-400 focus:border-rose-500 focus:ring-rose-500/30"
+      : "border-slate-200 focus:border-brand-500 focus:ring-brand-500/20";
+  const stepHasError = (n: number) => Object.keys(fieldErrors).some((k) => fieldErrors[k] && FIELD_STEP[k] === n);
+  const firstErrorStep = (): number | null => {
+    for (let n = 1; n <= WIZARD_STEPS.length; n++) if (stepHasError(n)) return n;
+    return null;
+  };
+  // Advance only when the current step validates; otherwise reveal its errors.
+  function goNext() {
+    if (stepHasError(step)) { setShowErrors(true); return; }
+    setStep((s) => Math.min(WIZARD_STEPS.length, s + 1));
+  }
+
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
+    // Reveal every field error and jump to the first offending step instead of
+    // relying on the server to reject (the wizard only mounts the current step,
+    // so native required validation never sees the others).
+    if (Object.values(fieldErrors).some(Boolean)) {
+      setShowErrors(true);
+      const n = firstErrorStep();
+      if (n) setStep(n);
+      return;
+    }
     if (categoryMismatch) {
       setError(`${reg} must be logged as ${indefinite(CATEGORY_LABELS[regAllowed[0]!]!)} ${regAllowed.map((c) => CATEGORY_LABELS[c]).join(" or ")}, not ${indefinite(CATEGORY_LABELS[f.category]!)} ${CATEGORY_LABELS[f.category]}. Correct the category or the registration.`);
       return;
@@ -1150,7 +1383,9 @@ export function NewEntry() {
             pilotFunction: prev.pilotFunction,
             departurePlace: prev.arrivalPlace,
           }));
-          loadRecent();
+          setStep(1);
+          setTouched({});
+          setShowErrors(false);
           window.scrollTo({ top: 0, behavior: "smooth" });
         } else {
           navigate("/");
@@ -1168,47 +1403,46 @@ export function NewEntry() {
   }
 
   return (
-    <div className="mx-auto max-w-6xl space-y-4">
+    <div className="mx-auto max-w-4xl space-y-4" style={{ fontFamily: INTER }}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <h1 className="text-xl font-semibold">
           {editing ? "Edit flight entry" : simulator ? "New simulator session" : "New entry"}
         </h1>
-        {!simulator && (
-          <div className="hidden items-center gap-2 sm:flex">
-            <Button
-              type="button"
-              variant="ghost"
-              onClick={() => navigate(editing && editId ? `/entry/${editId}` : "/")}
-            >
-              Discard
-            </Button>
-            {!editing && (
-              <Button
-                type="submit"
-                form="entry-form"
-                variant="ghost"
-                onClick={() => { saveNext.current = true; }}
-                disabled={busy || clockBlocked}
-                className="border-brand-300 text-brand-700 hover:bg-brand-50"
-              >
-                Save &amp; Next
-              </Button>
-            )}
-            <Button
-              type="submit"
-              form="entry-form"
-              onClick={() => { saveNext.current = false; }}
-              disabled={busy || clockBlocked}
-              title={clockBlocked ? "Your computer's clock is off by more than 30 minutes. Fix it before saving." : undefined}
-            >
-              {busy ? "Saving..." : editing ? "Save changes" : "Save entry"}
-            </Button>
-          </div>
-        )}
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="inline-flex flex-wrap gap-1 rounded-lg border border-slate-200 bg-slate-100 p-1">
+      <div>
+        {/* Mobile: a compact, labelled dropdown instead of a two-row pill grid. */}
+        <div className="sm:hidden">
+          <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-500">Category</label>
+          <div className="relative">
+            <select
+              aria-label="Entry category"
+              value={simulator ? "SIMULATOR" : f.category}
+              onChange={(e) => {
+                const v = e.target.value;
+                if (v === "SIMULATOR") { setSimulator(true); return; }
+                setSimulator(false);
+                set("category", v);
+              }}
+              className="block w-full appearance-none rounded-md border border-slate-300 bg-white py-2 pl-3 pr-9 text-base font-medium text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
+            >
+              {ENTRY_CATEGORIES.map((c) => (
+                <option key={c} value={c} disabled={regAllowed.length > 0 && !regAllowed.includes(c)}>
+                  {CATEGORY_LABELS[c]}
+                </option>
+              ))}
+              {!editing && (
+                <option value="SIMULATOR" disabled={regAllowed.length > 0}>Simulator</option>
+              )}
+            </select>
+            <svg viewBox="0 0 20 20" className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+              <path d="M6 8l4 4 4-4" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </div>
+        </div>
+
+        {/* Desktop keeps the full pill row. */}
+        <div className="hidden flex-wrap gap-1 rounded-md border border-slate-200 bg-slate-100 p-1 sm:inline-flex">
           {ENTRY_CATEGORIES.map((c) => (
             <CategoryTab
               key={c}
@@ -1251,7 +1485,7 @@ export function NewEntry() {
       {error && (
         // Fixed at the top so a save error is visible regardless of how far the
         // pilot has scrolled (the Save button is at the bottom of a long form).
-        <div className="fixed left-1/2 top-4 z-40 w-[min(36rem,calc(100%-1.5rem))] -translate-x-1/2 rounded-lg border-2 border-red-300 bg-red-50 px-4 py-3 text-sm font-medium text-red-800 shadow-lg">
+        <div className="fixed left-1/2 top-4 z-40 w-[min(36rem,calc(100%-1.5rem))] -translate-x-1/2 rounded-md border-2 border-red-300 bg-red-50 px-4 py-3 text-sm font-medium text-red-800 shadow-lg">
           <div className="flex items-start gap-3">
             <span className="flex-1">{error}</span>
             <button
@@ -1269,247 +1503,270 @@ export function NewEntry() {
       {simulator ? (
         <SimulatorSession />
       ) : (
-      <form id="entry-form" onSubmit={onSubmit} className="space-y-4">
-        {editing && (
-          <div className="overflow-hidden rounded-md border border-slate-200 bg-white">
-            <Section title="Change">
-              <Field
-                label="Reason for change (optional)"
-                value={reason}
-                onChange={(e) => setReason(e.target.value)}
-                hint="Changes more than 48 hours after the entry are recorded in the change history."
-              />
-            </Section>
+      <form id="entry-form" onSubmit={onSubmit}>
+        <div className="overflow-hidden rounded-md border border-slate-200 bg-white md:flex">
+          {/* Mobile: a compact progress strip. */}
+          <div className="border-b border-slate-200 bg-slate-100 px-4 py-3 md:hidden">
+            <div className="flex items-center gap-1.5">
+              {WIZARD_STEPS.map((_, i) => (
+                <span key={i} className={`h-1.5 flex-1 rounded-md ${showErrors && stepHasError(i + 1) ? "bg-rose-400" : i + 1 <= step ? "bg-brand-500" : "bg-slate-300"}`} />
+              ))}
+            </div>
+            <div className="mt-2 text-sm font-semibold text-slate-800">Step {step} of {WIZARD_STEPS.length} · {WIZARD_STEPS[step - 1]}</div>
           </div>
+
+          {/* Desktop: the step rail. */}
+          <aside className="hidden shrink-0 bg-slate-100 p-6 md:block md:w-60">
+            <ol>
+              {WIZARD_STEPS.map((label, i) => {
+                const n = i + 1;
+                const active = n === step;
+                const done = n < step;
+                const errored = showErrors && stepHasError(n);
+                const last = i === WIZARD_STEPS.length - 1;
+                return (
+                  <li key={label} className="relative flex items-center gap-3 pb-6 last:pb-0">
+                    {!last && <span className="absolute left-[13px] top-7 h-[calc(100%-1.75rem)] w-px bg-slate-300" aria-hidden="true" />}
+                    <button
+                      type="button"
+                      onClick={() => setStep(n)}
+                      className={`relative z-10 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold transition ${
+                        errored ? "bg-rose-500 text-white ring-2 ring-rose-200" : active ? "bg-brand-600 text-white" : done ? "bg-brand-500 text-white" : "bg-slate-200 text-slate-500"
+                      }`}
+                      aria-current={active ? "step" : undefined}
+                    >
+                      {errored ? "!" : done ? (
+                        <svg viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true"><path d="M5 10l3 3 7-7" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                      ) : n}
+                    </button>
+                    <span className={`text-sm font-semibold ${active || done ? "text-slate-900" : "text-slate-400"}`}>{label}</span>
+                  </li>
+                );
+              })}
+            </ol>
+          </aside>
+
+          {/* Step content. */}
+          <div className="flex min-w-0 flex-1 flex-col bg-slate-50 p-4 sm:p-6">
+            <div className="flex-1 space-y-4">
+              {step === 1 && (
+                <>
+        {editing && (
+          <FormCard title="Change">
+            <Field
+              label="Reason for change (optional)"
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              hint="Changes more than 48 hours after the entry are recorded in the change history."
+            />
+          </FormCard>
         )}
 
-        <Panel
-          title="Operational flight record"
-          right={<span className="font-mono tracking-wide">All timestamps recorded in {timeMode === "local" ? "LOCAL" : "UTC"}</span>}
-        >
-        <div className="grid grid-cols-1 lg:grid-cols-2 lg:divide-x lg:divide-slate-200">
-        {/* ── Left column: aircraft identity + crew station ── */}
-        <div className="space-y-5 p-4">
-          <div>
-            <SubHead right={!simulator && !categoryMismatch && aircraftMsg && !aircraftNotFound ? <Pill tone="green">Aircraft found</Pill> : undefined}>
-              Aircraft &amp; date
-            </SubHead>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Field label="Date of flight" type="date" max={today} value={f.date} onChange={(e) => set("date", e.target.value)} mono required />
-              <div>
-                <Field label="Aircraft registration" mono value={f.registration} onChange={(e) => set("registration", e.target.value)} autoCapitalize="characters" autoCorrect="off" spellCheck={false} required />
-                {!simulator && !categoryMismatch && aircraftNotFound && (
-                  <p className="mt-1 text-xs text-amber-600">{aircraftMsg}</p>
+        {/* ── Card 1: aircraft identity ── */}
+        <FormCard title="Aircraft">
+          <div className="space-y-4">
+            <div>
+              <label className="mb-1 block font-mono text-[11px] font-semibold uppercase tracking-wider text-slate-500">Aircraft registration</label>
+              <div className="relative">
+                <input
+                  aria-label="Aircraft registration"
+                  aria-invalid={showErr("registration") ? true : undefined}
+                  value={f.registration}
+                  onChange={(e) => set("registration", e.target.value)}
+                  onBlur={() => markTouched("registration")}
+                  autoCapitalize="characters"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  placeholder="e.g. HB-SGZ"
+                  required
+                  className={`block min-h-[2.25rem] w-full appearance-none rounded-md border bg-white px-2.5 pr-9 font-mono text-sm tracking-wide outline-none transition placeholder:text-slate-400 focus:ring-2 ${ringCls("registration")}`}
+                />
+                {aircraftFound && (
+                  <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-3 flex items-center font-semibold text-emerald-600">✓</span>
                 )}
               </div>
+              {showErr("registration") ? (
+                <p className="mt-1 text-xs text-rose-600">{showErr("registration")}</p>
+              ) : (
+                !simulator && !categoryMismatch && aircraftNotFound && (
+                  <p className="mt-1 text-xs text-amber-600">{aircraftMsg}</p>
+                )
+              )}
             </div>
-            <div className="mt-3">
-              <div className="mb-1 flex items-baseline justify-between gap-2">
-                <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Make / model / variant</span>
-                {f.makeModelVariant && <span className="truncate text-xs font-medium text-brand-700">{f.makeModelVariant} ({CATEGORY_LABELS[f.category]})</span>}
+
+            {/* The matched aircraft's model/engine/category collapse into one
+                summary line; "Edit" reveals the fields to override them. */}
+            {showAircraftSummary ? (
+              <div className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2.5">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="truncate text-sm font-semibold text-slate-800">{f.makeModelVariant}</div>
+                    <div className="mt-0.5 text-xs text-slate-500">
+                      {[isPowered ? (f.engineClass === "ME" ? "Multi-engine" : "Single-engine") : null, CATEGORY_LABELS[f.category]].filter(Boolean).join(" · ")}
+                    </div>
+                  </div>
+                  <button type="button" onClick={() => setEditAircraft(true)} className="shrink-0 text-xs font-medium text-brand-600 hover:text-brand-700">
+                    Edit
+                  </button>
+                </div>
               </div>
-              <input
-                aria-label="Make / model / variant"
-                value={f.makeModelVariant}
-                onChange={(e) => set("makeModelVariant", e.target.value)}
-                required
-                className="block min-h-[2.25rem] w-full appearance-none rounded-md border border-slate-200 bg-white px-2.5 text-sm outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
-              />
-            </div>
-            <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
-              {isPowered && (
-                <Select label="Engine class" value={f.engineClass} onChange={(e) => set("engineClass", e.target.value)}>
-                  <option value="SE">Single-engine</option>
-                  <option value="ME">Multi-engine</option>
-                </Select>
-              )}
-              {isPowered && (
-                <label className="flex items-end gap-2 pb-2 text-sm">
+            ) : (
+              <div className="space-y-3">
+                <div>
+                  <div className="mb-1 flex items-baseline justify-between gap-2">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Make / model / variant</span>
+                    {f.makeModelVariant && <span className="truncate text-xs font-medium text-brand-700">{CATEGORY_LABELS[f.category]}</span>}
+                  </div>
                   <input
-                    type="checkbox"
-                    checked={f.multiPilot}
-                    onChange={(e) => {
-                      const checked = e.target.checked;
-                      // Back to a crew of two when multi-pilot is cleared; the
-                      // logged time returns to the full block for a series, else
-                      // it is hidden and reset.
-                      setF((prev) => ({
-                        ...prev,
-                        multiPilot: checked,
-                        crewSize: checked ? prev.crewSize : 2,
-                        seriesTime: checked
-                          ? prev.seriesTime
-                          : prev.attributes.includes("series_of_flights") && computedBlock > 0
-                            ? fmtHHMM(computedBlock)
-                            : "",
-                      }));
-                    }}
+                    aria-label="Make / model / variant"
+                    aria-invalid={showErr("makeModelVariant") ? true : undefined}
+                    value={f.makeModelVariant}
+                    onChange={(e) => set("makeModelVariant", e.target.value)}
+                    onBlur={() => markTouched("makeModelVariant")}
+                    required
+                    placeholder="Auto-filled from the registration"
+                    className={`block min-h-[2.25rem] w-full appearance-none rounded-md border bg-white px-2.5 text-sm outline-none transition placeholder:text-slate-400 focus:ring-2 ${ringCls("makeModelVariant")}`}
                   />
-                  Multi-pilot operation
-                </label>
-              )}
-              {isPowered && f.multiPilot && (
-                <Select
-                  label="Operating crew"
-                  value={String(f.crewSize)}
-                  onChange={(e) => {
-                    // Recompute the logged time to the new crew share so the field
-                    // tracks the selected crew (it is pre-filled, not left stale).
-                    const crew = Number(e.target.value);
-                    const share =
-                      crew === 3 ? Math.round((computedBlock * 2) / 3)
-                      : crew === 4 ? Math.round(computedBlock / 2)
-                      : computedBlock;
-                    setF((prev) => ({ ...prev, crewSize: crew, seriesTime: computedBlock > 0 ? fmtHHMM(share) : "" }));
-                  }}
-                >
-                  <option value="2">2 pilots (standard — full time)</option>
-                  <option value="3">3 pilots (augmented — each logs ⅔)</option>
-                  <option value="4">4 pilots (augmented — each logs ½)</option>
-                </Select>
-              )}
-            </div>
-          </div>
-
-          <div>
-            <SubHead>Crew station &amp; flight rules</SubHead>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Field
-                label={isDual ? "Name of PIC (flight instructor)" : "Name of PIC"}
-                mono
-                value={f.picName}
-                onChange={(e) => set("picName", e.target.value)}
-                hint={isDual ? "On a dual flight enter the instructor's name, not SELF." : undefined}
-                required
-              />
-              <Select label="Pilot function" value={f.pilotFunction} onChange={(e) => set("pilotFunction", e.target.value)}>
-                {functionOptions.map((o) => (
-                  <option key={o.key} value={o.key}>
-                    {o.label}
-                  </option>
-                ))}
-              </Select>
-            </div>
-
-            {isSafety && (
-              <label className="mt-3 flex items-center gap-2 text-sm">
-                <input type="checkbox" checked={f.tookControl} onChange={(e) => set("tookControl", e.target.checked)} />
-                I took control (a safety pilot logs time only if they took control)
-              </label>
+                  {showErr("makeModelVariant") && <p className="mt-1 text-xs text-rose-600">{showErr("makeModelVariant")}</p>}
+                </div>
+                {isPowered && (
+                  <Select label="Engine class" value={f.engineClass} onChange={(e) => set("engineClass", e.target.value)}>
+                    <option value="SE">Single-engine</option>
+                    <option value="ME">Multi-engine</option>
+                  </Select>
+                )}
+                {aircraftFound && (
+                  <button type="button" onClick={() => setEditAircraft(false)} className="text-xs font-medium text-slate-500 hover:text-slate-700">
+                    Done
+                  </button>
+                )}
+              </div>
             )}
 
-            <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
-              {isPowered && (
-                <Select label="Operating role" value={f.operatingRole} onChange={(e) => set("operatingRole", e.target.value)}>
-                  <option value="">Not recorded (single pilot)</option>
-                  <option value="PILOT_FLYING">Pilot flying</option>
-                  <option value="PILOT_MONITORING">Pilot monitoring</option>
-                </Select>
-              )}
-              {isPowered && (
-                <Select
-                  label="Flight rules"
-                  value={f.flightRules}
+            {isPowered && (
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={f.multiPilot}
                   onChange={(e) => {
-                    const v = e.target.value;
-                    // A changed-in-flight (Y/Z) flight is marked with the yz_flight
-                    // attribute so the record and export show only the IFR portion.
+                    const checked = e.target.checked;
+                    // Back to a crew of two when multi-pilot is cleared; the logged
+                    // time returns to the full block for a series, else it is reset.
                     setF((prev) => ({
                       ...prev,
-                      flightRules: v,
-                      attributes:
-                        v === "MIXED"
-                          ? prev.attributes.includes("yz_flight")
-                            ? prev.attributes
-                            : [...prev.attributes, "yz_flight"]
-                          : prev.attributes.filter((a) => a !== "yz_flight"),
+                      multiPilot: checked,
+                      crewSize: checked ? prev.crewSize : 2,
+                      seriesTime: checked
+                        ? prev.seriesTime
+                        : prev.attributes.includes("series_of_flights") && computedBlock > 0
+                          ? fmtHHMM(computedBlock)
+                          : "",
                     }));
                   }}
+                />
+                Multi-pilot operation
+              </label>
+            )}
+            {isPowered && f.multiPilot && (
+              <Select
+                label="Operating crew"
+                value={String(f.crewSize)}
+                onChange={(e) => {
+                  // Recompute the logged time to the new crew share so the field
+                  // tracks the selected crew (it is pre-filled, not left stale).
+                  const crew = Number(e.target.value);
+                  const share =
+                    crew === 3 ? Math.round((computedBlock * 2) / 3)
+                    : crew === 4 ? Math.round(computedBlock / 2)
+                    : computedBlock;
+                  setF((prev) => ({ ...prev, crewSize: crew, seriesTime: computedBlock > 0 ? fmtHHMM(share) : "" }));
+                }}
+              >
+                <option value="2">2 pilots (standard — full time)</option>
+                <option value="3">3 pilots (augmented — each logs ⅔)</option>
+                <option value="4">4 pilots (augmented — each logs ½)</option>
+              </Select>
+            )}
+          </div>
+        </FormCard>
+                </>
+              )}
+              {step === 2 && (
+                <>
+        {/* ── Card 2: route + times ── */}
+        <FormCard
+          title="Route &amp; times"
+          right={
+            <div className="inline-flex overflow-hidden rounded-md border border-slate-300 text-[11px] font-semibold">
+              <button
+                type="button"
+                onClick={() => setTimeMode("utc")}
+                aria-pressed={timeMode === "utc"}
+                className={`px-2.5 py-1 transition ${timeMode === "utc" ? "bg-brand-600 text-white" : "bg-white text-slate-600 hover:bg-slate-50"}`}
+              >
+                UTC
+              </button>
+              {!isBalloon && (
+                <button
+                  type="button"
+                  onClick={() => setTimeMode("local")}
+                  aria-pressed={timeMode === "local"}
+                  className={`border-l border-slate-300 px-2.5 py-1 transition ${timeMode === "local" ? "bg-brand-600 text-white" : "bg-white text-slate-600 hover:bg-slate-50"}`}
                 >
-                  <option value="VFR">VFR</option>
-                  <option value="IFR">IFR</option>
-                  <option value="MIXED">Part IFR, part VFR (changed in flight)</option>
-                </Select>
-              )}
-              {isPowered && f.flightRules === "MIXED" && (
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm font-medium text-slate-700">Time flown under IFR</span>
-                    <AttrTimeInput value={f.ifrTime} onChange={(v) => set("ifrTime", v)} />
-                  </div>
-                  <p className={`mt-1 text-xs ${parseHHMM(f.ifrTime) > computedBlock ? "text-rose-600" : "text-slate-500"}`}>
-                    {parseHHMM(f.ifrTime) > computedBlock
-                      ? `Cannot exceed the flight time ${fmtHHMM(computedBlock)}.`
-                      : `The part of the flight flown under IFR; the rest counts as VFR (max ${fmtHHMM(computedBlock) || "—"}).`}
-                  </p>
-                </div>
-              )}
-              {isSailplane && (
-                <Select label="Launch method" value={f.launchMethod} onChange={(e) => set("launchMethod", e.target.value)}>
-                  <option value="">Not recorded</option>
-                  <option value="WINCH">Winch</option>
-                  <option value="AEROTOW">Aerotow</option>
-                  <option value="SELF_LAUNCH">Self-launch</option>
-                  <option value="BUNGEE">Bungee</option>
-                  <option value="CAR_TOW">Car tow</option>
-                </Select>
-              )}
-              {isBalloon && (
-                <Select label="Flight type" value={f.balloonFlightType} onChange={(e) => set("balloonFlightType", e.target.value)}>
-                  <option value="">Not recorded</option>
-                  <option value="FREE">Free flight</option>
-                  <option value="TETHERED">Tethered flight</option>
-                </Select>
-              )}
-              {isBalloon && (
-                <Select
-                  label="Balloon group"
-                  value={f.balloonGroup}
-                  onChange={(e) => set("balloonGroup", e.target.value)}
-                >
-                  <option value="">Unknown</option>
-                  <option value="A">Group A (up to 3,400 m³)</option>
-                  <option value="B">Group B (3,401 - 6,000 m³)</option>
-                  <option value="C">Group C (6,001 - 10,500 m³)</option>
-                  <option value="D">Group D (over 10,500 m³)</option>
-                </Select>
+                  Local
+                </button>
               )}
             </div>
-          </div>
-        </div>
-        {/* ── Right column: route + times ── */}
-        <div className="space-y-5 p-4">
-          <div>
-            <SubHead
-              right={
-                <span className="flex items-center gap-1.5 normal-case tracking-normal">
-                  <span className="uppercase tracking-wide">Format</span>
-                  <select value={timeMode} onChange={(e) => setTimeMode(e.target.value as TimeMode)} className="rounded border border-slate-200 bg-white px-1.5 py-0.5 font-mono text-xs">
-                    <option value="utc">UTC</option>
-                    {!isBalloon && <option value="local">Local</option>}
-                  </select>
-                </span>
-              }
-            >
-              Route &amp; times
-            </SubHead>
+          }
+        >
+          <div className="space-y-4">
+            <DateField value={f.date} max={today} onChange={(v) => set("date", v)} error={showErr("date")} onBlur={() => markTouched("date")} />
 
-            <div className="flex items-start gap-1.5">
-              <div className="min-w-0 flex-1">
+            <div className="grid grid-cols-[1fr_auto_1fr] items-start gap-2">
+              <div className="min-w-0">
+                <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-500">{isBalloon ? "Departure (place)" : "Departure (ICAO)"}</label>
                 {isBalloon ? (
-                  <Field label="Departure (place)" value={f.departurePlace} onChange={(e) => set("departurePlace", e.target.value)} required />
+                  <>
+                    <input
+                      aria-label="Departure (place)"
+                      aria-invalid={showErr("departurePlace") ? true : undefined}
+                      value={f.departurePlace}
+                      onChange={(e) => set("departurePlace", e.target.value)}
+                      onBlur={() => markTouched("departurePlace")}
+                      placeholder="e.g. Hausen"
+                      required
+                      className={`block min-h-[2.25rem] w-full appearance-none rounded-md border bg-white px-2.5 text-sm outline-none transition placeholder:text-slate-400 focus:ring-2 ${ringCls("departurePlace")}`}
+                    />
+                    {showErr("departurePlace") && <p className="mt-1 text-xs text-rose-600">{showErr("departurePlace")}</p>}
+                  </>
                 ) : (
                   <>
-                    <Field label="Departure (ICAO)" mono maxLength={4} placeholder="ICAO" value={f.departurePlace} onChange={(e) => set("departurePlace", e.target.value)} autoCapitalize="characters" autoCorrect="off" spellCheck={false} required />
-                    <p className={`mt-1 text-xs ${depName ? "font-medium text-brand-700" : "text-slate-400"}`}>{depName || "Use ZZZZ for no ICAO code."}</p>
+                    <input
+                      aria-label="Departure (ICAO)"
+                      aria-invalid={showErr("departurePlace") ? true : undefined}
+                      value={f.departurePlace}
+                      onChange={(e) => set("departurePlace", e.target.value)}
+                      onBlur={() => markTouched("departurePlace")}
+                      maxLength={4}
+                      placeholder="LSZH"
+                      autoCapitalize="characters"
+                      autoCorrect="off"
+                      spellCheck={false}
+                      required
+                      className={`block min-h-[2.25rem] w-full appearance-none rounded-md border bg-white px-2.5 text-sm font-mono uppercase tabular-nums tracking-wide outline-none transition placeholder:text-slate-400 focus:ring-2 ${ringCls("departurePlace")}`}
+                    />
+                    {showErr("departurePlace") ? (
+                      <p className="mt-1 min-h-[20px] text-xs text-rose-600">{showErr("departurePlace")}</p>
+                    ) : (
+                      <p className="mt-1 min-h-[20px] overflow-hidden text-ellipsis whitespace-nowrap text-xs text-slate-500">{depName ?? ""}</p>
+                    )}
                     {dep === "ZZZZ" && (
-                      <Field label="Departure place name" value={f.departurePlaceName} onChange={(e) => set("departurePlaceName", e.target.value)} required />
+                      <Field label="Departure place name" value={f.departurePlaceName} onChange={(e) => set("departurePlaceName", e.target.value)} onBlur={() => markTouched("departurePlaceName")} error={showErr("departurePlaceName")} required />
                     )}
                   </>
                 )}
               </div>
-              {!isBalloon && (
-                <div className="shrink-0">
+              <div className="flex flex-col">
                   {/* Invisible label-height spacer keeps the button top level with the
                       input boxes, so the icon centres on the route pair. */}
                   <span aria-hidden="true" className="mb-1 block text-[11px] opacity-0">{" "}</span>
@@ -1521,31 +1778,64 @@ export function NewEntry() {
                     className="flex h-9 w-9 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-500 hover:bg-slate-50"
                   >
                     ⇄
-                  </button>
-                </div>
-              )}
-              <div className="min-w-0 flex-1">
+                </button>
+              </div>
+              <div className="min-w-0">
+                <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-500">{isBalloon ? "Arrival (place)" : "Arrival (ICAO)"}</label>
                 {isBalloon ? (
-                  <Field label="Arrival (place)" value={f.arrivalPlace} onChange={(e) => set("arrivalPlace", e.target.value)} required />
+                  <>
+                    <input
+                      aria-label="Arrival (place)"
+                      aria-invalid={showErr("arrivalPlace") ? true : undefined}
+                      value={f.arrivalPlace}
+                      onChange={(e) => set("arrivalPlace", e.target.value)}
+                      onBlur={() => markTouched("arrivalPlace")}
+                      placeholder="e.g. Hausen"
+                      required
+                      className={`block min-h-[2.25rem] w-full appearance-none rounded-md border bg-white px-2.5 text-sm outline-none transition placeholder:text-slate-400 focus:ring-2 ${ringCls("arrivalPlace")}`}
+                    />
+                    {showErr("arrivalPlace") && <p className="mt-1 text-xs text-rose-600">{showErr("arrivalPlace")}</p>}
+                  </>
                 ) : (
                   <>
-                    <Field label="Arrival (ICAO)" mono maxLength={4} placeholder="ICAO" value={f.arrivalPlace} onChange={(e) => set("arrivalPlace", e.target.value)} autoCapitalize="characters" autoCorrect="off" spellCheck={false} required />
-                    <p className={`mt-1 text-xs ${arrName ? "font-medium text-brand-700" : "text-slate-400"}`}>{arrName || "Use ZZZZ for no ICAO code."}</p>
+                    <input
+                      aria-label="Arrival (ICAO)"
+                      aria-invalid={showErr("arrivalPlace") ? true : undefined}
+                      value={f.arrivalPlace}
+                      onChange={(e) => set("arrivalPlace", e.target.value)}
+                      onBlur={() => markTouched("arrivalPlace")}
+                      maxLength={4}
+                      placeholder="LSGG"
+                      autoCapitalize="characters"
+                      autoCorrect="off"
+                      spellCheck={false}
+                      required
+                      className={`block min-h-[2.25rem] w-full appearance-none rounded-md border bg-white px-2.5 text-sm font-mono uppercase tabular-nums tracking-wide outline-none transition placeholder:text-slate-400 focus:ring-2 ${ringCls("arrivalPlace")}`}
+                    />
+                    {showErr("arrivalPlace") ? (
+                      <p className="mt-1 min-h-[20px] text-xs text-rose-600">{showErr("arrivalPlace")}</p>
+                    ) : (
+                      <p className="mt-1 min-h-[20px] overflow-hidden text-ellipsis whitespace-nowrap text-xs text-slate-500">{arrName ?? ""}</p>
+                    )}
                     {arr === "ZZZZ" && (
-                      <Field label="Arrival place name" value={f.arrivalPlaceName} onChange={(e) => set("arrivalPlaceName", e.target.value)} required />
+                      <Field label="Arrival place name" value={f.arrivalPlaceName} onChange={(e) => set("arrivalPlaceName", e.target.value)} onBlur={() => markTouched("arrivalPlaceName")} error={showErr("arrivalPlaceName")} required />
                     )}
                   </>
                 )}
               </div>
             </div>
 
-            <div className="mt-3 flex flex-wrap gap-4">
-              <div className="w-32">
-                <TimeField label={timeLabels.off} value={f.blockStart} onChange={(v) => set("blockStart", v)} />
-              </div>
-              <div className="w-32">
-                <TimeField label={timeLabels.on} value={f.blockEnd} onChange={(v) => set("blockEnd", v)} />
-              </div>
+            <div className="grid grid-cols-2 gap-4">
+              <TimeField label={timeLabels.off} value={f.blockStart} onChange={(v) => set("blockStart", v)} error={showErr("blockStart")} onBlur={() => markTouched("blockStart")} suffix={timeMode === "utc" ? "UTC" : "LOCAL"} />
+              <TimeField
+                label={timeLabels.on}
+                value={f.blockEnd}
+                onChange={(v) => set("blockEnd", v)}
+                error={showErr("blockEnd")}
+                onBlur={() => markTouched("blockEnd")}
+                suffix={timeMode === "utc" ? "UTC" : "LOCAL"}
+                action={overnight ? <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-700">+1d</span> : undefined}
+              />
             </div>
 
             {isPowered && f.crewSize > 2 && !isSeries && (
@@ -1562,9 +1852,152 @@ export function NewEntry() {
               </div>
             )}
 
-            <div className="mt-4 flex flex-wrap items-end justify-between gap-3">
+            {timeMode === "local" && (
+              <p className="mt-1 text-xs text-slate-500">
+                Local times are read at the aerodromes and converted to UTC for storage; the export notes the entry was made in local time.
+              </p>
+            )}
+
+            {/* Total block time: a neutral surface until both times are valid,
+                then a soft blue highlight with the duration. */}
+            <div className={`flex items-center justify-between gap-3 rounded-md border px-4 py-3 transition-colors ${computedBlock > 0 ? "border-brand-200 bg-brand-50" : "border-slate-200 bg-slate-50"}`}>
               <div>
-                <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">{isBalloon ? "Landings & inflations" : "Total landings"}</div>
+                <div className={`text-[10px] font-semibold uppercase tracking-wider ${computedBlock > 0 ? "text-brand-500" : "text-slate-400"}`}>{timeLabels.total}</div>
+                <div className="flex items-baseline gap-2">
+                  <span className={`font-mono text-2xl font-bold tabular-nums ${computedBlock > 0 ? "text-brand-800" : "text-slate-400"}`}>
+                    {computedBlock > 0
+                      ? `${String(Math.floor(computedBlock / 60)).padStart(2, "0")}:${String(computedBlock % 60).padStart(2, "0")}`
+                      : "--:--"}
+                  </span>
+                  {computedBlock > 0 && <span className="text-sm text-brand-600">({(computedBlock / 60).toFixed(2)} hrs)</span>}
+                </div>
+              </div>
+              <div className="flex flex-col items-end gap-1 text-right">
+                {has("cross_country") && <Pill tone="green">Cross-country (XC)</Pill>}
+                {!isBalloon && (dep || arr) && <span className="font-mono text-[11px] tabular-nums text-slate-400">{dep || "—"} → {arr || "—"}</span>}
+              </div>
+            </div>
+          </div>
+        </FormCard>
+                </>
+              )}
+              {step === 3 && (
+                <>
+        {/* ── Card 2: crew, rules, landings ── */}
+        <FormCard title="Crew &amp; rules">
+          <div className="space-y-4">
+            <BottomSheetSelect
+              label="Pilot function"
+              value={f.pilotFunction}
+              options={functionOptions.map((o) => ({ value: o.key, label: o.label }))}
+              onChange={(v) => set("pilotFunction", v)}
+            />
+            <Field
+              label={isDual ? "Name of PIC (flight instructor)" : "Name of PIC"}
+              value={f.picName}
+              onChange={(e) => set("picName", e.target.value)}
+              onBlur={() => markTouched("picName")}
+              hint={isDual ? "On a dual flight enter the instructor's name, not SELF." : undefined}
+              error={showErr("picName")}
+              required
+            />
+
+            {isSafety && (
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={f.tookControl} onChange={(e) => set("tookControl", e.target.checked)} />
+                I took control (a safety pilot logs time only if they took control)
+              </label>
+            )}
+
+            {isPowered && (
+              <Select label="Operating role" value={f.operatingRole} onChange={(e) => set("operatingRole", e.target.value)}>
+                <option value="">Not recorded (single pilot)</option>
+                <option value="PILOT_FLYING">Pilot flying</option>
+                <option value="PILOT_MONITORING">Pilot monitoring</option>
+              </Select>
+            )}
+
+            <hr className="border-t border-slate-200" />
+
+            {isPowered && (
+              <Select
+                label="Flight rules"
+                value={f.flightRules}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  // A changed-in-flight (Y/Z) flight is marked with the yz_flight
+                  // attribute so the record and export show only the IFR portion.
+                  setF((prev) => ({
+                    ...prev,
+                    flightRules: v,
+                    attributes:
+                      v === "MIXED"
+                        ? prev.attributes.includes("yz_flight")
+                          ? prev.attributes
+                          : [...prev.attributes, "yz_flight"]
+                        : prev.attributes.filter((a) => a !== "yz_flight"),
+                  }));
+                }}
+              >
+                <option value="VFR">VFR</option>
+                <option value="IFR">IFR</option>
+                <option value="MIXED">Part IFR, part VFR (changed in flight)</option>
+              </Select>
+            )}
+            {isSailplane && (
+              <Select label="Launch method" value={f.launchMethod} onChange={(e) => set("launchMethod", e.target.value)}>
+                <option value="">Not recorded</option>
+                <option value="WINCH">Winch</option>
+                <option value="AEROTOW">Aerotow</option>
+                <option value="SELF_LAUNCH">Self-launch</option>
+                <option value="BUNGEE">Bungee</option>
+                <option value="CAR_TOW">Car tow</option>
+              </Select>
+            )}
+            {isBalloon && (
+              <Select label="Flight type" value={f.balloonFlightType} onChange={(e) => set("balloonFlightType", e.target.value)}>
+                <option value="">Not recorded</option>
+                <option value="FREE">Free flight</option>
+                <option value="TETHERED">Tethered flight</option>
+              </Select>
+            )}
+              {isBalloon && (
+                <Select
+                  label="Balloon group"
+                  value={f.balloonGroup}
+                  onChange={(e) => set("balloonGroup", e.target.value)}
+                >
+                  <option value="">Unknown</option>
+                  <option value="A">Group A (up to 3,400 m³)</option>
+                  <option value="B">Group B (3,401 - 6,000 m³)</option>
+                  <option value="C">Group C (6,001 - 10,500 m³)</option>
+                  <option value="D">Group D (over 10,500 m³)</option>
+                </Select>
+              )}
+
+            {isPowered && f.flightRules === "MIXED" && (
+              <div className="rounded-md border border-slate-200 border-l-2 border-l-brand-400 bg-slate-50 p-3">
+                <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-500">Time flown under IFR</label>
+                <input
+                  aria-label="Time flown under IFR"
+                  inputMode="numeric"
+                  maxLength={5}
+                  placeholder="HH:MM"
+                  value={f.ifrTime}
+                  onChange={(e) => set("ifrTime", autoFormatHHMM(e.target.value))}
+                  className="block min-h-[2.25rem] w-32 rounded-md border border-slate-200 bg-white px-2.5 text-left text-sm font-mono tabular-nums tracking-wider outline-none transition placeholder:text-slate-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
+                />
+                <p className={`mt-1.5 text-xs ${parseHHMM(f.ifrTime) > computedBlock ? "text-rose-600" : "text-slate-500"}`}>
+                  {parseHHMM(f.ifrTime) > computedBlock
+                    ? `Cannot exceed the flight time ${fmtHHMM(computedBlock)}.`
+                    : `The part of the flight flown under IFR; the rest counts as VFR (max ${fmtHHMM(computedBlock) || "—"}).`}
+                </p>
+              </div>
+            )}
+
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">{isBalloon ? "Landings & inflations" : "Total landings"}</div>
                 <div className="mt-0.5 text-xs text-slate-400">
                   {splitLandings ? "Day / night entered separately (crosses twilight)" : "Day / night calculated automatically"}
                 </div>
@@ -1583,36 +2016,12 @@ export function NewEntry() {
                 )}
               </div>
             </div>
-
-            {timeMode === "local" && (
-              <p className="mt-2 text-xs text-slate-500">
-                Local times are read at the aerodromes and converted to UTC for storage; the export notes the entry was made in local time.
-              </p>
-            )}
-
-            {/* Total block time: a flat light summary card. */}
-            <div className="mt-4 flex items-center justify-between gap-3 rounded-md border border-slate-200 bg-slate-50 px-4 py-3">
-              <div>
-                <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">{timeLabels.total}</div>
-                <div className="flex items-baseline gap-2">
-                  <span className="font-mono text-2xl font-bold tabular-nums text-slate-800">
-                    {computedBlock > 0
-                      ? `${String(Math.floor(computedBlock / 60)).padStart(2, "0")}:${String(computedBlock % 60).padStart(2, "0")}`
-                      : "--:--"}
-                  </span>
-                  {computedBlock > 0 && <span className="text-sm text-slate-500">({(computedBlock / 60).toFixed(2)} hrs)</span>}
-                </div>
-              </div>
-              <div className="flex flex-col items-end gap-1 text-right">
-                {has("cross_country") && <Pill tone="green">Cross-country (XC)</Pill>}
-                {!isBalloon && (dep || arr) && <span className="font-mono text-[11px] text-slate-400">{dep || "—"} → {arr || "—"}</span>}
-              </div>
-            </div>
           </div>
-        </div>
-        </div>
-        </Panel>
-
+        </FormCard>
+                </>
+              )}
+              {step === 4 && (
+                <>
         <AttributesSection
           category={f.category}
           attributes={f.attributes}
@@ -1627,33 +2036,62 @@ export function NewEntry() {
           onSetSeries={(v) => set("seriesTime", v)}
           onSetLaunch={(v) => set("launchMethod", v)}
           onSetBalloonType={(v) => set("balloonFlightType", v)}
+          open={tagsOpen}
+          onOpenChange={setTagsOpen}
         />
+                </>
+              )}
+              {step === 5 && (
+                <>
+        <FormCard title="Remarks">
+          <textarea
+            value={f.remarks}
+            onChange={(e) => set("remarks", e.target.value)}
+            rows={3}
+            placeholder="Any note for this entry — it appears in the logbook export."
+            className="block w-full resize-y rounded-md border border-slate-200 bg-white px-2.5 py-2 text-sm outline-none transition placeholder:text-slate-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
+          />
+        </FormCard>
+                </>
+              )}
+            </div>
 
-        <Panel title="Remarks & navigation notes">
-          <div className="p-4">
-            <input
-              value={f.remarks}
-              onChange={(e) => set("remarks", e.target.value)}
-              placeholder="Any note for this entry — it appears in the logbook export."
-              className="block min-h-[2.25rem] w-full appearance-none rounded-md border border-slate-200 bg-white px-2.5 text-sm outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
-            />
+            {/* Wizard navigation. */}
+            <div className="mt-6 flex items-center justify-between gap-3 border-t border-slate-200 pt-4">
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => (step === 1 ? navigate(editing && editId ? `/entry/${editId}` : "/") : setStep((s) => Math.max(1, s - 1)))}
+              >
+                {step === 1 ? "Cancel" : "Previous"}
+              </Button>
+              {step < WIZARD_STEPS.length ? (
+                <Button type="button" onClick={goNext}>Next</Button>
+              ) : (
+                <div className="flex gap-2">
+                  {!editing && (
+                    <Button
+                      type="submit"
+                      variant="ghost"
+                      onClick={() => { saveNext.current = true; }}
+                      disabled={busy || clockBlocked}
+                      className="border-brand-300 text-brand-700 hover:bg-brand-50"
+                    >
+                      Save &amp; add another
+                    </Button>
+                  )}
+                  <Button
+                    type="submit"
+                    onClick={() => { saveNext.current = false; }}
+                    disabled={busy || clockBlocked}
+                    title={clockBlocked ? "Your computer's clock is off by more than 30 minutes. Fix it before saving." : undefined}
+                  >
+                    {busy ? "Saving..." : editing ? "Save changes" : "Save entry"}
+                  </Button>
+                </div>
+              )}
+            </div>
           </div>
-        </Panel>
-
-        {!editing && <RecentEntries entries={recent} />}
-
-        {/* Sticky action bar on mobile so Save is always within reach. The extra
-            bottom padding clears the iOS home indicator / browser bar. */}
-        <div className="sticky bottom-0 z-10 -mx-4 flex gap-2 border-t border-slate-200 bg-white/95 px-4 pt-3 pb-[calc(env(safe-area-inset-bottom)+0.85rem)] shadow-[0_-6px_16px_rgba(15,23,42,0.08)] backdrop-blur sm:hidden">
-          <Button
-            type="submit"
-            disabled={busy || clockBlocked}
-            title={clockBlocked ? "Your computer's clock is off by more than 30 minutes. Fix it before saving." : undefined}
-            className="flex-1 py-2.5 md:flex-none md:py-2"
-          >
-            {busy ? "Saving..." : editing ? "Save changes" : "Save entry"}
-          </Button>
-          <Button type="button" variant="ghost" onClick={() => navigate(editing && editId ? `/entry/${editId}` : "/")} className="py-2.5 md:py-2">Cancel</Button>
         </div>
       </form>
       )}

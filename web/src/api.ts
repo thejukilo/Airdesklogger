@@ -700,7 +700,17 @@ export interface CsvImportRow {
 }
 
 export type CsvDateFormat = "auto" | "YMD" | "DMY" | "MDY";
-export type ImportSource = "default" | "capzlog";
+export type ImportSource = "default" | "capzlog" | "capzlog-pdf";
+
+/** One positioned word from a PDF (pdf.js), sent to the capzlog-pdf importer. */
+export interface CapzlogTextItem {
+  str: string;
+  x: number;
+  y: number;
+  w?: number;
+  /** 1-based page number, so the server can tell report sections apart. */
+  page?: number;
+}
 export type CapzlogReport = "airplane" | "helicopter" | "sailplane" | "balloon" | "simulator";
 
 export interface CsvImportResult {
@@ -744,6 +754,52 @@ export function importLogbookCsv(
       ...(opts.reportType ? { reportType: opts.reportType } : {}),
       timeZone: opts.timeZone,
       dateFormat: opts.dateFormat,
+      selfName: opts.selfName,
+      commit: opts.commit,
+    }),
+  });
+}
+
+/** One extracted flight from a capzlog PDF: its category and raw cell strings
+ * by column name (mirrors the server CapzlogPdfRow). Opaque to the client — it
+ * is extracted by the server and sent back for import. */
+export interface CapzlogPdfRow {
+  category: "airplane" | "helicopter" | "sailplane" | "balloon" | "simulator";
+  cells: Record<string, string>;
+}
+
+export interface CapzlogPdfExtract {
+  report: "airplane" | "helicopter" | "sailplane" | "balloon" | "simulator" | "unknown";
+  holder: string | null;
+  rows: CapzlogPdfRow[];
+  warnings: string[];
+}
+
+/**
+ * Phase 1 of the capzlog PDF import: send the pdf.js text items; the server
+ * extracts one flight row per flight (pure, no database writes). The browser
+ * then imports those rows in batches so a large multi-page PDF stays within the
+ * per-request row cap and the function time limit.
+ */
+export function extractCapzlogPdf(items: CapzlogTextItem[]): Promise<CapzlogPdfExtract> {
+  return request("/import/csv", {
+    method: "POST",
+    body: JSON.stringify({ source: "capzlog-pdf", extractOnly: true, items }),
+  });
+}
+
+/** Phase 2: import one batch of extracted flight rows (keep batches <= 200).
+ * capzlog PDF times are Zulu (UTC), so the server reads them as UTC. */
+export function importLogbookPdfRows(
+  rows: CapzlogPdfRow[],
+  opts: { selfName: string | null; commit: boolean },
+): Promise<CsvImportResult> {
+  return request("/import/csv", {
+    method: "POST",
+    body: JSON.stringify({
+      source: "capzlog-pdf",
+      rows,
+      timeZone: "UTC",
       selfName: opts.selfName,
       commit: opts.commit,
     }),

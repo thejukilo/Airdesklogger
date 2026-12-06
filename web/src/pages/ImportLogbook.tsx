@@ -338,6 +338,10 @@ export function ImportLogbook() {
   const [dirty, setDirty] = useState(false); // edits made since the last check
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<api.CsvImportResult | null>(null);
+  const [pdfRows, setPdfRows] = useState<api.CapzlogPdfRow[] | null>(null);
+  const [pdfHolder, setPdfHolder] = useState<string | null>(null);
+  const [pdfWarnings, setPdfWarnings] = useState<string[]>([]);
+  const [progress, setProgress] = useState<{ label: string; done: number; total: number } | null>(null);
 
   const readyCount = result?.summary.ready ?? 0;
   const errorRows = useMemo(
@@ -349,12 +353,89 @@ export function ImportLogbook() {
     [result],
   );
 
-  function onFile(file: File) {
+  // capzlog PDFs can run to hundreds of flights across many pages; import them
+  // in bounded batches so a big file never exceeds the per-request row cap or
+  // the function time limit, and show progress at every stage.
+  const PDF_BATCH = 150;
+
+  function combinePdf(parts: api.CsvImportResult[], committed: boolean): api.CsvImportResult {
+    const sum = (k: "total" | "ready" | "created" | "errors") =>
+      parts.reduce((s, p) => s + p.summary[k], 0);
+    return {
+      committed,
+      report: "airplane",
+      summary: { total: sum("total"), ready: sum("ready"), created: sum("created"), errors: sum("errors") },
+      rows: parts.flatMap((p) => p.rows),
+    };
+  }
+
+  async function runPdfBatches(rows: api.CapzlogPdfRow[], commitRows: boolean, label: string): Promise<api.CsvImportResult> {
+    const selfArg = selfEnabled && selfName.trim() ? selfName.trim() : pdfHolder;
+    const parts: api.CsvImportResult[] = [];
+    for (let i = 0; i < rows.length; i += PDF_BATCH) {
+      const batch = rows.slice(i, i + PDF_BATCH);
+      setProgress({ label, done: Math.min(i + batch.length, rows.length), total: rows.length });
+      parts.push(await api.importLogbookPdfRows(batch, { selfName: selfArg, commit: commitRows }));
+    }
+    return combinePdf(parts, commitRows);
+  }
+
+  async function onFile(file: File) {
     setError(null);
+    if (source === "capzlog-pdf") {
+      setBusy(true);
+      setFileName(file.name);
+      setResult(null);
+      setPdfRows(null);
+      try {
+        const { extractPdfTextItems } = await import("../lib/pdfText");
+        setProgress({ label: "Reading PDF", done: 0, total: 0 });
+        const items = await extractPdfTextItems(file, (page, total) =>
+          setProgress({ label: "Reading PDF", done: page, total }),
+        );
+        const ex = await api.extractCapzlogPdf(items);
+        if (ex.rows.length === 0) {
+          setError(ex.warnings[0] ?? "No importable flights were found in this PDF.");
+          return;
+        }
+        setPdfRows(ex.rows);
+        setPdfHolder(ex.holder);
+        setPdfWarnings(ex.warnings);
+        const combined = await runPdfBatches(ex.rows, false, "Checking flights");
+        setResult(combined);
+        setStep("review");
+      } catch (e) {
+        setError(
+          e instanceof api.ApiError
+            ? e.message
+            : "Could not read that PDF. Make sure it is a capzlog flights or simulator report exported as a PDF.",
+        );
+      } finally {
+        setProgress(null);
+        setBusy(false);
+      }
+      return;
+    }
     const reader = new FileReader();
     reader.onload = () => { setCsv(String(reader.result ?? "")); setFileName(file.name); setGrid(null); };
     reader.onerror = () => setError("Could not read that file.");
     reader.readAsText(file);
+  }
+
+  async function commitPdf() {
+    if (!pdfRows) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const combined = await runPdfBatches(pdfRows, true, "Importing flights");
+      setResult(combined);
+      setStep("done");
+    } catch (e) {
+      setError(e instanceof api.ApiError ? e.message : "Could not import that PDF.");
+    } finally {
+      setProgress(null);
+      setBusy(false);
+    }
   }
 
   // When a capzlog file is present, pre-select the report type from its header
@@ -452,6 +533,7 @@ export function ImportLogbook() {
 
   function resetAll() {
     setStep("upload"); setCsv(""); setGrid(null); setFileName(null); setResult(null); setDirty(false);
+    setPdfRows(null); setPdfHolder(null); setProgress(null); setPdfWarnings([]);
   }
 
   return (
@@ -463,7 +545,27 @@ export function ImportLogbook() {
 
       {error && <Alert>{error}</Alert>}
 
-      {step === "upload" && (
+      {progress && (
+        <Card>
+          <div className="space-y-3 py-2">
+            <p className="text-sm font-medium text-slate-700">
+              {progress.label}
+              {progress.total > 0
+                ? ` — ${progress.done} of ${progress.total} ${progress.label === "Reading PDF" ? "pages" : "flights"}`
+                : "…"}
+            </p>
+            <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
+              <div
+                className="h-full rounded-full bg-brand-500 transition-all duration-200"
+                style={{ width: progress.total > 0 ? `${Math.round((progress.done / progress.total) * 100)}%` : "20%" }}
+              />
+            </div>
+            <p className="text-xs text-slate-500">Large PDFs are imported in batches — this can take a moment.</p>
+          </div>
+        </Card>
+      )}
+
+      {step === "upload" && !progress && (
         <Card>
           <div className="space-y-5">
             <div className="space-y-2 text-sm text-slate-600">
@@ -488,12 +590,20 @@ export function ImportLogbook() {
                 className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30 sm:max-w-xs"
               >
                 <option value="default">Airdesk template</option>
-                <option value="capzlog">capzlog.aero export</option>
+                <option value="capzlog">capzlog.aero export (CSV)</option>
+                <option value="capzlog-pdf">capzlog.aero export (PDF)</option>
               </select>
               {source === "capzlog" && (
                 <span className="mt-1 block text-xs text-slate-500">
                   Export each report from capzlog and import them one at a time. capzlog times are usually
                   local — set the time option below to match.
+                </span>
+              )}
+              {source === "capzlog-pdf" && (
+                <span className="mt-1 block text-xs text-slate-500">
+                  Lets you migrate without a capzlog subscription (the CSV export is paid-only). Export your
+                  logbook as a PDF — any report (Airplane, Helicopter, Sailplane, Balloon or Simulator, or a
+                  combined export) — and upload it here. Times are read as UTC.
                 </span>
               )}
             </label>
@@ -505,25 +615,30 @@ export function ImportLogbook() {
               <input
                 ref={fileRef}
                 type="file"
-                accept=".csv,text/csv"
+                accept={source === "capzlog-pdf" ? ".pdf,application/pdf" : ".csv,text/csv"}
                 className="hidden"
-                onChange={(e) => { const f = e.target.files?.[0]; if (f) onFile(f); e.target.value = ""; }}
+                onChange={(e) => { const f = e.target.files?.[0]; if (f) void onFile(f); e.target.value = ""; }}
               />
-              <Button onClick={() => fileRef.current?.click()}>Choose CSV file</Button>
+              <Button onClick={() => fileRef.current?.click()} disabled={busy}>
+                {source === "capzlog-pdf" ? (busy ? "Reading PDF…" : "Choose PDF file") : "Choose CSV file"}
+              </Button>
               {fileName && <span className="text-sm text-slate-500">{fileName}</span>}
             </div>
 
-            <label className="block text-sm">
-              <span className="mb-1 block font-medium text-slate-700">Or paste the CSV</span>
-              <textarea
-                value={csv}
-                onChange={(e) => { setCsv(e.target.value); setFileName(null); setGrid(null); }}
-                rows={6}
-                placeholder="date,off_block_utc,on_block_utc,departure_icao,arrival_icao,registration,function,..."
-                className="block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-xs outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30"
-              />
-            </label>
+            {source !== "capzlog-pdf" && (
+              <label className="block text-sm">
+                <span className="mb-1 block font-medium text-slate-700">Or paste the CSV</span>
+                <textarea
+                  value={csv}
+                  onChange={(e) => { setCsv(e.target.value); setFileName(null); setGrid(null); }}
+                  rows={6}
+                  placeholder="date,off_block_utc,on_block_utc,departure_icao,arrival_icao,registration,function,..."
+                  className="block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-xs outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30"
+                />
+              </label>
+            )}
 
+            {source !== "capzlog-pdf" && (
             <div className="grid gap-5 sm:grid-cols-2">
               <fieldset className="space-y-2">
                 <legend className="text-sm font-medium text-slate-700">The times in my file are</legend>
@@ -573,6 +688,7 @@ export function ImportLogbook() {
                 </label>
               )}
             </div>
+            )}
 
             <div className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3">
               <label className="flex items-start gap-2 text-sm text-slate-700">
@@ -595,8 +711,58 @@ export function ImportLogbook() {
               )}
             </div>
 
-            <div className="flex justify-end">
-              <Button onClick={check} disabled={busy || !csv.trim()}>{busy ? "Checking..." : "Check file"}</Button>
+            {source !== "capzlog-pdf" && (
+              <div className="flex justify-end">
+                <Button onClick={check} disabled={busy || !csv.trim()}>{busy ? "Checking..." : "Check file"}</Button>
+              </div>
+            )}
+          </div>
+        </Card>
+      )}
+
+      {step === "review" && result && source === "capzlog-pdf" && !progress && (
+        <Card>
+          <div className="space-y-3">
+            <div className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm">
+              <p className="text-slate-700">
+                <strong>{result.summary.total}</strong> entries in the PDF.{" "}
+                <span className="text-sky-700">{result.summary.ready} ready to import</span>
+                {result.summary.errors > 0 && (<>{" · "}<span className="text-rose-700">{result.summary.errors} with problems</span></>)}.
+              </p>
+              <p className="mt-1 text-xs text-slate-500">
+                Read from a capzlog PDF (times as UTC). Flights and simulator (FSTD) sessions are both read.
+                Check the totals below; any row with a problem is skipped, not imported.
+              </p>
+            </div>
+            {pdfWarnings.length > 0 && (
+              <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+                {pdfWarnings.map((w, i) => (
+                  <p key={i}>{w}</p>
+                ))}
+              </div>
+            )}
+            <ResultTable rows={result.rows.slice(0, 50)} />
+            {result.rows.length > 50 && (
+              <p className="text-center text-xs text-slate-500">Showing the first 50 of {result.rows.length} flights.</p>
+            )}
+            {result.summary.errors > 0 && (
+              <div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm">
+                <p className="font-medium text-rose-900">Why some rows can’t be imported yet:</p>
+                <ul className="mt-1 list-disc space-y-0.5 pl-5 text-rose-800">
+                  {[...result.rows
+                    .flatMap((r) => r.issues ?? [])
+                    .reduce((m, iss) => m.set(iss.message, (m.get(iss.message) ?? 0) + 1), new Map<string, number>())
+                    .entries()].map(([msg, n]) => (
+                    <li key={msg}>{msg}{n > 1 && <span className="text-rose-500"> ({n} flights)</span>}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            <div className="flex items-center justify-between border-t border-slate-100 pt-3">
+              <Button variant="ghost" onClick={() => { setStep("upload"); setResult(null); setPdfRows(null); setFileName(null); setPdfWarnings([]); }} disabled={busy}>Back</Button>
+              <Button onClick={commitPdf} disabled={busy || readyCount === 0}>
+                {busy ? "Importing..." : `Import ${readyCount} ${readyCount === 1 ? "entry" : "entries"}`}
+              </Button>
             </div>
           </div>
         </Card>

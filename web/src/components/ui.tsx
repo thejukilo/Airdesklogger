@@ -33,19 +33,27 @@ export function Field({
   label,
   hint,
   mono,
+  error,
   ...props
-}: { label: string; hint?: string; mono?: boolean } & InputHTMLAttributes<HTMLInputElement>) {
+}: { label: string; hint?: string; mono?: boolean; error?: string } & InputHTMLAttributes<HTMLInputElement>) {
   return (
     <label className="block">
-      <span className={`mb-1 block text-[11px] font-semibold uppercase text-slate-500 ${mono ? "font-mono tracking-wider" : "tracking-wide"}`}>{label}</span>
+      <span className={`mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-500 ${mono ? "font-mono" : ""}`}>{label}</span>
       <input
         {...props}
+        aria-invalid={error ? true : undefined}
         // min-height keeps empty native date/time inputs from collapsing on iOS.
-        className={`block min-h-[2.25rem] w-full appearance-none rounded-md border border-slate-200 bg-white px-2.5 text-sm outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500 ${
-          mono ? "font-mono tracking-wide" : ""
-        }`}
+        className={`block min-h-[2.25rem] w-full appearance-none rounded-md border bg-white px-2.5 text-sm outline-none transition placeholder:text-slate-400 focus:ring-2 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500 ${
+          error
+            ? "border-rose-400 focus:border-rose-500 focus:ring-rose-500/30"
+            : "border-slate-200 focus:border-brand-500 focus:ring-brand-500/20"
+        } ${mono ? "font-mono tracking-wide" : ""}`}
       />
-      {hint && <span className="mt-1 block text-xs text-slate-500">{hint}</span>}
+      {error ? (
+        <span className="mt-1 block text-xs text-rose-600">{error}</span>
+      ) : (
+        hint && <span className="mt-1 block text-xs text-slate-500">{hint}</span>
+      )}
     </label>
   );
 }
@@ -58,15 +66,20 @@ export function Select({
 }: { label: string; children: ReactNode; mono?: boolean } & SelectHTMLAttributes<HTMLSelectElement>) {
   return (
     <label className="block">
-      <span className={`mb-1 block text-[11px] font-semibold uppercase text-slate-500 ${mono ? "font-mono tracking-wider" : "tracking-wide"}`}>{label}</span>
-      <select
-        {...props}
-        className={`min-h-[2.25rem] w-full rounded-md border border-slate-200 bg-white px-2 text-sm outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 ${
-          mono ? "font-mono" : ""
-        }`}
-      >
-        {children}
-      </select>
+      <span className={`mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-500 ${mono ? "font-mono" : ""}`}>{label}</span>
+      <div className="relative">
+        <select
+          {...props}
+          className={`min-h-[2.25rem] w-full appearance-none rounded-md border border-slate-200 bg-white pl-2.5 pr-8 text-sm outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 ${
+            mono ? "font-mono" : ""
+          }`}
+        >
+          {children}
+        </select>
+        <svg viewBox="0 0 20 20" className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+          <path d="M6 8l4 4 4-4" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </div>
     </label>
   );
 }
@@ -124,17 +137,17 @@ export function NumberStepperField({ label, value, onChange }: { label: string; 
   return (
     <label className="block">
       {label && <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-500">{label}</span>}
-      <span className="inline-flex h-[2.25rem] items-stretch overflow-hidden rounded-md border border-slate-200 bg-white">
-        <button type="button" aria-label={`${label}: decrease`} onClick={() => onChange(Math.max(0, value - 1))} className="w-8 border-r border-slate-200 bg-slate-50 text-lg font-semibold leading-none text-slate-600 hover:bg-slate-100">−</button>
+      <span className="inline-flex h-11 items-stretch overflow-hidden rounded-md border border-slate-200 bg-white">
+        <button type="button" aria-label={`${label}: decrease`} onClick={() => onChange(Math.max(0, value - 1))} disabled={value <= 0} className="w-11 border-r border-slate-200 bg-slate-50 text-lg font-semibold leading-none text-slate-600 hover:bg-slate-100 disabled:cursor-not-allowed disabled:text-slate-300 disabled:hover:bg-slate-50">−</button>
         <input
           type="number"
           min={0}
           inputMode="numeric"
           value={value || ""}
           onChange={(e) => onChange(Math.max(0, Number(e.target.value) || 0))}
-          className="w-10 border-0 bg-transparent text-center font-mono text-sm font-semibold outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+          className="w-12 border-0 bg-transparent text-center font-mono text-sm font-semibold tabular-nums outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
         />
-        <button type="button" aria-label={`${label}: increase`} onClick={() => onChange(value + 1)} className="w-8 border-l border-slate-200 bg-slate-50 text-lg font-semibold leading-none text-slate-600 hover:bg-slate-100">+</button>
+        <button type="button" aria-label={`${label}: increase`} onClick={() => onChange(value + 1)} className="w-11 border-l border-slate-200 bg-slate-50 text-lg font-semibold leading-none text-slate-600 hover:bg-slate-100">+</button>
       </span>
     </label>
   );

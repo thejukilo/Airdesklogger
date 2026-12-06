@@ -4,6 +4,7 @@ import { Capacitor } from "@capacitor/core";
 import { useAuth } from "./auth";
 import { ClockSkewBanner } from "./components/ClockSkewBanner";
 import { SubscriptionBanner } from "./components/SubscriptionBanner";
+import { EnvTag } from "./components/EnvTag";
 import { Login } from "./pages/Login";
 import { Register } from "./pages/Register";
 import { Landing } from "./pages/Landing";
@@ -136,6 +137,7 @@ function Shell({ children }: { children: ReactNode }) {
               <span className="text-lg font-semibold tracking-tight text-ink">
                 Airdeck<span className="font-normal text-slate-500"> Log</span>
               </span>
+              <EnvTag />
             </Link>
             <NavTabs />
           </div>
@@ -216,10 +218,29 @@ function TabUserIcon({ active }: { active: boolean }) {
   );
 }
 
+/**
+ * Reset the window scroll to the top on every navigation. A client-side route
+ * change otherwise keeps the previous page's scroll offset, which left pages
+ * (the dashboard right after login especially) starting part-scrolled.
+ */
+function ScrollToTop() {
+  const { pathname } = useLocation();
+  // Own the scroll position ourselves so the browser's automatic restoration
+  // can't re-apply a previous page's offset after we reset it.
+  useEffect(() => {
+    if ("scrollRestoration" in window.history) window.history.scrollRestoration = "manual";
+  }, []);
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [pathname]);
+  return null;
+}
+
 export function App() {
   const { locked } = useAuth();
   return (
     <>
+      <ScrollToTop />
       <Routes>
         {/* Public, no account: external signers reach the signing page by token. */}
         <Route path="/sign/:token" element={<Sign />} />
