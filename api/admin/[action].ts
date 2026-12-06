@@ -4,13 +4,6 @@ import { getJwtSecret } from "../../src/config.js";
 import { requireUser, AuthError } from "../../src/http/auth.js";
 import { addRole, databaseStats, getUserById } from "../../src/db/authRepository.js";
 import { fromAircraftCsv, upsertAircraftBatch } from "../../src/db/seedAircraft.js";
-import { getPool } from "../../src/db/pool.js";
-import {
-  getAircraftByRegistration,
-  normalizeRegistration,
-  getIcaoType,
-} from "../../src/db/referenceRepository.js";
-import { lookupExternalAircraft } from "../../src/http/aircraftLookup.js";
 
 // Importing a dataset can take longer than a normal request.
 export const maxDuration = 300;
@@ -24,63 +17,8 @@ export const maxDuration = 300;
  */
 export default async function handler(req: VercelRequest, res: VercelResponse): Promise<void> {
   try {
-    const action = String(req.query.action);
-
-    // Read-only diagnostic for the aircraft lookup path, authorised by the
-    // bootstrap token so it can be opened from a browser URL on a device
-    // without dev tools:
-    //   GET /api/admin/diag?token=YOUR_ADMIN_BOOTSTRAP_TOKEN&reg=OO-EYP
-    // Each step is wrapped so a thrown error surfaces as JSON rather than a 500,
-    // which is the whole point: it shows exactly which call fails.
-    if (action === "diag") {
-      const bootstrap = process.env.ADMIN_BOOTSTRAP_TOKEN;
-      const presented =
-        (typeof req.query.token === "string" ? req.query.token : undefined) ??
-        (typeof req.headers["x-admin-token"] === "string" ? (req.headers["x-admin-token"] as string) : undefined);
-      if (!bootstrap || presented !== bootstrap) {
-        const diagClaims = await requireUser(req);
-        const diagMe = await getUserById(diagClaims.sub);
-        if (!diagMe || !diagMe.roles.includes("ADMIN")) {
-          res.status(403).json({ error: "Administrator access required." });
-          return;
-        }
-      }
-      const reg = typeof req.query.reg === "string" && req.query.reg ? req.query.reg : "OO-EYP";
-      const out: Record<string, unknown> = { reg, normalized: normalizeRegistration(reg) };
-      const step = async (name: string, fn: () => Promise<unknown>): Promise<void> => {
-        try {
-          out[name] = await fn();
-        } catch (e) {
-          out[name] = { ERROR: e instanceof Error ? `${e.name}: ${e.message}` : String(e) };
-        }
-      };
-      const pool = getPool();
-      await step("aircraftCount", async () => (await pool.query("SELECT count(*)::int AS n FROM aircraft")).rows[0].n);
-      await step("icaoTypesCount", async () => (await pool.query("SELECT count(*)::int AS n FROM icao_types")).rows[0].n);
-      await step(
-        "rawRow",
-        async () =>
-          (
-            await pool.query(
-              `SELECT registration, model, icao_type, category, engine_type, engine_count, valid_from
-                 FROM aircraft
-                WHERE regexp_replace(upper(registration), '[^A-Z0-9]', '', 'g') = $1
-                ORDER BY valid_from DESC LIMIT 1`,
-              [normalizeRegistration(reg)],
-            )
-          ).rows[0] ?? null,
-      );
-      await step("getAircraftByRegistration", () => getAircraftByRegistration(reg));
-      await step("getIcaoType", async () => {
-        const row = out["rawRow"] as { icao_type?: string } | null;
-        return row?.icao_type ? getIcaoType(row.icao_type) : "(no icao_type on row)";
-      });
-      await step("lookupExternalAircraft", () => lookupExternalAircraft(reg));
-      res.status(200).json(out);
-      return;
-    }
-
     const claims = await requireUser(req);
+    const action = String(req.query.action);
 
     if (action === "bootstrap") {
       if (req.method !== "POST") {
