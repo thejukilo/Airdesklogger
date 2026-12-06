@@ -7,6 +7,7 @@ import { SubscriptionBanner } from "./components/SubscriptionBanner";
 import { EnvTag } from "./components/EnvTag";
 import { Login } from "./pages/Login";
 import { Register } from "./pages/Register";
+import { CreateAccountProto } from "./pages/CreateAccountProto";
 import { Landing } from "./pages/Landing";
 import { Dashboard } from "./pages/Dashboard";
 import { Logbook } from "./pages/Logbook";
@@ -247,6 +248,8 @@ export function App() {
         {/* Registration is a standalone full-screen page (its own logo + layout),
             so it is not wrapped in the authenticated app shell. */}
         <Route path="/register" element={<Register />} />
+        {/* Standalone staging prototype (unlinked); see CreateAccountProto. */}
+        <Route path="/proto/create-account" element={<CreateAccountProto />} />
         <Route path="/*" element={<MaybeLandingOrShell />} />
       </Routes>
       {locked && <LockScreen />}
