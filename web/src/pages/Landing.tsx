@@ -152,9 +152,11 @@ function Compliance() {
               <p className="mt-1.5 text-sm leading-relaxed text-slate-600">
                 {FOCA_APPROVED ? (
                   <>
-                    Issued by Switzerland&rsquo;s <strong>Federal Office of Civil Aviation (FOCA)</strong> as an
-                    EASA member state. Pilots holding a Swiss EASA licence can keep their flight records
-                    exclusively in Airdeck Log, without a paper backup.{FOCA_REFERENCE ? <> {FOCA_REFERENCE}.</> : null}
+                    Issued by Switzerland&rsquo;s <strong>Federal Office of Civil Aviation (FOCA)</strong>, an EASA
+                    member-state authority. Swiss-licensed pilots can keep their records exclusively in
+                    Airdeck Log, with no paper backup. Pilots across the EASA area can use it as their
+                    EASA Part-FCL logbook, subject to their own authority&rsquo;s rules on going fully
+                    paperless.{FOCA_REFERENCE ? <> {FOCA_REFERENCE}.</> : null}
                   </>
                 ) : (
                   <>
@@ -386,7 +388,7 @@ function Faq() {
     {
       q: "Is this an officially accepted logbook?",
       a: FOCA_APPROVED
-        ? `Yes. Airdeck Log complies with EASA Part-FCL (Commission Regulation (EU) No 1178/2011, FCL.050 / SFCL.050 / BFCL.050 and their AMC1) and holds an official Letter of Acceptance as a digital logbook issued by Switzerland's Federal Office of Civil Aviation (FOCA). Pilots licensed in Switzerland may keep their flight records solely in electronic form using Airdeck Log, provided the logbook continues to meet those requirements.${FOCA_REFERENCE ? ` (${FOCA_REFERENCE})` : ""}`
+        ? `Yes. Airdeck Log complies with EASA Part-FCL (Commission Regulation (EU) No 1178/2011, FCL.050 / SFCL.050 / BFCL.050 and their AMC1) and holds an official Letter of Acceptance as a digital logbook issued by Switzerland's Federal Office of Civil Aviation (FOCA). Pilots licensed in Switzerland may keep their flight records solely in electronic form using Airdeck Log, provided the logbook continues to meet those requirements. Pilots licensed in other EASA states can use Airdeck Log as their Part-FCL logbook too; whether you can go fully paperless depends on your own national authority.${FOCA_REFERENCE ? ` (${FOCA_REFERENCE})` : ""}`
         : "It is built to the EASA Part-FCL layout (AMC1 FCL.050) and the FOCA rules for an electronic logbook, and we have submitted it to FOCA, the Swiss authority and an EASA member state, for acceptance. We will update this page when acceptance is granted.",
     },
     {
