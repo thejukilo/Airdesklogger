@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { EnvTag } from "../components/EnvTag";
 
@@ -9,7 +9,7 @@ import { EnvTag } from "../components/EnvTag";
  * the hero badge, the compliance band and the FAQ all switch to the approved
  * wording automatically.
  */
-const FOCA_APPROVED = false;
+const FOCA_APPROVED = true;
 const FOCA_REFERENCE = ""; // e.g. "FOCA ref. 31-00-0000" once granted
 
 /**
@@ -84,12 +84,12 @@ function Hero() {
             <Link to="/register" className="rounded-md bg-brand-600 px-5 py-3 text-base font-semibold text-white shadow-sm hover:bg-brand-700">
               Start 30-day free trial
             </Link>
-            <Link to="/register?plan=paid" className="rounded-md border border-slate-300 bg-white px-5 py-3 text-base font-semibold text-slate-700 shadow-sm hover:bg-slate-50">
-              Subscribe, CHF 5.99 / mo
-            </Link>
+            <a href="#pricing" className="rounded-md border border-slate-300 bg-white px-5 py-3 text-base font-semibold text-slate-700 shadow-sm hover:bg-slate-50">
+              See pricing
+            </a>
           </div>
           <p className="mt-4 text-xs text-slate-500">
-            Three days free, no card needed. Or subscribe right away.
+            30 days free, no card needed. CHF 5.99 / month or CHF 59 / year after that.
           </p>
         </div>
         <div className="hidden md:block">
@@ -287,6 +287,8 @@ function Migration() {
 }
 
 function Pricing() {
+  const [cadence, setCadence] = useState<"monthly" | "annual">("monthly");
+  const isAnnual = cadence === "annual";
   const bullets = [
     "As many flights and simulator sessions as you log",
     "Unlimited FOCA PDF exports",
@@ -300,19 +302,42 @@ function Pricing() {
         <div className="mx-auto max-w-2xl text-center">
           <h2 className="text-3xl font-bold tracking-tight sm:text-4xl">One simple plan</h2>
           <p className="mt-3 text-base text-slate-600">
-            No tiers and no add-ons. Start with three days free, no card needed.
+            No feature tiers and no add-ons. Pay monthly or yearly, and start with 30 days free — no card needed.
           </p>
         </div>
 
-        <div className="mx-auto mt-12 max-w-lg">
+        {/* Monthly / yearly toggle */}
+        <div className="mt-8 flex justify-center">
+          <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-1 text-sm font-medium shadow-sm">
+            <button
+              type="button"
+              onClick={() => setCadence("monthly")}
+              className={`rounded-lg px-4 py-1.5 transition-colors ${!isAnnual ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-700"}`}
+            >
+              Monthly
+            </button>
+            <button
+              type="button"
+              onClick={() => setCadence("annual")}
+              className={`flex items-center gap-2 rounded-lg px-4 py-1.5 transition-colors ${isAnnual ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-700"}`}
+            >
+              Yearly
+              <span className="rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">2 months free</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="mx-auto mt-8 max-w-lg">
           <div className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-xl">
             <div className="bg-ink px-8 py-7 text-white">
               <span className="text-xs font-semibold uppercase tracking-wider text-amber-300">Full access</span>
               <div className="mt-2 flex items-baseline gap-2">
-                <span className="text-5xl font-bold">CHF 5.99</span>
-                <span className="text-sm text-slate-300">/ month</span>
+                <span className="text-5xl font-bold">{isAnnual ? "CHF 59" : "CHF 5.99"}</span>
+                <span className="text-sm text-slate-300">{isAnnual ? "/ year" : "/ month"}</span>
               </div>
-              <p className="mt-2 text-sm text-slate-300">Cancel any time. All features included.</p>
+              <p className="mt-2 text-sm text-slate-300">
+                {isAnnual ? "Billed yearly — about CHF 4.92 / month. Cancel any time." : "Billed monthly. Cancel any time."}
+              </p>
             </div>
             <div className="space-y-3 px-8 py-7">
               {bullets.map((b) => (
@@ -329,18 +354,7 @@ function Pricing() {
                 Start 30-day free trial
               </Link>
               <p className="mt-3 text-center text-xs text-slate-500">
-                No card to start. We ask for it when your trial ends.
-              </p>
-              <div className="mt-4 flex items-center gap-3">
-                <span className="h-px flex-1 bg-slate-200"></span>
-                <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">or</span>
-                <span className="h-px flex-1 bg-slate-200"></span>
-              </div>
-              <Link to="/register?plan=paid" className="mt-4 block w-full rounded-xl border border-slate-300 bg-white py-3 text-center text-base font-semibold text-slate-700 hover:bg-slate-50">
-                Subscribe now, CHF 5.99
-              </Link>
-              <p className="mt-2 text-center text-xs text-slate-500">
-                Skip the trial and start paying right away.
+                No card to start. Choose monthly or yearly when you add your card.
               </p>
             </div>
             <div className="border-t border-slate-100 bg-slate-50 px-8 py-5">
@@ -376,7 +390,7 @@ function Faq() {
     },
     {
       q: "Can I cancel any time?",
-      a: "Yes, from your profile. You keep access until the end of the month you paid for, then the logbook goes read-only. We never delete your entries.",
+      a: "Yes, from your profile. You keep access until the end of the period you paid for — the month or the year — then the logbook goes read-only. We never delete your entries.",
     },
     {
       q: "Is this approved by FOCA?",

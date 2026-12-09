@@ -445,8 +445,8 @@ export function adminListUsers(mfaCode: string): Promise<{ users: AdminUserRow[]
  * SPA does the redirect itself so the back-button after cancellation
  * lands cleanly back on the SPA route the user came from.
  */
-export function startCheckout(): Promise<{ url: string }> {
-  return request("/billing/checkout", { method: "POST" });
+export function startCheckout(plan: "monthly" | "annual" = "monthly"): Promise<{ url: string }> {
+  return request("/billing/checkout", { method: "POST", body: JSON.stringify({ plan }) });
 }
 
 /** Open the Stripe-hosted Customer Portal for self-serve management. */

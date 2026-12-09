@@ -687,14 +687,15 @@ function SubscriptionCard() {
   const sub = profile?.subscription;
   const [busy, setBusy] = useState<"checkout" | "portal" | "sync" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [plan, setPlan] = useState<"monthly" | "annual">("monthly");
 
   if (!sub) return null;
 
-  async function openCheckout() {
+  async function openCheckout(cadence: "monthly" | "annual") {
     setError(null);
     setBusy("checkout");
     try {
-      const { url } = await api.startCheckout();
+      const { url } = await api.startCheckout(cadence);
       window.location.href = url;
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not open checkout.");
@@ -744,7 +745,7 @@ function SubscriptionCard() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="font-medium">Subscription</h2>
-          <p className="text-xs text-slate-500">Single plan · CHF 5.99 / month · cancel anytime</p>
+          <p className="text-xs text-slate-500">CHF 5.99 / month or CHF 59 / year · cancel anytime</p>
         </div>
         <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${l.tone}`}>{l.title}</span>
       </div>
@@ -766,14 +767,33 @@ function SubscriptionCard() {
         )}
       </dl>
 
+      {(sub.state === "trialing" || sub.state === "read_only" || sub.state === "cancelled") && (
+        <div className="mt-4 inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs font-medium">
+          <button
+            type="button"
+            onClick={() => setPlan("monthly")}
+            className={`rounded-md px-3 py-1 ${plan === "monthly" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-700"}`}
+          >
+            Monthly · CHF 5.99
+          </button>
+          <button
+            type="button"
+            onClick={() => setPlan("annual")}
+            className={`flex items-center gap-1.5 rounded-md px-3 py-1 ${plan === "annual" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-700"}`}
+          >
+            Yearly · CHF 59
+            <span className="rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">2 months free</span>
+          </button>
+        </div>
+      )}
+
       <div className="mt-4 flex flex-wrap gap-2">
         {(sub.state === "trialing" || sub.state === "read_only" || sub.state === "cancelled" || sub.state === "past_due") && (
-          <Button onClick={openCheckout} disabled={busy !== null}>
+          <Button onClick={() => openCheckout(sub.state === "past_due" ? "monthly" : plan)} disabled={busy !== null}>
             {busy === "checkout"
               ? "Opening checkout..."
-              : sub.state === "cancelled" ? "Resume — CHF 5.99 / mo"
               : sub.state === "past_due" ? "Update payment"
-              : "Subscribe — CHF 5.99 / mo"}
+              : `${sub.state === "cancelled" ? "Resume" : "Subscribe"} — ${plan === "annual" ? "CHF 59 / yr" : "CHF 5.99 / mo"}`}
           </Button>
         )}
         {(sub.state === "active" || sub.state === "past_due" || sub.state === "cancelled") && (

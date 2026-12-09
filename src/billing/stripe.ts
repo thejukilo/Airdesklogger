@@ -13,6 +13,9 @@ import Stripe from "stripe";
 export interface StripeConfig {
   secretKey: string;
   priceId: string;
+  /** Optional yearly price. Null when STRIPE_PRICE_ID_ANNUAL is not set, in
+   * which case checkout falls back to the monthly price. */
+  priceIdAnnual: string | null;
   webhookSecret: string | null;
 }
 
@@ -32,6 +35,7 @@ export function getStripeConfig(): StripeConfig {
   return {
     secretKey,
     priceId,
+    priceIdAnnual: process.env.STRIPE_PRICE_ID_ANNUAL ?? null,
     webhookSecret: process.env.STRIPE_WEBHOOK_SECRET ?? null,
   };
 }
