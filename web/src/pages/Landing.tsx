@@ -3,19 +3,18 @@ import { Link } from "react-router-dom";
 import { EnvTag } from "../components/EnvTag";
 
 /**
- * FOCA acceptance status. The application has been submitted to FOCA but not yet
- * accepted, so this stays `false` and the page states only what is true today.
- * The day FOCA grants acceptance, set this to `true` and fill in FOCA_REFERENCE;
- * the hero badge, the compliance band and the FAQ all switch to the approved
- * wording automatically.
+ * FOCA acceptance status. Airdeck Log holds a FOCA Letter of Acceptance, so
+ * this is `true` and the hero badge, the compliance card and the FAQ show the
+ * accepted wording. Fill in FOCA_REFERENCE if a public reference is published.
+ * Set to `false` only to revert to the pre-acceptance ("submitted") wording.
  */
 const FOCA_APPROVED = true;
-const FOCA_REFERENCE = ""; // e.g. "FOCA ref. 31-00-0000" once granted
+const FOCA_REFERENCE = ""; // e.g. "FOCA ref. 31-00-0000" if published
 
 /**
  * Public landing page. Served bare (it brings its own header and footer) at
- * "/landing" today, and intended to become "/" once FOCA review completes.
- * Plain copy, same brand palette as the signed-in app, no external assets.
+ * "/" for signed-out visitors and at "/landing". Plain copy, same brand
+ * palette as the signed-in app, no external assets.
  */
 export function Landing() {
   useEffect(() => {
@@ -70,15 +69,15 @@ function Hero() {
         <div>
           <span className="inline-flex items-center gap-2 rounded-full bg-brand-100 px-3 py-1 text-xs font-semibold text-brand-800">
             <span className="h-1.5 w-1.5 rounded-full bg-brand-600"></span>
-            {FOCA_APPROVED ? "Officially accepted · EASA Part-FCL" : "Digital logbook for EASA pilots"}
+            {FOCA_APPROVED ? "FOCA-Accepted · EASA Part-FCL" : "Digital logbook for EASA pilots"}
           </span>
           <h1 className="mt-4 text-4xl font-bold leading-tight tracking-tight sm:text-5xl">
-            Your pilot logbook, <span className="text-brand-600">online.</span>
+            Your EASA pilot logbook, <span className="text-brand-600">online.</span>
           </h1>
           <p className="mt-5 max-w-xl text-base leading-relaxed text-slate-600 sm:text-lg">
-            Airdeck Log is an electronic logbook for pilots flying under EASA Part-FCL.
-            It keeps your flights in the official layout, adds up your totals, lets an
-            instructor sign off, and produces the official EASA Part-FCL logbook PDF whenever you need it.
+            Log flights in the official EASA Part-FCL layout, automate your running totals,
+            collect digital instructor sign-offs, and export an audit-ready PDF whenever an
+            inspector asks.
           </p>
           <div className="mt-8 flex flex-wrap items-center gap-3">
             <Link to="/register" className="rounded-md bg-brand-600 px-5 py-3 text-base font-semibold text-white shadow-sm hover:bg-brand-700">
@@ -89,7 +88,7 @@ function Hero() {
             </a>
           </div>
           <p className="mt-4 text-xs text-slate-500">
-            14 days free, no card needed. CHF 5.99 / month or CHF 59 / year after that.
+            14 days free, no card required. CHF 5.99 / month or CHF 59 / year after that.
           </p>
         </div>
         <div className="hidden md:block">
@@ -103,23 +102,18 @@ function Hero() {
 function Compliance() {
   const pillars = [
     {
-      title: "EASA Part-FCL layout",
-      body: "The AMC1 FCL.050 columns for aeroplane, helicopter, sailplane and balloon. Page totals and running totals are worked out for you.",
+      title: "Official EASA Part-FCL layout",
+      body: "Dedicated AMC1 FCL.050 columns for aeroplane, helicopter, sailplane, and balloon operations, with automatic page and running totals.",
       icon: <IconColumns />,
     },
     {
-      title: "FCL.050 logbook rules",
-      body: "Follows the EASA AMC1 FCL.050 rules for what a logbook must contain, how it is kept, and the PDF you submit.",
-      icon: <IconDocument />,
-    },
-    {
-      title: "Hard to tamper with",
-      body: "Entries are signed with a cryptographic key and chained together, so a later change is easy to spot. An inspector can verify it.",
+      title: "Tamper-evident audit trail",
+      body: "Every entry is cryptographically signed and hash-chained. Any post-signature modification breaks the seal and records a permanent revision entry for authority inspections.",
       icon: <IconChain />,
     },
     {
-      title: "Your records, yours to keep",
-      body: "Made by a Swiss company. Export the full FCL.050 logbook PDF any time, and your entries stay readable and exportable even if you stop paying.",
+      title: "Full data ownership",
+      body: "Built and hosted in Switzerland. Export your complete FCL.050 PDF and flight records at any time, even after cancelling your subscription.",
       icon: <IconShield />,
     },
   ];
@@ -128,14 +122,14 @@ function Compliance() {
       <div className="mx-auto max-w-screen-xl px-4">
         <div className="mx-auto max-w-2xl text-center">
           <span className="text-xs font-semibold uppercase tracking-wider text-brand-700">Compliance</span>
-          <h2 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">Built to the rules, from the start</h2>
+          <h2 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">Engineered to AMC1 FCL.050 specifications</h2>
           <p className="mt-3 text-base text-slate-600">
-            Airdeck Log follows the EASA Part-FCL layout and the AMC1 FCL.050 requirements for an
-            electronic logbook. We built it to those rules, not around them.
+            Airdeck Log follows the official EASA Part-FCL layout and the AMC1 FCL.050 requirements
+            for electronic logbooks.
           </p>
         </div>
 
-        {/* Regulatory status card */}
+        {/* Letter of Acceptance card */}
         <div className="mx-auto mt-10 max-w-3xl overflow-hidden rounded-2xl border border-slate-200 bg-gradient-to-br from-brand-50 to-white shadow-sm">
           <div className="flex flex-col gap-5 p-6 sm:flex-row sm:items-center sm:gap-6 sm:p-8">
             <div className="flex h-16 w-16 flex-none items-center justify-center rounded-2xl bg-brand-600 text-white shadow-sm">
@@ -148,20 +142,19 @@ function Compliance() {
                 }`}
               >
                 <span className={`h-1.5 w-1.5 rounded-full ${FOCA_APPROVED ? "bg-emerald-600" : "bg-brand-600"}`}></span>
-                {FOCA_APPROVED ? "Officially accepted" : "Swiss FOCA standard"}
+                {FOCA_APPROVED ? "Letter of Acceptance" : "Swiss FOCA standard"}
               </span>
               <h3 className="mt-2 text-xl font-bold tracking-tight">
                 {FOCA_APPROVED
-                  ? "Officially accepted EASA Part-FCL logbook"
+                  ? "FOCA Letter of Acceptance"
                   : "Built to Switzerland's FOCA logbook standard"}
               </h3>
               <p className="mt-1.5 text-sm leading-relaxed text-slate-600">
                 {FOCA_APPROVED ? (
                   <>
-                    Airdeck Log is compliant with <strong>EASA Part-FCL (AMC1 FCL.050)</strong> and holds an
-                    official Letter of Acceptance as a digital logbook, issued by Switzerland&rsquo;s civil
-                    aviation authority as an EASA member state. Pilots licensed there may keep their logbook
-                    solely in electronic form.{FOCA_REFERENCE ? <> {FOCA_REFERENCE}.</> : null}
+                    Issued by Switzerland&rsquo;s <strong>Federal Office of Civil Aviation (FOCA)</strong> as an
+                    EASA member state. Pilots holding a Swiss EASA licence can keep their flight records
+                    exclusively in Airdeck Log, without a paper backup.{FOCA_REFERENCE ? <> {FOCA_REFERENCE}.</> : null}
                   </>
                 ) : (
                   <>
@@ -176,7 +169,7 @@ function Compliance() {
           </div>
         </div>
 
-        <div className="mt-12 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="mt-12 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
           {pillars.map((p) => (
             <div key={p.title} className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
               <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-brand-100 text-brand-700">{p.icon}</div>
@@ -194,43 +187,40 @@ function Features() {
   const features = [
     {
       title: "Every EASA category",
-      body: "Aeroplane, helicopter, sailplane and balloon, each in its own layout. Day and night landings and night minutes come from your block times.",
+      body: "Aeroplane, helicopter, sailplane, and balloon, each formatted to its own regulatory table. Night minutes and day/night landings are calculated from your block times and airport coordinates.",
       icon: <IconColumns />,
     },
     {
-      title: "Instructor sign-off",
-      body: "Instructors and examiners sign your entries with a secure key and two-factor login. The signature is tied to the exact entry, so it breaks if anything changes afterwards.",
+      title: "2FA instructor & examiner sign-offs",
+      body: "Instructors and examiners sign entries using a cryptographic key and two-factor authentication. Each signature is bound to the exact flight record.",
       icon: <IconShield />,
     },
     {
-      title: "A history you can show",
-      body: "Every change adds a record to a chained log. You can show the full history of an entry, not just how it looks now.",
+      title: "Complete revision history",
+      body: "Inspectors can verify the full chronological chain of edits and approvals alongside the current entry.",
       icon: <IconChain />,
     },
     {
-      title: "FCL.050 logbook export",
-      body: "Make your EASA Part-FCL logbook PDF any time, with the change log, the sign-offs and the endorsements all included.",
+      title: "FCL.050 PDF export",
+      body: "Generate your official EASA Part-FCL logbook PDF on demand, complete with change logs, digital signatures, and endorsements.",
       icon: <IconDocument />,
     },
     {
-      title: "Bring your flights across",
-      body: "Import your history from a CSV file, with a preview before anything is saved. Flight schools can also send flights straight in.",
-      icon: <IconImport />,
+      title: "UTC or local time",
+      body: "Log block times in UTC or local airport time. Airdeck converts time zones automatically so dates and night flight hours stay accurate.",
+      icon: <IconClock />,
     },
     {
-      title: "UTC or local time",
-      body: "Enter times in UTC or in local time at the airport. We convert them using the airport's time zone, so your night time and dates come out right.",
-      icon: <IconClock />,
+      title: "CSV import & school sync",
+      body: "Import past flights from CSV files with a pre-save validation check, or connect your flight school to receive signed lessons automatically.",
+      icon: <IconImport />,
     },
   ];
   return (
     <section id="features" className="border-t border-slate-200/60 bg-gradient-to-b from-slate-50 to-white py-20">
       <div className="mx-auto max-w-screen-xl px-4">
         <div className="mx-auto max-w-2xl text-center">
-          <h2 className="text-3xl font-bold tracking-tight sm:text-4xl">What you get</h2>
-          <p className="mt-3 text-base text-slate-600">
-            The parts you actually need to keep a logbook that holds up to a check.
-          </p>
+          <h2 className="text-3xl font-bold tracking-tight sm:text-4xl">Built for ramp checks, proficiency checks, and licence issues</h2>
         </div>
         <div className="mt-12 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
           {features.map((f) => (
@@ -250,17 +240,17 @@ function Migration() {
   const paths = [
     {
       title: "From a CSV file",
-      body: "Upload a CSV from your current logbook. The import checks every row and shows a preview, so you can sort out any problems before a single flight is saved.",
+      body: "Upload a CSV export from your current logbook. Airdeck validates every row and displays a preview so you can resolve formatting errors before anything is saved.",
       icon: <IconImport />,
     },
     {
       title: "From another digital logbook",
-      body: "Export your flights by category and bring them straight in. Airplane, helicopter, sailplane, balloon and simulator are all handled.",
+      body: "Import aeroplane, helicopter, sailplane, balloon, and simulator records by category.",
       icon: <IconColumns />,
     },
     {
       title: "From your flight school",
-      body: "Your school's software can send finished flights into your logbook using a token you create. It can only add flights, and only to yours.",
+      body: "Generate an API token for your school's scheduling software to push completed training flights straight into your logbook. The token grants write-only access to new entries and cannot read or alter existing records.",
       icon: <IconDocument />,
     },
   ];
@@ -268,9 +258,9 @@ function Migration() {
     <section className="border-t border-slate-200/60 bg-slate-50 py-20">
       <div className="mx-auto max-w-screen-xl px-4">
         <div className="mx-auto max-w-2xl text-center">
-          <h2 className="text-3xl font-bold tracking-tight sm:text-4xl">Moving from another logbook?</h2>
+          <h2 className="text-3xl font-bold tracking-tight sm:text-4xl">Moving from paper or another logbook?</h2>
           <p className="mt-3 text-base text-slate-600">
-            Bring your history across. Nothing is saved until you have looked it over.
+            Bring your existing flight hours across and verify every row before saving.
           </p>
         </div>
         <div className="mt-12 grid gap-6 sm:grid-cols-3">
@@ -291,19 +281,19 @@ function Pricing() {
   const [cadence, setCadence] = useState<"monthly" | "annual">("monthly");
   const isAnnual = cadence === "annual";
   const bullets = [
-    "Unlimited log entries",
-    "Unlimited FCL.050-compliant logbook exports",
-    "Instructor and examiner sign-off",
-    "Import from CSV and other digital logbooks",
-    "Cancel any time. Your records stay stored until you delete your account, and you can always export them.",
+    "Unlimited flight and simulator entries",
+    "Unlimited FCL.050-compliant PDF exports",
+    "Digital instructor and examiner sign-offs",
+    "CSV import and flight school sync",
   ];
   return (
     <section id="pricing" className="border-t border-slate-200/60 bg-white py-20">
       <div className="mx-auto max-w-screen-xl px-4">
         <div className="mx-auto max-w-2xl text-center">
-          <h2 className="text-3xl font-bold tracking-tight sm:text-4xl">One simple plan</h2>
+          <h2 className="text-3xl font-bold tracking-tight sm:text-4xl">One plan</h2>
           <p className="mt-3 text-base text-slate-600">
-            No feature tiers and no add-ons. Pay monthly or yearly, and start with 14 days free — no card needed.
+            Full access to every aircraft category and export tool. Start with a 14-day free trial.
+            No credit card required.
           </p>
         </div>
 
@@ -337,7 +327,7 @@ function Pricing() {
                 <span className="text-sm text-slate-300">{isAnnual ? "/ year" : "/ month"}</span>
               </div>
               <p className="mt-2 text-sm text-slate-300">
-                {isAnnual ? "Billed yearly — about CHF 4.92 / month. Cancel any time." : "Billed monthly. Cancel any time."}
+                {isAnnual ? "Billed yearly — two months free. Cancel any time." : "Billed monthly. Cancel any time."}
               </p>
             </div>
             <div className="space-y-3 px-8 py-7">
@@ -355,18 +345,18 @@ function Pricing() {
                 Start 14-day free trial
               </Link>
               <p className="mt-3 text-center text-xs text-slate-500">
-                No card to start. Choose monthly or yearly when you add your card.
+                No card required to start. Choose monthly or yearly billing when you subscribe.
               </p>
             </div>
             <div className="border-t border-slate-100 bg-slate-50 px-8 py-5">
-              <p className="mb-3 text-center text-xs font-semibold uppercase tracking-wider text-slate-500">Pay with</p>
+              <p className="mb-3 text-center text-xs font-semibold uppercase tracking-wider text-slate-500">Accepted payment methods</p>
               <div className="flex flex-wrap items-center justify-center gap-2">
                 <PaymentBadge label="TWINT" bg="bg-white" text="text-ink" weight="font-extrabold" />
                 <PaymentBadge label="VISA" bg="bg-white" text="text-[#1A1F71]" weight="font-extrabold" />
                 <PaymentBadge label="MASTERCARD" bg="bg-white" text="text-ink" weight="font-bold" />
                 <PaymentBadge label="PayPal" bg="bg-white" text="text-[#003087]" weight="font-extrabold" />
               </div>
-              <p className="mt-3 text-center text-xs text-slate-500">VAT included where it applies.</p>
+              <p className="mt-3 text-center text-xs text-slate-500">VAT included where applicable.</p>
             </div>
           </div>
         </div>
@@ -387,21 +377,21 @@ function Faq() {
   const items = [
     {
       q: "What happens after the 14-day trial?",
-      a: "We ask for a payment method. If you don't add one, your logbook goes read-only: you can still see your entries and the PDF you made, but you can't log new flights. Subscribe any time to switch it back on.",
+      a: "If you have not added a payment method, your account switches to read-only mode. You can still view all entries and download your PDFs, and full logging resumes as soon as you subscribe.",
     },
     {
       q: "Can I cancel any time?",
-      a: "Yes, from your profile. You keep access until the end of the period you paid for — the month or the year — then the logbook goes read-only. We never delete your entries.",
+      a: "Yes, directly from your profile. You retain full access until the end of your current billing period, after which your logbook switches to read-only mode. Your flight records are never deleted unless you close your account.",
     },
     {
       q: "Is this an officially accepted logbook?",
       a: FOCA_APPROVED
-        ? `Yes. Airdeck Log is compliant with EASA Part-FCL — Commission Regulation (EU) No 1178/2011, FCL.050 / SFCL.050 / BFCL.050 and their AMC1 — and holds an official Letter of Acceptance as a digital logbook, issued by Switzerland's civil aviation authority (FOCA) as an EASA member state. A pilot licensed there may therefore keep their flight experience solely in electronic form when using Airdeck Log. The acceptance stays valid as long as the logbook keeps meeting those requirements.${FOCA_REFERENCE ? ` (${FOCA_REFERENCE})` : ""}`
+        ? `Yes. Airdeck Log complies with EASA Part-FCL (Commission Regulation (EU) No 1178/2011, FCL.050 / SFCL.050 / BFCL.050 and their AMC1) and holds an official Letter of Acceptance as a digital logbook issued by Switzerland's Federal Office of Civil Aviation (FOCA). Pilots licensed in Switzerland may keep their flight records solely in electronic form using Airdeck Log, provided the logbook continues to meet those requirements.${FOCA_REFERENCE ? ` (${FOCA_REFERENCE})` : ""}`
         : "It is built to the EASA Part-FCL layout (AMC1 FCL.050) and the FOCA rules for an electronic logbook, and we have submitted it to FOCA, the Swiss authority and an EASA member state, for acceptance. We will update this page when acceptance is granted.",
     },
     {
       q: "Can I move my existing logbook over?",
-      a: "Yes. You can import your flights from a CSV file, including exports from other digital logbooks, one report at a time, and check the preview before anything is saved. You can also enter older flights by hand.",
+      a: "Yes. Import your flight history from a CSV file, including exports from other digital logbooks, and review the validation preview before saving. You can also enter historical flights or prior totals manually.",
     },
   ];
   return (
@@ -461,7 +451,7 @@ function HeroIllustration() {
     <div className="relative rounded-3xl border border-slate-200 bg-white p-6 shadow-xl">
       <div className="space-y-3">
         <div className="flex items-center justify-between">
-          <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">Logbook · May 2026</div>
+          <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">Logbook Preview · May 2026</div>
           <div className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">Signed</div>
         </div>
         {[
