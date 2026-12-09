@@ -40,20 +40,20 @@ export function Landing() {
 function TopBar() {
   return (
     <header className="sticky top-0 z-20 border-b border-slate-200/70 bg-white/80 shadow-sm backdrop-blur">
-      <div className="mx-auto flex max-w-screen-xl items-center justify-between px-4 py-3">
-        <Link to="/landing" className="flex items-center gap-2.5">
+      <div className="mx-auto flex max-w-screen-xl items-center justify-between gap-3 px-4 py-3">
+        <Link to="/landing" className="flex items-center gap-2 sm:gap-2.5">
           <BrandMark />
-          <span className="text-lg font-semibold tracking-tight">
+          <span className="whitespace-nowrap text-base font-semibold tracking-tight sm:text-lg">
             Airdeck<span className="font-normal text-slate-500"> Log</span>
           </span>
-          <EnvTag />
+          <span className="hidden sm:inline-flex"><EnvTag /></span>
         </Link>
-        <nav className="flex items-center gap-2">
+        <nav className="flex shrink-0 items-center gap-1 sm:gap-2">
           <a href="#compliance" className="hidden rounded-md px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100 sm:inline">Compliance</a>
           <a href="#features" className="hidden rounded-md px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100 sm:inline">Features</a>
           <a href="#pricing" className="hidden rounded-md px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100 sm:inline">Pricing</a>
-          <Link to="/login" className="rounded-md px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100">Sign in</Link>
-          <Link to="/register" className="rounded-md bg-brand-600 px-3.5 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-brand-700">
+          <Link to="/login" className="whitespace-nowrap rounded-md px-2.5 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100 sm:px-3">Sign in</Link>
+          <Link to="/register" className="whitespace-nowrap rounded-md bg-brand-600 px-3 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-brand-700 sm:px-3.5">
             Start free trial
           </Link>
         </nav>
@@ -64,7 +64,7 @@ function TopBar() {
 
 function Hero() {
   return (
-    <section className="mx-auto max-w-screen-xl px-4 pb-12 pt-16 sm:pt-24">
+    <section className="mx-auto max-w-screen-xl px-4 pb-10 pt-12 sm:pb-12 sm:pt-24">
       <div className="grid items-center gap-12 md:grid-cols-2">
         <div>
           <span className="inline-flex items-center gap-2 rounded-full bg-brand-100 px-3 py-1 text-xs font-semibold text-brand-800">
@@ -118,7 +118,7 @@ function Compliance() {
     },
   ];
   return (
-    <section id="compliance" className="border-y border-slate-200/60 bg-white py-20">
+    <section id="compliance" className="border-y border-slate-200/60 bg-white py-14 sm:py-20">
       <div className="mx-auto max-w-screen-xl px-4">
         <div className="mx-auto max-w-2xl text-center">
           <span className="text-xs font-semibold uppercase tracking-wider text-brand-700">Compliance</span>
@@ -218,7 +218,7 @@ function Features() {
     },
   ];
   return (
-    <section id="features" className="border-t border-slate-200/60 bg-gradient-to-b from-slate-50 to-white py-20">
+    <section id="features" className="border-t border-slate-200/60 bg-gradient-to-b from-slate-50 to-white py-14 sm:py-20">
       <div className="mx-auto max-w-screen-xl px-4">
         <div className="mx-auto max-w-2xl text-center">
           <h2 className="text-3xl font-bold tracking-tight sm:text-4xl">Built for ramp checks, proficiency checks, and licence issues</h2>
@@ -256,7 +256,7 @@ function Migration() {
     },
   ];
   return (
-    <section className="border-t border-slate-200/60 bg-slate-50 py-20">
+    <section className="border-t border-slate-200/60 bg-slate-50 py-14 sm:py-20">
       <div className="mx-auto max-w-screen-xl px-4">
         <div className="mx-auto max-w-2xl text-center">
           <h2 className="text-3xl font-bold tracking-tight sm:text-4xl">Moving from paper or another logbook?</h2>
@@ -288,7 +288,7 @@ function Pricing() {
     "CSV import and flight school sync",
   ];
   return (
-    <section id="pricing" className="border-t border-slate-200/60 bg-white py-20">
+    <section id="pricing" className="border-t border-slate-200/60 bg-white py-14 sm:py-20">
       <div className="mx-auto max-w-screen-xl px-4">
         <div className="mx-auto max-w-2xl text-center">
           <h2 className="text-3xl font-bold tracking-tight sm:text-4xl">One plan</h2>
@@ -396,7 +396,7 @@ function Faq() {
     },
   ];
   return (
-    <section className="border-t border-slate-200/60 bg-gradient-to-b from-slate-50 to-white py-20">
+    <section className="border-t border-slate-200/60 bg-gradient-to-b from-slate-50 to-white py-14 sm:py-20">
       <div className="mx-auto max-w-screen-md px-4">
         <h2 className="text-3xl font-bold tracking-tight sm:text-4xl">Common questions</h2>
         <dl className="mt-8 space-y-6">
