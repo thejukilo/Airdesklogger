@@ -172,7 +172,7 @@ export function Register() {
 
         <div className="mx-auto mt-12 w-full max-w-sm sm:mt-0">
           <h1 className="mb-2 text-3xl font-bold tracking-tight text-slate-900">Create your account</h1>
-          <p className="mb-8 text-sm text-slate-500">Start your 30-day free trial. No credit card required.</p>
+          <p className="mb-8 text-sm text-slate-500">Start your 14-day free trial. No credit card required.</p>
 
           {error && <div className="mb-5"><Alert>{error}</Alert></div>}
 

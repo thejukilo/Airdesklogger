@@ -82,14 +82,14 @@ function Hero() {
           </p>
           <div className="mt-8 flex flex-wrap items-center gap-3">
             <Link to="/register" className="rounded-md bg-brand-600 px-5 py-3 text-base font-semibold text-white shadow-sm hover:bg-brand-700">
-              Start 30-day free trial
+              Start 14-day free trial
             </Link>
             <a href="#pricing" className="rounded-md border border-slate-300 bg-white px-5 py-3 text-base font-semibold text-slate-700 shadow-sm hover:bg-slate-50">
               See pricing
             </a>
           </div>
           <p className="mt-4 text-xs text-slate-500">
-            30 days free, no card needed. CHF 5.99 / month or CHF 59 / year after that.
+            14 days free, no card needed. CHF 5.99 / month or CHF 59 / year after that.
           </p>
         </div>
         <div className="hidden md:block">
@@ -290,11 +290,11 @@ function Pricing() {
   const [cadence, setCadence] = useState<"monthly" | "annual">("monthly");
   const isAnnual = cadence === "annual";
   const bullets = [
-    "As many flights and simulator sessions as you log",
-    "Unlimited FOCA PDF exports",
+    "Unlimited log entries",
+    "Unlimited FCL.050-compliant logbook exports",
     "Instructor and examiner sign-off",
     "Import from CSV and other digital logbooks",
-    "Cancel any time. Your entries stay yours.",
+    "Cancel any time. Your records stay stored until you delete your account, and you can always export them.",
   ];
   return (
     <section id="pricing" className="border-t border-slate-200/60 bg-white py-20">
@@ -302,7 +302,7 @@ function Pricing() {
         <div className="mx-auto max-w-2xl text-center">
           <h2 className="text-3xl font-bold tracking-tight sm:text-4xl">One simple plan</h2>
           <p className="mt-3 text-base text-slate-600">
-            No feature tiers and no add-ons. Pay monthly or yearly, and start with 30 days free — no card needed.
+            No feature tiers and no add-ons. Pay monthly or yearly, and start with 14 days free — no card needed.
           </p>
         </div>
 
@@ -351,7 +351,7 @@ function Pricing() {
             </div>
             <div className="border-t border-slate-100 px-8 py-6">
               <Link to="/register" className="block w-full rounded-xl bg-brand-600 py-3 text-center text-base font-semibold text-white shadow-sm hover:bg-brand-700">
-                Start 30-day free trial
+                Start 14-day free trial
               </Link>
               <p className="mt-3 text-center text-xs text-slate-500">
                 No card to start. Choose monthly or yearly when you add your card.
@@ -385,7 +385,7 @@ function PaymentBadge({ label, bg, text, weight }: { label: string; bg: string; 
 function Faq() {
   const items = [
     {
-      q: "What happens after the 30-day trial?",
+      q: "What happens after the 14-day trial?",
       a: "We ask for a payment method. If you don't add one, your logbook goes read-only: you can still see your entries and the PDF you made, but you can't log new flights. Subscribe any time to switch it back on.",
     },
     {
@@ -395,16 +395,12 @@ function Faq() {
     {
       q: "Is this approved by FOCA?",
       a: FOCA_APPROVED
-        ? `Yes. Airdeck Log is approved as an electronic logbook by FOCA, the Swiss civil aviation authority and an EASA member state${FOCA_REFERENCE ? ` (${FOCA_REFERENCE})` : ""}. It is built to the EASA Part-FCL layout and the FOCA logbook rules.`
+        ? `Yes. The Swiss Federal Office of Civil Aviation (FOCA) has issued Airdeck Log a Letter of Acceptance as a digital logbook. It was assessed against Commission Regulation (EU) No 1178/2011 — FCL.050, SFCL.050 and BFCL.050, with their AMC1 — and against the FOCA GM/INFO "Accepted Logbook Formats" (20240201), and found compliant. A pilot holding a FOCA-issued licence may therefore keep their personal flight experience solely in electronic form when using Airdeck Log. The acceptance stays valid indefinitely as long as the logbook keeps meeting those requirements.${FOCA_REFERENCE ? ` (${FOCA_REFERENCE})` : ""}`
         : "It is built to the EASA Part-FCL layout (AMC1 FCL.050) and the FOCA rules for an electronic logbook, and we have submitted it to FOCA, the Swiss authority and an EASA member state, for acceptance. We will update this page when acceptance is granted.",
     },
     {
       q: "Can I move my existing logbook over?",
       a: "Yes. You can import your flights from a CSV file, including exports from other digital logbooks, one report at a time, and check the preview before anything is saved. You can also enter older flights by hand.",
-    },
-    {
-      q: "Can my flight school add flights for me?",
-      a: "Yes. You create a token in your account and give it to your school's software. It can add flights to your logbook and nothing else, and it never sees anyone else's.",
     },
   ];
   return (

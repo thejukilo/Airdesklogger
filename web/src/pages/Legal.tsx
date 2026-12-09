@@ -298,7 +298,7 @@ export function Terms() {
 
       <H2>3. Free trial, plans and billing</H2>
       <UL>
-        <li>New accounts start with a <strong>30-day free trial</strong>. No payment method is needed to start.</li>
+        <li>New accounts start with a <strong>14-day free trial</strong>. No payment method is needed to start.</li>
         <li>After the trial, add a payment method to keep logging new flights and generating exports. If you don&rsquo;t, your logbook becomes <strong>read-only</strong>: you can still see your entries and any PDF you already generated, but you cannot add new flights.</li>
         <li>Paid access costs <strong>CHF 5.99 per month</strong> or <strong>CHF 59 per year</strong>, as you choose. Prices include Swiss VAT where it applies.</li>
         <li>Payment is handled by our payment provider (Stripe). Subscriptions renew automatically for the same period until you cancel.</li>
