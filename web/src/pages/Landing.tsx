@@ -435,9 +435,10 @@ function Footer() {
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-slate-500">
           <a href="mailto:lode@jukilo.com" className="hover:text-slate-700">Contact</a>
           <Link to="/login" className="hover:text-slate-700">Sign in</Link>
-          <a href="#compliance" className="hover:text-slate-700">Compliance</a>
           <a href="#pricing" className="hover:text-slate-700">Pricing</a>
-          <a href="#features" className="hover:text-slate-700">Features</a>
+          <Link to="/impressum" className="hover:text-slate-700">Impressum</Link>
+          <Link to="/privacy" className="hover:text-slate-700">Privacy</Link>
+          <Link to="/terms" className="hover:text-slate-700">Terms</Link>
         </div>
         <p className="text-xs text-slate-400">© 2026 Jukilo, Switzerland</p>
       </div>

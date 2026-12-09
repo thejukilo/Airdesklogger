@@ -8,6 +8,7 @@ import { EnvTag } from "./components/EnvTag";
 import { Login } from "./pages/Login";
 import { Register } from "./pages/Register";
 import { Landing } from "./pages/Landing";
+import { Impressum, Privacy, Terms } from "./pages/Legal";
 import { Dashboard } from "./pages/Dashboard";
 import { Logbook } from "./pages/Logbook";
 import { BillingSuccess } from "./pages/BillingSuccess";
@@ -247,6 +248,10 @@ export function App() {
         {/* Registration is a standalone full-screen page (its own logo + layout),
             so it is not wrapped in the authenticated app shell. */}
         <Route path="/register" element={<Register />} />
+        {/* Public legal pages, reachable signed in or out, served bare. */}
+        <Route path="/impressum" element={<Impressum />} />
+        <Route path="/privacy" element={<Privacy />} />
+        <Route path="/terms" element={<Terms />} />
         <Route path="/*" element={<MaybeLandingOrShell />} />
       </Routes>
       {locked && <LockScreen />}
@@ -324,11 +329,10 @@ function MaybeLandingOrShell() {
     if (location.pathname === "/" && !user && !loading) return <Navigate to="/login" replace />;
     return <AppShell />;
   }
-  // Public marketing page, reachable by everyone at /landing. Kept off "/" for
-  // now so FOCA reviewers still see the sign-in screen as the homepage; promote
-  // it to "/" later by pointing the Landing branch below at the landing.
+  // Public marketing page: the landing is the homepage for signed-out visitors
+  // on the web, and is also reachable at /landing. Signed-in visitors fall
+  // through to the authenticated app shell.
   if (location.pathname === "/landing") return <Landing />;
-  if (location.pathname === "/" && !user && !loading) return <Navigate to="/login" replace />;
   if (location.pathname === "/" && !user && !loading) return <Landing />;
   return <AppShell />;
 }
