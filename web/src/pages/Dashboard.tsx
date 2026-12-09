@@ -96,7 +96,7 @@ export function Dashboard() {
         <UtilityRow
           icon={<DocumentIcon />}
           title={exporting ? "Generating…" : "Generate logbook PDF"}
-          subtitle="FOCA-format export with audit appendix"
+          subtitle="FCL.050-format export with audit appendix"
           onClick={exportPdf}
           disabled={exporting || loading}
         />

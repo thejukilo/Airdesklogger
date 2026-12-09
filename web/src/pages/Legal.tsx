@@ -190,7 +190,7 @@ export function Privacy() {
       <H2>3. Why we process it, and on what legal basis</H2>
       <UL>
         <li><strong>To provide the logbook</strong> you signed up for — performance of our contract with you (GDPR Art. 6(1)(b)).</li>
-        <li><strong>To keep a complete, verifiable record</strong> suitable for EASA Part-FCL and FOCA requirements — performance of the contract and our and your legitimate interest in a compliant logbook (Art. 6(1)(b) and (f)).</li>
+        <li><strong>To keep a complete, verifiable record</strong> suitable for EASA Part-FCL (AMC1 FCL.050) requirements — performance of the contract and our and your legitimate interest in a compliant logbook (Art. 6(1)(b) and (f)).</li>
         <li><strong>To authenticate you and protect the service</strong> against misuse — our legitimate interest in security (Art. 6(1)(f)).</li>
         <li><strong>To take payment and manage your subscription</strong> — performance of the contract (Art. 6(1)(b)).</li>
         <li><strong>To send account emails</strong> (verification, password reset, billing notices) — performance of the contract.</li>
@@ -231,7 +231,7 @@ export function Privacy() {
         <li>have inaccurate data corrected;</li>
         <li>have your data deleted, where no legal obligation requires us to keep it;</li>
         <li>ask us to restrict or stop certain processing;</li>
-        <li>receive your logbook data in a portable format — you can export the full FOCA PDF at any time; and</li>
+        <li>receive your logbook data in a portable format — you can export the full EASA Part-FCL logbook PDF at any time; and</li>
         <li>object to processing based on our legitimate interests.</li>
       </UL>
       <P>
@@ -284,7 +284,7 @@ export function Terms() {
       <H2>1. The service</H2>
       <P>
         Airdeck Log lets you keep a pilot logbook in the EASA Part-FCL layout, have entries signed off by an
-        instructor or examiner, and produce the FOCA logbook PDF. The service is a tool to help you keep your
+        instructor or examiner, and produce the EASA Part-FCL logbook PDF. The service is a tool to help you keep your
         records. You remain responsible for the accuracy of your entries and for meeting your own regulatory
         record-keeping obligations.
       </P>
@@ -317,7 +317,7 @@ export function Terms() {
       <P>
         Your logbook entries are yours. We process personal data as described in our{" "}
         <Link to="/privacy" className="font-medium text-brand-700 hover:underline">Privacy policy</Link>. You can
-        export your full logbook as a FOCA PDF at any time, including after your subscription ends.
+        export your full logbook as an EASA Part-FCL (FCL.050) PDF at any time, including after your subscription ends.
       </P>
 
       <H2>6. Availability</H2>

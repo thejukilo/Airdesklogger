@@ -70,7 +70,7 @@ function Hero() {
         <div>
           <span className="inline-flex items-center gap-2 rounded-full bg-brand-100 px-3 py-1 text-xs font-semibold text-brand-800">
             <span className="h-1.5 w-1.5 rounded-full bg-brand-600"></span>
-            {FOCA_APPROVED ? "Approved by FOCA, Switzerland" : "Digital logbook for EASA pilots"}
+            {FOCA_APPROVED ? "Officially accepted · EASA Part-FCL" : "Digital logbook for EASA pilots"}
           </span>
           <h1 className="mt-4 text-4xl font-bold leading-tight tracking-tight sm:text-5xl">
             Your pilot logbook, <span className="text-brand-600">online.</span>
@@ -78,7 +78,7 @@ function Hero() {
           <p className="mt-5 max-w-xl text-base leading-relaxed text-slate-600 sm:text-lg">
             Airdeck Log is an electronic logbook for pilots flying under EASA Part-FCL.
             It keeps your flights in the official layout, adds up your totals, lets an
-            instructor sign off, and produces the FOCA PDF whenever you need it.
+            instructor sign off, and produces the official EASA Part-FCL logbook PDF whenever you need it.
           </p>
           <div className="mt-8 flex flex-wrap items-center gap-3">
             <Link to="/register" className="rounded-md bg-brand-600 px-5 py-3 text-base font-semibold text-white shadow-sm hover:bg-brand-700">
@@ -108,8 +108,8 @@ function Compliance() {
       icon: <IconColumns />,
     },
     {
-      title: "FOCA logbook rules",
-      body: "Follows the FOCA rules for what a logbook must contain, how it is kept, and the PDF you submit.",
+      title: "FCL.050 logbook rules",
+      body: "Follows the EASA AMC1 FCL.050 rules for what a logbook must contain, how it is kept, and the PDF you submit.",
       icon: <IconDocument />,
     },
     {
@@ -119,7 +119,7 @@ function Compliance() {
     },
     {
       title: "Your records, yours to keep",
-      body: "Made by a Swiss company. Export the full FOCA PDF any time, and your entries stay readable and exportable even if you stop paying.",
+      body: "Made by a Swiss company. Export the full FCL.050 logbook PDF any time, and your entries stay readable and exportable even if you stop paying.",
       icon: <IconShield />,
     },
   ];
@@ -130,7 +130,7 @@ function Compliance() {
           <span className="text-xs font-semibold uppercase tracking-wider text-brand-700">Compliance</span>
           <h2 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">Built to the rules, from the start</h2>
           <p className="mt-3 text-base text-slate-600">
-            Airdeck Log follows the EASA Part-FCL layout and the FOCA requirements for an
+            Airdeck Log follows the EASA Part-FCL layout and the AMC1 FCL.050 requirements for an
             electronic logbook. We built it to those rules, not around them.
           </p>
         </div>
@@ -148,19 +148,20 @@ function Compliance() {
                 }`}
               >
                 <span className={`h-1.5 w-1.5 rounded-full ${FOCA_APPROVED ? "bg-emerald-600" : "bg-brand-600"}`}></span>
-                {FOCA_APPROVED ? "Approved" : "Swiss FOCA standard"}
+                {FOCA_APPROVED ? "Officially accepted" : "Swiss FOCA standard"}
               </span>
               <h3 className="mt-2 text-xl font-bold tracking-tight">
                 {FOCA_APPROVED
-                  ? "Approved by FOCA, Switzerland"
+                  ? "Officially accepted EASA Part-FCL logbook"
                   : "Built to Switzerland's FOCA logbook standard"}
               </h3>
               <p className="mt-1.5 text-sm leading-relaxed text-slate-600">
                 {FOCA_APPROVED ? (
                   <>
-                    Airdeck Log is an electronic logbook approved by the <strong>Federal Office of
-                    Civil Aviation (FOCA)</strong>, Switzerland&rsquo;s civil aviation authority and an EASA
-                    member state.{FOCA_REFERENCE ? <> {FOCA_REFERENCE}.</> : null}
+                    Airdeck Log is compliant with <strong>EASA Part-FCL (AMC1 FCL.050)</strong> and holds an
+                    official Letter of Acceptance as a digital logbook, issued by Switzerland&rsquo;s civil
+                    aviation authority as an EASA member state. Pilots licensed there may keep their logbook
+                    solely in electronic form.{FOCA_REFERENCE ? <> {FOCA_REFERENCE}.</> : null}
                   </>
                 ) : (
                   <>
@@ -207,8 +208,8 @@ function Features() {
       icon: <IconChain />,
     },
     {
-      title: "FOCA PDF export",
-      body: "Make the FOCA logbook PDF any time, with the change log, the sign-offs and the endorsements all included.",
+      title: "FCL.050 logbook export",
+      body: "Make your EASA Part-FCL logbook PDF any time, with the change log, the sign-offs and the endorsements all included.",
       icon: <IconDocument />,
     },
     {
@@ -393,9 +394,9 @@ function Faq() {
       a: "Yes, from your profile. You keep access until the end of the period you paid for — the month or the year — then the logbook goes read-only. We never delete your entries.",
     },
     {
-      q: "Is this approved by FOCA?",
+      q: "Is this an officially accepted logbook?",
       a: FOCA_APPROVED
-        ? `Yes. The Swiss Federal Office of Civil Aviation (FOCA) has issued Airdeck Log a Letter of Acceptance as a digital logbook. It was assessed against Commission Regulation (EU) No 1178/2011 — FCL.050, SFCL.050 and BFCL.050, with their AMC1 — and against the FOCA GM/INFO "Accepted Logbook Formats" (20240201), and found compliant. A pilot holding a FOCA-issued licence may therefore keep their personal flight experience solely in electronic form when using Airdeck Log. The acceptance stays valid indefinitely as long as the logbook keeps meeting those requirements.${FOCA_REFERENCE ? ` (${FOCA_REFERENCE})` : ""}`
+        ? `Yes. Airdeck Log is compliant with EASA Part-FCL — Commission Regulation (EU) No 1178/2011, FCL.050 / SFCL.050 / BFCL.050 and their AMC1 — and holds an official Letter of Acceptance as a digital logbook, issued by Switzerland's civil aviation authority (FOCA) as an EASA member state. A pilot licensed there may therefore keep their flight experience solely in electronic form when using Airdeck Log. The acceptance stays valid as long as the logbook keeps meeting those requirements.${FOCA_REFERENCE ? ` (${FOCA_REFERENCE})` : ""}`
         : "It is built to the EASA Part-FCL layout (AMC1 FCL.050) and the FOCA rules for an electronic logbook, and we have submitted it to FOCA, the Swiss authority and an EASA member state, for acceptance. We will update this page when acceptance is granted.",
     },
     {

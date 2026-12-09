@@ -111,7 +111,7 @@ export function SubscriptionBanner() {
         <div className="mx-auto flex max-w-screen-2xl flex-wrap items-center justify-between gap-3 px-4 py-2 text-sm">
           <span className="text-rose-900">
             <span className="font-semibold">Read-only mode.</span>{" "}
-            <span className="text-rose-800">Subscribe to log new flights and to generate FOCA exports.</span>
+            <span className="text-rose-800">Subscribe to log new flights and to export your logbook.</span>
           </span>
           <CTA label="Subscribe — CHF 5.99 / mo" color="rose" />
         </div>
