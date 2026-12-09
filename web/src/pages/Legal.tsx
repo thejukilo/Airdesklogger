@@ -10,7 +10,7 @@ import { Link } from "react-router-dom";
  *
  * NOTE FOR REVIEW: the Privacy policy and Terms are drafts tailored to how
  * the application actually processes data and bills. They should be reviewed
- * by a qualified Swiss/EU adviser before they are relied on in production —
+ * by a qualified Swiss/EU adviser before they are relied on in production,
  * in particular the international-transfer, retention, liability and refund
  * clauses.
  */
@@ -179,7 +179,7 @@ export function Privacy() {
       <H2>2. What data we process</H2>
       <UL>
         <li><strong>Account and identity:</strong> first and last name, date of birth, postal address, email address and, optionally, your pilot licence number. To keep the logbook tied to one person (EASA AMC1 FCL.050), your name and date of birth are locked once you log your first flight.</li>
-        <li><strong>Logbook content:</strong> the flights and simulator sessions you record — dates, times, aerodromes, aircraft, roles, landings, remarks and the totals derived from them.</li>
+        <li><strong>Logbook content:</strong> the flights and simulator sessions you record: dates, times, aerodromes, aircraft, roles, landings, remarks and the totals derived from them.</li>
         <li><strong>Sign-offs:</strong> where an instructor or examiner signs an entry, their name and the cryptographic signature tied to that entry.</li>
         <li><strong>Change history:</strong> a tamper-evident, chained record of changes to entries, kept so the logbook can be verified.</li>
         <li><strong>Authentication and security:</strong> your password (stored only as a salted hash, never in clear text), two-factor (TOTP) settings, and session tokens.</li>
@@ -189,28 +189,28 @@ export function Privacy() {
 
       <H2>3. Why we process it, and on what legal basis</H2>
       <UL>
-        <li><strong>To provide the logbook</strong> you signed up for — performance of our contract with you (GDPR Art. 6(1)(b)).</li>
-        <li><strong>To keep a complete, verifiable record</strong> suitable for EASA Part-FCL (AMC1 FCL.050) requirements — performance of the contract and our and your legitimate interest in a compliant logbook (Art. 6(1)(b) and (f)).</li>
-        <li><strong>To authenticate you and protect the service</strong> against misuse — our legitimate interest in security (Art. 6(1)(f)).</li>
-        <li><strong>To take payment and manage your subscription</strong> — performance of the contract (Art. 6(1)(b)).</li>
-        <li><strong>To send account emails</strong> (verification, password reset, billing notices) — performance of the contract.</li>
+        <li><strong>To provide the logbook</strong> you signed up for, under our contract with you (GDPR Art. 6(1)(b)).</li>
+        <li><strong>To keep a complete, verifiable record</strong> suitable for EASA Part-FCL (AMC1 FCL.050) requirements, under the contract and our and your legitimate interest in a compliant logbook (Art. 6(1)(b) and (f)).</li>
+        <li><strong>To authenticate you and protect the service</strong> against misuse, our legitimate interest in security (Art. 6(1)(f)).</li>
+        <li><strong>To take payment and manage your subscription</strong>, under the contract (Art. 6(1)(b)).</li>
+        <li><strong>To send account emails</strong> (verification, password reset, billing notices), under the contract.</li>
       </UL>
 
       <H2>4. Service providers we use</H2>
       <P>We use a small number of carefully chosen providers who process data on our behalf, only as needed to run the service:</P>
       <UL>
-        <li><strong>Stripe</strong> — payment processing and subscription billing.</li>
-        <li><strong>Vercel</strong> — application hosting and delivery.</li>
-        <li><strong>A managed PostgreSQL database provider</strong> — secure storage of your account and logbook data.</li>
-        <li><strong>An email delivery provider</strong> — sending account and billing emails.</li>
-        <li><strong>Google Maps Platform (Places API)</strong> — when you type your address during registration, the characters you enter are sent to Google to suggest matching addresses.</li>
-        <li><strong>adsbdb</strong> — when you enter an aircraft registration we do not yet hold, we may query a public aircraft database to pre-fill the aircraft type. No personal data is sent.</li>
+        <li><strong>Stripe</strong>: payment processing and subscription billing.</li>
+        <li><strong>Vercel</strong>: application hosting and delivery.</li>
+        <li><strong>A managed PostgreSQL database provider</strong>: secure storage of your account and logbook data.</li>
+        <li><strong>An email delivery provider</strong>: sending account and billing emails.</li>
+        <li><strong>Google Maps Platform (Places API)</strong>: when you type your address during registration, the characters you enter are sent to Google to suggest matching addresses.</li>
+        <li><strong>adsbdb</strong>: when you enter an aircraft registration we do not yet hold, we may query a public aircraft database to pre-fill the aircraft type. No personal data is sent.</li>
       </UL>
 
       <H2>5. International transfers</H2>
       <P>
         Some of these providers process data outside Switzerland and the European Economic Area, including
-        in the United States. Where that happens, the transfer is covered by appropriate safeguards — such
+        in the United States. Where that happens, the transfer is covered by appropriate safeguards, such
         as the European Commission&rsquo;s Standard Contractual Clauses together with the Swiss addendum, or an
         applicable adequacy decision. You can ask us for more detail on these safeguards.
       </P>
@@ -218,7 +218,7 @@ export function Privacy() {
       <H2>6. How long we keep it</H2>
       <P>
         We keep your account and logbook data for as long as your account exists. Because a pilot logbook is
-        a long-lived record, your entries remain available to you — in read-only form — even if your
+        a long-lived record, your entries remain available to you, in read-only form, even if your
         subscription lapses, and we do not delete entries on our own initiative. If you ask us to delete your
         account, we will do so, subject to any data we must retain for legal or accounting reasons. Backups
         are rotated on a regular schedule.
@@ -231,7 +231,7 @@ export function Privacy() {
         <li>have inaccurate data corrected;</li>
         <li>have your data deleted, where no legal obligation requires us to keep it;</li>
         <li>ask us to restrict or stop certain processing;</li>
-        <li>receive your logbook data in a portable format — you can export the full EASA Part-FCL logbook PDF at any time; and</li>
+        <li>receive your logbook data in a portable format, and export the full EASA Part-FCL logbook PDF at any time; and</li>
         <li>object to processing based on our legitimate interests.</li>
       </UL>
       <P>
@@ -264,7 +264,7 @@ export function Privacy() {
 
       <H2>11. Contact</H2>
       <P>
-        {OPERATOR.legalName}, {OPERATOR.street}, {OPERATOR.city}, {OPERATOR.country} —{" "}
+        {OPERATOR.legalName}, {OPERATOR.street}, {OPERATOR.city}, {OPERATOR.country}.{" "}
         <a href={`mailto:${OPERATOR.email}`} className="font-medium text-brand-700 hover:underline">{OPERATOR.email}</a>.
       </P>
     </LegalLayout>
@@ -357,7 +357,7 @@ export function Terms() {
 
       <H2>11. Contact</H2>
       <P>
-        {OPERATOR.legalName}, {OPERATOR.street}, {OPERATOR.city}, {OPERATOR.country} —{" "}
+        {OPERATOR.legalName}, {OPERATOR.street}, {OPERATOR.city}, {OPERATOR.country}.{" "}
         <a href={`mailto:${OPERATOR.email}`} className="font-medium text-brand-700 hover:underline">{OPERATOR.email}</a>.
       </P>
     </LegalLayout>

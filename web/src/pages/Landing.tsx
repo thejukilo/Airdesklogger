@@ -142,21 +142,20 @@ function Compliance() {
                 }`}
               >
                 <span className={`h-1.5 w-1.5 rounded-full ${FOCA_APPROVED ? "bg-emerald-600" : "bg-brand-600"}`}></span>
-                {FOCA_APPROVED ? "Letter of Acceptance" : "Swiss FOCA standard"}
+                {FOCA_APPROVED ? "Officially accepted" : "Swiss FOCA standard"}
               </span>
               <h3 className="mt-2 text-xl font-bold tracking-tight">
                 {FOCA_APPROVED
-                  ? "FOCA Letter of Acceptance"
+                  ? "Approved by an EASA member state"
                   : "Built to Switzerland's FOCA logbook standard"}
               </h3>
               <p className="mt-1.5 text-sm leading-relaxed text-slate-600">
                 {FOCA_APPROVED ? (
                   <>
-                    Issued by Switzerland&rsquo;s <strong>Federal Office of Civil Aviation (FOCA)</strong>, an EASA
-                    member-state authority. Swiss-licensed pilots can keep their records exclusively in
-                    Airdeck Log, with no paper backup. Pilots across the EASA area can use it as their
-                    EASA Part-FCL logbook, subject to their own authority&rsquo;s rules on going fully
-                    paperless.{FOCA_REFERENCE ? <> {FOCA_REFERENCE}.</> : null}
+                    Airdeck Log holds an official Letter of Acceptance from the <strong>Federal Office of
+                    Civil Aviation (FOCA)</strong>, the civil aviation authority of Switzerland and an EASA
+                    member state. Keep your flight records fully electronic and replace the paper
+                    logbook.{FOCA_REFERENCE ? <> {FOCA_REFERENCE}.</> : null}
                   </>
                 ) : (
                   <>
@@ -329,7 +328,7 @@ function Pricing() {
                 <span className="text-sm text-slate-300">{isAnnual ? "/ year" : "/ month"}</span>
               </div>
               <p className="mt-2 text-sm text-slate-300">
-                {isAnnual ? "Billed yearly — two months free. Cancel any time." : "Billed monthly. Cancel any time."}
+                {isAnnual ? "Billed yearly, two months free. Cancel any time." : "Billed monthly. Cancel any time."}
               </p>
             </div>
             <div className="space-y-3 px-8 py-7">
@@ -388,7 +387,7 @@ function Faq() {
     {
       q: "Is this an officially accepted logbook?",
       a: FOCA_APPROVED
-        ? `Yes. Airdeck Log complies with EASA Part-FCL (Commission Regulation (EU) No 1178/2011, FCL.050 / SFCL.050 / BFCL.050 and their AMC1) and holds an official Letter of Acceptance as a digital logbook issued by Switzerland's Federal Office of Civil Aviation (FOCA). Pilots licensed in Switzerland may keep their flight records solely in electronic form using Airdeck Log, provided the logbook continues to meet those requirements. Pilots licensed in other EASA states can use Airdeck Log as their Part-FCL logbook too; whether you can go fully paperless depends on your own national authority.${FOCA_REFERENCE ? ` (${FOCA_REFERENCE})` : ""}`
+        ? `Yes. Airdeck Log is compliant with EASA Part-FCL (AMC1 FCL.050) and holds an official Letter of Acceptance from FOCA, the civil aviation authority of Switzerland and an EASA member state. You can keep your flight records fully electronic and replace the paper logbook.${FOCA_REFERENCE ? ` (${FOCA_REFERENCE})` : ""}`
         : "It is built to the EASA Part-FCL layout (AMC1 FCL.050) and the FOCA rules for an electronic logbook, and we have submitted it to FOCA, the Swiss authority and an EASA member state, for acceptance. We will update this page when acceptance is granted.",
     },
     {
