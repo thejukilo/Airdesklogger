@@ -121,7 +121,7 @@ export function Login() {
   }
 
   return (
-    <div className="flex min-h-screen w-full bg-white text-slate-900">
+    <div className="safe-top flex min-h-screen w-full bg-white text-slate-900">
       {/* Left: the form */}
       <div className="relative flex flex-1 flex-col justify-center overflow-y-auto bg-white px-6 py-12 sm:px-16 lg:px-24">
         <Link to="/" className="absolute left-6 top-6 sm:left-8 sm:top-8">
