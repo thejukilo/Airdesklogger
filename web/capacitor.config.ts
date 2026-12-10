@@ -20,7 +20,7 @@ const config: CapacitorConfig = {
     SplashScreen: {
       // Shown until the web app has painted, then hidden from JS (see main.tsx).
       launchAutoHide: false,
-      backgroundColor: "#2563eb",
+      backgroundColor: "#0A0A0A",
       showSpinner: false,
     },
   },
