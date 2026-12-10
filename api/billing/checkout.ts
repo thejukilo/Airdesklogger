@@ -29,7 +29,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       return;
     }
     const stripe = getStripe();
-    const { priceId } = getStripeConfig();
+    const { priceId, priceIdAnnual } = getStripeConfig();
+
+    // Pick the billing cadence. Defaults to the monthly price; uses the
+    // yearly price only when the caller asks for "annual" and one is
+    // configured, so an unconfigured annual price safely falls back.
+    const body = (req.body ?? {}) as { plan?: string };
+    const selectedPrice = body.plan === "annual" && priceIdAnnual ? priceIdAnnual : priceId;
 
     // Re-use the existing Customer record when we have one, so renewals,
     // updates and the Customer Portal all attach to the same Stripe entity.
@@ -48,7 +54,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     const session = await stripe.checkout.sessions.create({
       mode: "subscription",
       customer: customerId,
-      line_items: [{ price: priceId, quantity: 1 }],
+      line_items: [{ price: selectedPrice, quantity: 1 }],
       success_url: `${origin}/billing/success?session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${origin}/billing/cancelled`,
       allow_promotion_codes: true,

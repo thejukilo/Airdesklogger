@@ -9,6 +9,7 @@ import { Logo } from "./components/Logo";
 import { Login } from "./pages/Login";
 import { Register } from "./pages/Register";
 import { Landing } from "./pages/Landing";
+import { Impressum, Privacy, Terms } from "./pages/Legal";
 import { Dashboard } from "./pages/Dashboard";
 import { Logbook } from "./pages/Logbook";
 import { BillingSuccess } from "./pages/BillingSuccess";
@@ -31,12 +32,34 @@ function RequireAuth({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
-function UserIcon() {
+/** Initials for the avatar chip, e.g. "Lode Van de Velde" -> "LV". */
+function initials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "?";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}
+
+function PlusIcon() {
   return (
-    <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <circle cx="12" cy="8" r="3.5" />
-      <path d="M5 20a7 7 0 0 1 14 0" />
+    <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 5v14M5 12h14" />
     </svg>
+  );
+}
+
+/** Primary CTA in the header: full label on desktop, a compact + on mobile. */
+function LogFlightButton() {
+  const { user } = useAuth();
+  if (!user) return null;
+  return (
+    <Link
+      to="/new"
+      className="inline-flex h-9 items-center gap-1.5 rounded-[4px] bg-[#0066CC] px-3.5 font-dmsans text-[13px] font-semibold text-white transition hover:bg-[#0052A3]"
+    >
+      <PlusIcon />
+      <span className="hidden sm:inline">Log a flight</span>
+    </Link>
   );
 }
 
@@ -61,13 +84,13 @@ function UserMenu() {
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
-        className="flex items-center gap-2 rounded-full border border-slate-200 bg-white py-1 pl-1.5 pr-3 text-slate-700 shadow-sm transition hover:bg-slate-50"
+        className="flex h-9 items-center gap-2 rounded-[4px] border border-[#E2E4E9] bg-white px-3 transition hover:border-[#C8CCD4]"
       >
-        <span className="flex h-7 w-7 items-center justify-center rounded-full bg-brand-100 text-brand-700">
-          <UserIcon />
+        <span className="flex h-[22px] w-[22px] items-center justify-center rounded-[4px] bg-[#0A0A0A] font-mono text-[11px] text-white">
+          {initials(user.name)}
         </span>
-        <span className="hidden max-w-[10rem] truncate text-sm sm:block">{user.name}</span>
-        <svg viewBox="0 0 24 24" className="h-4 w-4 text-slate-400" fill="none" stroke="currentColor" strokeWidth="2"><path d="M6 9l6 6 6-6" /></svg>
+        <span className="hidden max-w-[12rem] truncate font-dmsans text-sm text-[#0C1F3F] sm:block">{user.name}</span>
+        <svg viewBox="0 0 24 24" className="h-3.5 w-3.5 text-[#5F636A]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M6 9l6 6 6-6" /></svg>
       </button>
       {open && (
         <div className="absolute right-0 z-30 mt-2 w-56 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-card">
@@ -91,20 +114,21 @@ function NavTabs() {
   const location = useLocation();
   if (!user) return null;
   const tabs: Array<{ to: string; label: string; match: (p: string) => boolean }> = [
-    { to: "/", label: "Dashboard", match: (p) => p === "/" },
+    { to: "/", label: "Overview", match: (p) => p === "/" },
     { to: "/logbook", label: "Logbook", match: (p) => p === "/logbook" || p.startsWith("/entry") },
-    { to: "/new", label: "Log a flight", match: (p) => p === "/new" },
   ];
   return (
-    <nav className="hidden items-center gap-1 sm:flex">
+    <nav className="hidden h-full items-stretch gap-8 sm:flex">
       {tabs.map((t) => {
         const active = t.match(location.pathname);
         return (
           <Link
             key={t.to}
             to={t.to}
-            className={`rounded-md px-3 py-1.5 text-sm font-medium transition ${
-              active ? "bg-brand-100 text-brand-800" : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+            className={`flex h-full items-center border-b-2 font-dmsans text-sm transition ${
+              active
+                ? "border-[#0C1F3F] font-semibold text-[#0C1F3F]"
+                : "border-transparent font-medium text-[#5F636A] hover:text-[#0C1F3F]"
             }`}
           >
             {t.label}
@@ -118,22 +142,25 @@ function NavTabs() {
 function Shell({ children }: { children: ReactNode }) {
   const isNative = Capacitor.isNativePlatform();
   return (
-    <div className="min-h-screen bg-slate-100 text-ink">
-      <header className="safe-top sticky top-0 z-20 border-b border-slate-200/70 bg-white/80 shadow-sm backdrop-blur">
-        <div className="mx-auto flex max-w-screen-2xl items-center justify-between gap-4 px-4 py-2.5">
-          <div className="flex items-center gap-6 min-w-0">
+    <div className="min-h-screen bg-[#F6F7F9] text-ink">
+      <header className="safe-top sticky top-0 z-20 border-b border-[#E2E4E9] bg-white">
+        <div className="mx-auto flex h-[60px] max-w-6xl items-center justify-between px-6">
+          <div className="flex h-full min-w-0 items-center gap-8">
             <Link to="/" className="flex items-center gap-2.5">
-              <Logo markClassName="h-9 w-9" textClassName="text-lg" />
+              <Logo markClassName="h-7 w-7" textClassName="text-lg" />
               <EnvTag />
             </Link>
             <NavTabs />
           </div>
-          <UserMenu />
+          <div className="flex items-center gap-2.5">
+            <LogFlightButton />
+            <UserMenu />
+          </div>
         </div>
         <ClockSkewBanner />
         <SubscriptionBanner />
       </header>
-      <main className={`mx-auto max-w-screen-2xl px-4 py-6 ${isNative ? "pb-28" : ""}`}>{children}</main>
+      <main className={`mx-auto max-w-6xl px-6 pt-8 ${isNative ? "pb-28" : "pb-16"}`}>{children}</main>
       {isNative && <BottomTabBar />}
     </div>
   );
@@ -234,6 +261,10 @@ export function App() {
         {/* Registration is a standalone full-screen page (its own logo + layout),
             so it is not wrapped in the authenticated app shell. */}
         <Route path="/register" element={<Register />} />
+        {/* Public legal pages, reachable signed in or out, served bare. */}
+        <Route path="/impressum" element={<Impressum />} />
+        <Route path="/privacy" element={<Privacy />} />
+        <Route path="/terms" element={<Terms />} />
         <Route path="/*" element={<MaybeLandingOrShell />} />
       </Routes>
       {locked && <LockScreen />}
@@ -292,10 +323,6 @@ function LockScreen() {
  * On "/" with no session, render the public landing page bare (it brings its
  * own header and full-bleed sections). Everywhere else falls through to the
  * usual AppShell so the authenticated SPA chrome wraps the page.
- *
- * TEMPORARY (FOCA review): unauthenticated "/" redirects to /login so the
- * approval agent reaches the sign-in form directly. Revert by removing the
- * Navigate line below and keeping the Landing branch only.
  */
 function MaybeLandingOrShell() {
   const { user, loading } = useAuth();
@@ -308,11 +335,10 @@ function MaybeLandingOrShell() {
     if (location.pathname === "/" && !user && !loading) return <Navigate to="/login" replace />;
     return <AppShell />;
   }
-  // Public marketing page, reachable by everyone at /landing. Kept off "/" for
-  // now so FOCA reviewers still see the sign-in screen as the homepage; promote
-  // it to "/" later by pointing the Landing branch below at the landing.
+  // Public marketing page: the landing is the homepage for signed-out visitors
+  // on the web, and is also reachable at /landing. Signed-in visitors fall
+  // through to the authenticated app shell.
   if (location.pathname === "/landing") return <Landing />;
-  if (location.pathname === "/" && !user && !loading) return <Navigate to="/login" replace />;
   if (location.pathname === "/" && !user && !loading) return <Landing />;
   return <AppShell />;
 }

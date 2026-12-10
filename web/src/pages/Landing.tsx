@@ -1,22 +1,21 @@
+import { useState } from "react";
 import { useEffect } from "react";
 import { Link } from "react-router-dom";
 import { EnvTag } from "../components/EnvTag";
 import { Logo } from "../components/Logo";
 
 /**
- * FOCA acceptance status. The application has been submitted to FOCA but not yet
- * accepted, so this stays `false` and the page states only what is true today.
- * The day FOCA grants acceptance, set this to `true` and fill in FOCA_REFERENCE;
- * the hero badge, the compliance band and the FAQ all switch to the approved
- * wording automatically.
+ * FOCA acceptance status. Airdeck Log holds a FOCA Letter of Acceptance, so
+ * this is `true` and the hero badge, the compliance band and the FAQ show the
+ * accepted wording. Set to `false` to revert to pre-acceptance wording.
  */
-const FOCA_APPROVED = false;
-const FOCA_REFERENCE = ""; // e.g. "FOCA ref. 31-00-0000" once granted
+const FOCA_APPROVED = true;
+const FOCA_REFERENCE = ""; // e.g. "FOCA ref. 31-00-0000" if published
 
 /**
- * Public landing page. Served bare (it brings its own header and footer) at
- * "/landing" today, and intended to become "/" once FOCA review completes.
- * Plain copy, same brand palette as the signed-in app, no external assets.
+ * Public landing page. Served bare at "/" for signed-out visitors and at
+ * "/landing". Product-forward: it shows the actual logbook, a signed entry
+ * and the PDF rather than decorative feature cards.
  */
 export function Landing() {
   useEffect(() => {
@@ -26,7 +25,7 @@ export function Landing() {
   }, []);
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-brand-50 via-slate-50 to-slate-100 text-ink">
+    <div className="min-h-screen bg-white text-ink">
       <TopBar />
       <Hero />
       <Compliance />
@@ -41,18 +40,18 @@ export function Landing() {
 
 function TopBar() {
   return (
-    <header className="sticky top-0 z-20 border-b border-slate-200/70 bg-white/80 shadow-sm backdrop-blur">
-      <div className="mx-auto flex max-w-screen-xl items-center justify-between px-4 py-3">
-        <Link to="/landing" className="flex items-center gap-2.5">
-          <Logo markClassName="h-9 w-9" textClassName="text-lg" />
-          <EnvTag />
+    <header className="sticky top-0 z-20 border-b border-slate-200/70 bg-white/85 shadow-sm backdrop-blur">
+      <div className="mx-auto flex max-w-screen-xl items-center justify-between gap-3 px-4 py-3">
+        <Link to="/landing" className="flex items-center gap-2 sm:gap-2.5">
+          <Logo markClassName="h-8 w-8" textClassName="text-base sm:text-lg" />
+          <span className="hidden sm:inline-flex"><EnvTag /></span>
         </Link>
-        <nav className="flex items-center gap-2">
+        <nav className="flex shrink-0 items-center gap-1 sm:gap-2">
           <a href="#compliance" className="hidden rounded-md px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100 sm:inline">Compliance</a>
           <a href="#features" className="hidden rounded-md px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100 sm:inline">Features</a>
           <a href="#pricing" className="hidden rounded-md px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100 sm:inline">Pricing</a>
-          <Link to="/login" className="rounded-md px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100">Sign in</Link>
-          <Link to="/register" className="rounded-md bg-brand-600 px-3.5 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-brand-700">
+          <Link to="/login" className="whitespace-nowrap rounded-md px-2.5 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100 sm:px-3">Sign in</Link>
+          <Link to="/register" className="whitespace-nowrap rounded-md bg-brand-600 px-3 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-brand-700 sm:px-3.5">
             Start free trial
           </Link>
         </nav>
@@ -63,178 +62,246 @@ function TopBar() {
 
 function Hero() {
   return (
-    <section className="mx-auto max-w-screen-xl px-4 pb-12 pt-16 sm:pt-24">
-      <div className="grid items-center gap-12 md:grid-cols-2">
-        <div>
-          <span className="inline-flex items-center gap-2 rounded-full bg-brand-100 px-3 py-1 text-xs font-semibold text-brand-800">
-            <span className="h-1.5 w-1.5 rounded-full bg-brand-600"></span>
-            {FOCA_APPROVED ? "Approved by FOCA, Switzerland" : "Digital logbook for EASA pilots"}
+    <section className="relative overflow-hidden border-b border-slate-200/70 bg-gradient-to-b from-brand-50/60 via-white to-white">
+      <div className="mx-auto grid max-w-screen-xl items-center gap-10 px-4 pb-16 pt-12 sm:pt-16 lg:grid-cols-[1.05fr_1fr] lg:gap-12 lg:pb-24 lg:pt-24">
+        <div className="min-w-0">
+          <span className="inline-flex items-center gap-2 rounded-full border border-brand-200 bg-white px-3 py-1 text-xs font-semibold text-brand-800 shadow-sm">
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
+            {FOCA_APPROVED ? "FOCA-Accepted · EASA Part-FCL" : "Digital logbook for EASA pilots"}
           </span>
-          <h1 className="mt-4 text-4xl font-bold leading-tight tracking-tight sm:text-5xl">
-            Your pilot logbook, <span className="text-brand-600">online.</span>
+          <h1 className="mt-4 text-4xl font-bold leading-[1.05] tracking-tight sm:text-5xl">
+            Your EASA pilot logbook, <span className="text-brand-600">online.</span>
           </h1>
           <p className="mt-5 max-w-xl text-base leading-relaxed text-slate-600 sm:text-lg">
-            Airdeck Log is an electronic logbook for pilots flying under EASA Part-FCL.
-            It keeps your flights in the official layout, adds up your totals, lets an
-            instructor sign off, and produces the FOCA PDF whenever you need it.
+            Log flights in the official EASA Part-FCL layout, automate your running totals,
+            collect digital instructor sign-offs, and export an audit-ready PDF whenever an
+            inspector asks.
           </p>
           <div className="mt-8 flex flex-wrap items-center gap-3">
             <Link to="/register" className="rounded-md bg-brand-600 px-5 py-3 text-base font-semibold text-white shadow-sm hover:bg-brand-700">
-              Start 30-day free trial
+              Start 14-day free trial
             </Link>
-            <Link to="/register?plan=paid" className="rounded-md border border-slate-300 bg-white px-5 py-3 text-base font-semibold text-slate-700 shadow-sm hover:bg-slate-50">
-              Subscribe, CHF 5.99 / mo
-            </Link>
+            <a href="#pricing" className="rounded-md border border-slate-300 bg-white px-5 py-3 text-base font-semibold text-slate-700 shadow-sm hover:bg-slate-50">
+              See pricing
+            </a>
           </div>
           <p className="mt-4 text-xs text-slate-500">
-            Three days free, no card needed. Or subscribe right away.
+            14 days free, no card required. CHF 5.99 / month or CHF 59 / year after that.
           </p>
         </div>
-        <div className="hidden md:block">
-          <HeroIllustration />
+        <div className="min-w-0 lg:pl-4">
+          <LogbookPanel />
         </div>
       </div>
     </section>
+  );
+}
+
+/* The product itself: an EASA Part-FCL logbook page. */
+function LogbookPanel() {
+  const rows = [
+    { date: "29.05.26", dep: "LSZH", dt: "07:40", arr: "LSGG", at: "09:00", type: "DA40", reg: "HB-PNT", total: "1:20", fn: "PIC", ldg: "1" },
+    { date: "23.05.26", dep: "LSZN", dt: "14:10", arr: "LSZF", at: "14:48", type: "C172", reg: "HB-PEW", total: "0:38", fn: "DUAL", ldg: "1" },
+    { date: "21.05.26", dep: "LSZH", dt: "18:30", arr: "LSZH", at: "19:40", type: "DA40", reg: "HB-PNT", total: "1:10", fn: "PIC", ldg: "1·1n" },
+    { date: "13.05.26", dep: "FSTD", dt: "", arr: "", at: "", type: "FNPT II", reg: "A320", total: "4:00", fn: "SIM", ldg: "" },
+  ];
+  return (
+    <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl ring-1 ring-black/5">
+      <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/80 px-4 py-2.5">
+        <div className="flex items-center gap-2">
+          <span className="text-xs font-semibold text-slate-700">Logbook</span>
+          <span className="rounded bg-slate-200/70 px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-slate-600">AEROPLANE · SEP</span>
+        </div>
+        <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">AMC1 FCL.050</span>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[480px] border-collapse text-left">
+          <thead>
+            <tr className="border-b border-slate-100 text-[9px] uppercase tracking-wider text-slate-400">
+              <th className="px-3 py-2 font-semibold">Date</th>
+              <th className="px-2 py-2 font-semibold">Dep</th>
+              <th className="px-2 py-2 font-semibold">Arr</th>
+              <th className="px-2 py-2 font-semibold">Aircraft</th>
+              <th className="px-2 py-2 text-right font-semibold">Total</th>
+              <th className="px-2 py-2 font-semibold">Func</th>
+              <th className="px-2 py-2 text-center font-semibold">Ldg</th>
+            </tr>
+          </thead>
+          <tbody className="text-[11px]">
+            {rows.map((r) => (
+              <tr key={r.date + r.reg} className="border-b border-slate-50 last:border-0">
+                <td className="whitespace-nowrap px-3 py-2.5 font-mono tabular-nums text-slate-600">{r.date}</td>
+                <td className="px-2 py-2.5">
+                  <div className="font-mono font-semibold text-slate-800">{r.dep || "–"}</div>
+                  <div className="font-mono text-[10px] tabular-nums text-slate-400">{r.dt || ""}</div>
+                </td>
+                <td className="px-2 py-2.5">
+                  <div className="font-mono font-semibold text-slate-800">{r.arr || "–"}</div>
+                  <div className="font-mono text-[10px] tabular-nums text-slate-400">{r.at || ""}</div>
+                </td>
+                <td className="px-2 py-2.5">
+                  <div className="font-semibold text-slate-800">{r.type}</div>
+                  <div className="font-mono text-[10px] text-slate-400">{r.reg}</div>
+                </td>
+                <td className="px-2 py-2.5 text-right font-mono font-bold tabular-nums text-slate-900">{r.total}</td>
+                <td className="px-2 py-2.5">
+                  <span className="rounded bg-brand-50 px-1.5 py-0.5 text-[10px] font-semibold text-brand-700">{r.fn}</span>
+                </td>
+                <td className="whitespace-nowrap px-2 py-2.5 text-center font-mono tabular-nums text-slate-500">{r.ldg || "–"}</td>
+              </tr>
+            ))}
+          </tbody>
+          <tfoot>
+            <tr className="bg-slate-50 text-[11px]">
+              <td className="px-3 py-2 font-semibold text-slate-500" colSpan={4}>Page total</td>
+              <td className="px-2 py-2 text-right font-mono font-bold tabular-nums text-slate-900">7:08</td>
+              <td colSpan={2}></td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+      <div className="flex items-center justify-between border-t border-slate-100 px-4 py-2.5">
+        <span className="flex items-center gap-1.5 text-[10px] font-medium text-emerald-700">
+          <IconCheck /> Signed &amp; hash-chained
+        </span>
+        <span className="font-mono text-[10px] text-slate-400">sha256 a1f9…c0e2</span>
+      </div>
+    </div>
   );
 }
 
 function Compliance() {
-  const pillars = [
-    {
-      title: "EASA Part-FCL layout",
-      body: "The AMC1 FCL.050 columns for aeroplane, helicopter, sailplane and balloon. Page totals and running totals are worked out for you.",
-      icon: <IconColumns />,
-    },
-    {
-      title: "FOCA logbook rules",
-      body: "Follows the FOCA rules for what a logbook must contain, how it is kept, and the PDF you submit.",
-      icon: <IconDocument />,
-    },
-    {
-      title: "Hard to tamper with",
-      body: "Entries are signed with a cryptographic key and chained together, so a later change is easy to spot. An inspector can verify it.",
-      icon: <IconChain />,
-    },
-    {
-      title: "Your records, yours to keep",
-      body: "Made by a Swiss company. Export the full FOCA PDF any time, and your entries stay readable and exportable even if you stop paying.",
-      icon: <IconShield />,
-    },
-  ];
   return (
-    <section id="compliance" className="border-y border-slate-200/60 bg-white py-20">
-      <div className="mx-auto max-w-screen-xl px-4">
-        <div className="mx-auto max-w-2xl text-center">
-          <span className="text-xs font-semibold uppercase tracking-wider text-brand-700">Compliance</span>
-          <h2 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">Built to the rules, from the start</h2>
-          <p className="mt-3 text-base text-slate-600">
-            Airdeck Log follows the EASA Part-FCL layout and the FOCA requirements for an
-            electronic logbook. We built it to those rules, not around them.
+    <section id="compliance" className="bg-slate-900 py-16 text-white sm:py-20">
+      <div className="mx-auto grid max-w-screen-xl items-center gap-10 px-4 lg:grid-cols-[1.1fr_1fr] lg:gap-14">
+        <div>
+          <span className="text-xs font-semibold uppercase tracking-wider text-brand-300">Regulatory status</span>
+          <h2 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">
+            {FOCA_APPROVED ? "Approved by an EASA member state" : "Built to the EASA Part-FCL standard"}
+          </h2>
+          <p className="mt-4 max-w-xl text-base leading-relaxed text-slate-300">
+            {FOCA_APPROVED ? (
+              <>
+                Airdeck Log holds an official Letter of Acceptance from the Federal Office of Civil
+                Aviation (FOCA), the civil aviation authority of Switzerland and an EASA member state.
+                Keep your flight records fully electronic and replace the paper logbook.
+                {FOCA_REFERENCE ? <> {FOCA_REFERENCE}.</> : null}
+              </>
+            ) : (
+              <>
+                Airdeck Log meets the EASA Part-FCL layout (AMC1 FCL.050) and has been submitted to the
+                Federal Office of Civil Aviation (FOCA), the Swiss authority and an EASA member state,
+                for acceptance.
+              </>
+            )}
           </p>
-        </div>
-
-        {/* Regulatory status card */}
-        <div className="mx-auto mt-10 max-w-3xl overflow-hidden rounded-2xl border border-slate-200 bg-gradient-to-br from-brand-50 to-white shadow-sm">
-          <div className="flex flex-col gap-5 p-6 sm:flex-row sm:items-center sm:gap-6 sm:p-8">
-            <div className="flex h-16 w-16 flex-none items-center justify-center rounded-2xl bg-brand-600 text-white shadow-sm">
-              <IconSeal />
-            </div>
-            <div className="min-w-0">
-              <span
-                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${
-                  FOCA_APPROVED ? "bg-emerald-100 text-emerald-800" : "bg-brand-100 text-brand-800"
-                }`}
-              >
-                <span className={`h-1.5 w-1.5 rounded-full ${FOCA_APPROVED ? "bg-emerald-600" : "bg-brand-600"}`}></span>
-                {FOCA_APPROVED ? "Approved" : "Swiss FOCA standard"}
-              </span>
-              <h3 className="mt-2 text-xl font-bold tracking-tight">
-                {FOCA_APPROVED
-                  ? "Approved by FOCA, Switzerland"
-                  : "Built to Switzerland's FOCA logbook standard"}
-              </h3>
-              <p className="mt-1.5 text-sm leading-relaxed text-slate-600">
-                {FOCA_APPROVED ? (
-                  <>
-                    Airdeck Log is an electronic logbook approved by the <strong>Federal Office of
-                    Civil Aviation (FOCA)</strong>, Switzerland&rsquo;s civil aviation authority and an EASA
-                    member state.{FOCA_REFERENCE ? <> {FOCA_REFERENCE}.</> : null}
-                  </>
-                ) : (
-                  <>
-                    Airdeck Log meets the EASA Part-FCL layout (AMC1 FCL.050) and Switzerland&rsquo;s
-                    FOCA requirements for an electronic logbook, and has been submitted to the{" "}
-                    <strong>Federal Office of Civil Aviation (FOCA)</strong> for acceptance. FOCA is the
-                    Swiss civil aviation authority and an EASA member state.
-                  </>
-                )}
-              </p>
-            </div>
+          <div className="mt-6 flex flex-wrap gap-2">
+            {["Reg (EU) 1178/2011", "FCL.050", "SFCL.050", "BFCL.050", "AMC1"].map((t) => (
+              <span key={t} className="rounded-md border border-white/15 bg-white/5 px-2.5 py-1 font-mono text-[11px] text-slate-200">{t}</span>
+            ))}
+          </div>
+          <div className="mt-8 grid gap-x-6 gap-y-3 text-sm text-slate-300 sm:grid-cols-2">
+            <ComplyLine>Tamper-evident, cryptographically signed entries</ComplyLine>
+            <ComplyLine>Built and hosted in Switzerland</ComplyLine>
+            <ComplyLine>Your records stay exportable, even after you cancel</ComplyLine>
+            <ComplyLine>Verifiable revision history for inspections</ComplyLine>
           </div>
         </div>
 
-        <div className="mt-12 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
-          {pillars.map((p) => (
-            <div key={p.title} className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-              <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-brand-100 text-brand-700">{p.icon}</div>
-              <h3 className="mt-4 text-base font-semibold">{p.title}</h3>
-              <p className="mt-2 text-sm leading-relaxed text-slate-600">{p.body}</p>
+        {/* Letter of Acceptance document */}
+        <div className="lg:justify-self-end">
+          <div className="mx-auto w-full max-w-sm rounded-xl bg-white p-5 text-slate-800 shadow-2xl ring-1 ring-black/10">
+            <div className="flex items-start justify-between border-b border-slate-100 pb-3">
+              <div>
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Federal Office of Civil Aviation</div>
+                <div className="mt-0.5 text-sm font-bold tracking-tight">Letter of Acceptance</div>
+              </div>
+              <div className="flex h-10 w-10 flex-none items-center justify-center rounded-full bg-emerald-50 text-emerald-600">
+                <IconSeal />
+              </div>
             </div>
-          ))}
+            <p className="mt-3 text-[12px] leading-relaxed text-slate-500">
+              The Airdeck Log digital pilot logbook is accepted as an electronic logbook under
+              AMC1 FCL.050. A pilot licensed by the authority may keep their flight experience solely
+              in electronic form.
+            </p>
+            <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3">
+              <span className="flex items-center gap-1.5 text-[11px] font-medium text-emerald-700">
+                <span className="h-2 w-2 rounded-full bg-emerald-500"></span> Valid while compliant
+              </span>
+              <span className="font-mono text-[10px] text-slate-400">GM/INFO 20240201</span>
+            </div>
+          </div>
         </div>
       </div>
     </section>
+  );
+}
+
+function ComplyLine({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="flex items-start gap-2">
+      <span className="mt-0.5 flex h-4 w-4 flex-none items-center justify-center rounded-full bg-emerald-500/15 text-emerald-400">
+        <IconCheck />
+      </span>
+      <span>{children}</span>
+    </div>
   );
 }
 
 function Features() {
-  const features = [
-    {
-      title: "Every EASA category",
-      body: "Aeroplane, helicopter, sailplane and balloon, each in its own layout. Day and night landings and night minutes come from your block times.",
-      icon: <IconColumns />,
-    },
-    {
-      title: "Instructor sign-off",
-      body: "Instructors and examiners sign your entries with a secure key and two-factor login. The signature is tied to the exact entry, so it breaks if anything changes afterwards.",
-      icon: <IconShield />,
-    },
-    {
-      title: "A history you can show",
-      body: "Every change adds a record to a chained log. You can show the full history of an entry, not just how it looks now.",
-      icon: <IconChain />,
-    },
-    {
-      title: "FOCA PDF export",
-      body: "Make the FOCA logbook PDF any time, with the change log, the sign-offs and the endorsements all included.",
-      icon: <IconDocument />,
-    },
-    {
-      title: "Bring your flights across",
-      body: "Import your history from a CSV file, with a preview before anything is saved. Flight schools can also send flights straight in.",
-      icon: <IconImport />,
-    },
-    {
-      title: "UTC or local time",
-      body: "Enter times in UTC or in local time at the airport. We convert them using the airport's time zone, so your night time and dates come out right.",
-      icon: <IconClock />,
-    },
-  ];
   return (
-    <section id="features" className="border-t border-slate-200/60 bg-gradient-to-b from-slate-50 to-white py-20">
+    <section id="features" className="bg-white py-16 sm:py-24">
       <div className="mx-auto max-w-screen-xl px-4">
-        <div className="mx-auto max-w-2xl text-center">
-          <h2 className="text-3xl font-bold tracking-tight sm:text-4xl">What you get</h2>
-          <p className="mt-3 text-base text-slate-600">
-            The parts you actually need to keep a logbook that holds up to a check.
-          </p>
+        <div className="max-w-2xl">
+          <span className="text-xs font-semibold uppercase tracking-wider text-brand-700">The product</span>
+          <h2 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">
+            Built for ramp checks, proficiency checks and licence issues
+          </h2>
         </div>
-        <div className="mt-12 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-          {features.map((f) => (
-            <div key={f.title} className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-              <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-brand-100 text-brand-700">{f.icon}</div>
-              <h3 className="mt-4 text-lg font-semibold">{f.title}</h3>
-              <p className="mt-2 text-sm leading-relaxed text-slate-600">{f.body}</p>
+
+        <div className="mt-14 space-y-16 lg:space-y-24">
+          <FeatureRow
+            eyebrow="Every EASA category"
+            title="Each category in its own regulatory table"
+            body="Aeroplane, helicopter, sailplane and balloon, each formatted to its own FCL.050 columns. Night minutes and day and night landings are computed from your block times and the aerodrome coordinates."
+            visual={<CategoryVisual />}
+          />
+          <FeatureRow
+            flip
+            eyebrow="Signed and tamper-evident"
+            title="Instructor sign-off that cannot be altered unseen"
+            body="Instructors and examiners sign entries with a cryptographic key and two-factor authentication. Each signature is bound to the exact flight record, and every entry is hash-chained, so any later change is detectable and logged."
+            visual={<SignoffVisual />}
+          />
+          <FeatureRow
+            eyebrow="Audit-ready export"
+            title="The EASA Part-FCL PDF, on demand"
+            body="Generate your official FCL.050 logbook PDF whenever you need it, complete with page and running totals, the change log, digital signatures and endorsements. Export your full records at any time, even after cancelling."
+            visual={<PdfVisual />}
+          />
+          <FeatureRow
+            flip
+            eyebrow="UTC or local time"
+            title="Local aerodrome time, converted correctly"
+            body="Log block times in UTC or in local aerodrome time. Airdeck converts using the airport time zone, so your dates, night time and totals come out right without manual maths."
+            visual={<TimeVisual />}
+          />
+        </div>
+
+        {/* Compact "also included" strip, not cards */}
+        <div className="mt-16 grid gap-x-8 gap-y-3 border-t border-slate-200 pt-8 text-sm text-slate-600 sm:grid-cols-2 lg:grid-cols-3">
+          {[
+            "Automatic page and running totals",
+            "CSV import with pre-save validation",
+            "Flight-school sync via write-only token",
+            "Multi-pilot and augmented-crew time",
+            "Simulator (FSTD) sessions",
+            "Full data export at any time",
+          ].map((t) => (
+            <div key={t} className="flex items-center gap-2">
+              <span className="flex h-4 w-4 flex-none items-center justify-center rounded-full bg-emerald-100 text-emerald-600"><IconCheck /></span>
+              {t}
             </div>
           ))}
         </div>
@@ -243,113 +310,240 @@ function Features() {
   );
 }
 
-function Migration() {
-  const paths = [
-    {
-      title: "From a CSV file",
-      body: "Upload a CSV from your current logbook. The import checks every row and shows a preview, so you can sort out any problems before a single flight is saved.",
-      icon: <IconImport />,
-    },
-    {
-      title: "From another digital logbook",
-      body: "Export your flights by category and bring them straight in. Airplane, helicopter, sailplane, balloon and simulator are all handled.",
-      icon: <IconColumns />,
-    },
-    {
-      title: "From your flight school",
-      body: "Your school's software can send finished flights into your logbook using a token you create. It can only add flights, and only to yours.",
-      icon: <IconDocument />,
-    },
-  ];
+function FeatureRow({ eyebrow, title, body, visual, flip }: { eyebrow: string; title: string; body: string; visual: React.ReactNode; flip?: boolean }) {
   return (
-    <section className="border-t border-slate-200/60 bg-slate-50 py-20">
-      <div className="mx-auto max-w-screen-xl px-4">
-        <div className="mx-auto max-w-2xl text-center">
-          <h2 className="text-3xl font-bold tracking-tight sm:text-4xl">Moving from another logbook?</h2>
-          <p className="mt-3 text-base text-slate-600">
-            Bring your history across. Nothing is saved until you have looked it over.
-          </p>
+    <div className="grid items-center gap-8 lg:grid-cols-2 lg:gap-14">
+      <div className={flip ? "lg:order-2" : ""}>
+        <span className="text-xs font-semibold uppercase tracking-wider text-brand-700">{eyebrow}</span>
+        <h3 className="mt-2 text-2xl font-bold tracking-tight">{title}</h3>
+        <p className="mt-3 text-base leading-relaxed text-slate-600">{body}</p>
+      </div>
+      <div className={flip ? "lg:order-1" : ""}>{visual}</div>
+    </div>
+  );
+}
+
+function CategoryVisual() {
+  const cats = ["Aeroplane", "Helicopter", "Sailplane", "Balloon"];
+  const cols = ["SE", "ME", "MCC", "Night", "IFR", "Total"];
+  return (
+    <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xl">
+      <div className="flex flex-wrap gap-1 text-[11px] font-medium">
+        {cats.map((c, i) => (
+          <span key={c} className={i === 0 ? "rounded-md bg-brand-600 px-2.5 py-1 text-white" : "rounded-md px-2.5 py-1 text-slate-500"}>{c}</span>
+        ))}
+      </div>
+      <div className="mt-3 overflow-hidden rounded-lg border border-slate-200">
+        <div className="grid grid-cols-6 bg-slate-50 text-[9px] font-semibold uppercase tracking-wide text-slate-400">
+          {cols.map((c) => <div key={c} className="border-r border-slate-100 px-2 py-1.5 text-center last:border-0">{c}</div>)}
         </div>
-        <div className="mt-12 grid gap-6 sm:grid-cols-3">
-          {paths.map((p) => (
-            <div key={p.title} className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-              <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-brand-100 text-brand-700">{p.icon}</div>
-              <h3 className="mt-4 text-base font-semibold">{p.title}</h3>
-              <p className="mt-2 text-sm leading-relaxed text-slate-600">{p.body}</p>
+        {[["1:20", "", "", "", "", "1:20"], ["0:38", "", "", "", "0:12", "0:38"], ["", "2:05", "2:05", "0:30", "", "2:05"]].map((row, ri) => (
+          <div key={ri} className="grid grid-cols-6 border-t border-slate-100 text-[10px]">
+            {row.map((v, ci) => (
+              <div key={ci} className="border-r border-slate-100 px-2 py-1.5 text-center font-mono tabular-nums text-slate-600 last:border-0">{v || "·"}</div>
+            ))}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function SignoffVisual() {
+  return (
+    <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xl">
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-9 w-9 items-center justify-center rounded-full bg-slate-900 text-xs font-bold text-white">MB</div>
+          <div>
+            <div className="text-sm font-semibold text-slate-800">M. Brunner</div>
+            <div className="text-[11px] text-slate-400">FI(A) · Examiner</div>
+          </div>
+        </div>
+        <span className="flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+          <IconCheck /> Verified
+        </span>
+      </div>
+      <div className="mt-4 rounded-lg bg-slate-50 p-3 font-mono text-[11px] leading-relaxed text-slate-500">
+        <div className="text-slate-700">entry 2026-05-29 · HB-PNT · 1:20 PIC</div>
+        <div className="mt-1 text-slate-400">sig 3b9f…a1c0 · 2FA · 21:48Z</div>
+        <div className="text-slate-400">prev 7e22…9b41 → chained</div>
+      </div>
+      <div className="mt-3 flex items-center gap-1.5 text-[11px] text-slate-500">
+        <IconLock /> Any later edit breaks the seal and is recorded
+      </div>
+    </div>
+  );
+}
+
+function PdfVisual() {
+  return (
+    <div className="flex justify-center">
+      <div className="w-full max-w-[280px] rounded-lg border border-slate-200 bg-white p-5 shadow-2xl ring-1 ring-black/5">
+        <div className="flex items-center justify-between border-b border-slate-200 pb-2">
+          <div className="text-[10px] font-bold uppercase tracking-wide text-slate-700">EASA Part-FCL logbook</div>
+          <div className="font-mono text-[9px] text-slate-400">p. 14</div>
+        </div>
+        <div className="mt-3 space-y-1.5">
+          {[72, 88, 64, 80, 58].map((w, i) => (
+            <div key={i} className="flex items-center gap-2">
+              <div className="h-1.5 w-8 rounded-sm bg-slate-200"></div>
+              <div className="h-1.5 rounded-sm bg-slate-100" style={{ width: `${w}%` }}></div>
             </div>
           ))}
         </div>
+        <div className="mt-3 flex items-center justify-between border-t border-slate-200 pt-2 text-[10px]">
+          <span className="font-semibold text-slate-500">Totals</span>
+          <span className="font-mono font-bold tabular-nums text-slate-800">248:36</span>
+        </div>
+        <div className="mt-4 flex items-end justify-between">
+          <div>
+            <div className="h-6 w-20 rounded bg-gradient-to-r from-slate-200 to-slate-100"></div>
+            <div className="mt-1 text-[9px] text-slate-400">Holder signature</div>
+          </div>
+          <span className="rounded bg-emerald-50 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-emerald-700">FCL.050</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function TimeVisual() {
+  return (
+    <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xl">
+      <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11px] font-medium">
+        <span className="rounded-md px-3 py-1 text-slate-500">UTC</span>
+        <span className="rounded-md bg-white px-3 py-1 text-slate-900 shadow-sm">Local</span>
+      </div>
+      <div className="mt-4 space-y-2 font-mono text-[12px]">
+        <div className="flex items-center justify-between">
+          <span className="text-slate-500">Off-block, local LSZH</span>
+          <span className="font-semibold tabular-nums text-slate-800">21:40</span>
+        </div>
+        <div className="flex items-center justify-between text-slate-400">
+          <span>Aerodrome zone</span>
+          <span className="tabular-nums">UTC+2</span>
+        </div>
+        <div className="flex items-center justify-between border-t border-slate-100 pt-2">
+          <span className="text-slate-500">Stored as UTC</span>
+          <span className="font-semibold tabular-nums text-brand-700">19:40Z</span>
+        </div>
+      </div>
+      <div className="mt-3 text-[11px] text-slate-500">Night time and dates computed from the converted time.</div>
+    </div>
+  );
+}
+
+function Migration() {
+  const steps = [
+    { n: "1", title: "Export your current logbook", body: "A CSV from your current app, or a PDF export by category from another digital logbook." },
+    { n: "2", title: "Upload and validate", body: "Every row is checked before anything is written. Formatting problems are flagged, not silently imported." },
+    { n: "3", title: "Review, then save", body: "Confirm the preview and only the valid rows are saved. Or enter historical totals by hand." },
+  ];
+  return (
+    <section className="border-y border-slate-200 bg-slate-50 py-16 sm:py-20">
+      <div className="mx-auto max-w-screen-xl px-4">
+        <div className="max-w-2xl">
+          <span className="text-xs font-semibold uppercase tracking-wider text-brand-700">Migration</span>
+          <h2 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">Moving from paper or another logbook</h2>
+          <p className="mt-3 text-base text-slate-600">Bring your existing hours across and verify every row before saving.</p>
+        </div>
+        <div className="mt-12 grid gap-8 sm:grid-cols-3">
+          {steps.map((s) => (
+            <div key={s.n} className="relative">
+              <div className="flex h-9 w-9 items-center justify-center rounded-full bg-brand-600 text-sm font-bold text-white">{s.n}</div>
+              <h3 className="mt-4 text-base font-semibold">{s.title}</h3>
+              <p className="mt-2 text-sm leading-relaxed text-slate-600">{s.body}</p>
+            </div>
+          ))}
+        </div>
+        <p className="mt-10 text-sm text-slate-500">
+          Flight schools can also push completed training flights straight in, using a write-only token
+          that cannot read or change existing records.
+        </p>
       </div>
     </section>
   );
 }
 
 function Pricing() {
+  const [cadence, setCadence] = useState<"monthly" | "annual">("monthly");
+  const isAnnual = cadence === "annual";
   const bullets = [
-    "As many flights and simulator sessions as you log",
-    "Unlimited FOCA PDF exports",
-    "Instructor and examiner sign-off",
-    "Import from CSV and other digital logbooks",
-    "Cancel any time. Your entries stay yours.",
+    "Unlimited flight and simulator entries",
+    "Unlimited FCL.050-compliant PDF exports",
+    "Digital instructor and examiner sign-offs",
+    "CSV import and flight school sync",
   ];
   return (
-    <section id="pricing" className="border-t border-slate-200/60 bg-white py-20">
+    <section id="pricing" className="bg-white py-16 sm:py-24">
       <div className="mx-auto max-w-screen-xl px-4">
         <div className="mx-auto max-w-2xl text-center">
-          <h2 className="text-3xl font-bold tracking-tight sm:text-4xl">One simple plan</h2>
+          <span className="text-xs font-semibold uppercase tracking-wider text-brand-700">Pricing</span>
+          <h2 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">One plan</h2>
           <p className="mt-3 text-base text-slate-600">
-            No tiers and no add-ons. Start with three days free, no card needed.
+            Full access to every aircraft category and export tool. Start with a 14-day free trial.
+            No credit card required.
           </p>
         </div>
 
-        <div className="mx-auto mt-12 max-w-lg">
+        <div className="mt-8 flex justify-center">
+          <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-1 text-sm font-medium shadow-sm">
+            <button
+              type="button"
+              onClick={() => setCadence("monthly")}
+              className={`rounded-lg px-4 py-1.5 transition-colors ${!isAnnual ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-700"}`}
+            >
+              Monthly
+            </button>
+            <button
+              type="button"
+              onClick={() => setCadence("annual")}
+              className={`flex items-center gap-2 rounded-lg px-4 py-1.5 transition-colors ${isAnnual ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-700"}`}
+            >
+              Yearly
+              <span className="rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">2 months free</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="mx-auto mt-8 max-w-lg">
           <div className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-xl">
-            <div className="bg-ink px-8 py-7 text-white">
+            <div className="bg-slate-900 px-8 py-7 text-white">
               <span className="text-xs font-semibold uppercase tracking-wider text-amber-300">Full access</span>
               <div className="mt-2 flex items-baseline gap-2">
-                <span className="text-5xl font-bold">CHF 5.99</span>
-                <span className="text-sm text-slate-300">/ month</span>
+                <span className="text-5xl font-bold">{isAnnual ? "CHF 59" : "CHF 5.99"}</span>
+                <span className="text-sm text-slate-300">{isAnnual ? "/ year" : "/ month"}</span>
               </div>
-              <p className="mt-2 text-sm text-slate-300">Cancel any time. All features included.</p>
+              <p className="mt-2 text-sm text-slate-300">
+                {isAnnual ? "Billed yearly, two months free. Cancel any time." : "Billed monthly. Cancel any time."}
+              </p>
             </div>
             <div className="space-y-3 px-8 py-7">
               {bullets.map((b) => (
                 <div key={b} className="flex items-start gap-3">
-                  <div className="mt-1 flex h-5 w-5 items-center justify-center rounded-full bg-emerald-100 text-emerald-600">
-                    <svg viewBox="0 0 20 20" className="h-3 w-3" fill="currentColor"><path d="M16.7 5.3a1 1 0 0 1 0 1.4l-7 7a1 1 0 0 1-1.4 0l-3-3a1 1 0 1 1 1.4-1.4l2.3 2.3 6.3-6.3a1 1 0 0 1 1.4 0z"/></svg>
-                  </div>
+                  <div className="mt-0.5 flex h-5 w-5 items-center justify-center rounded-full bg-emerald-100 text-emerald-600"><IconCheck /></div>
                   <span className="text-sm text-slate-700">{b}</span>
                 </div>
               ))}
             </div>
             <div className="border-t border-slate-100 px-8 py-6">
               <Link to="/register" className="block w-full rounded-xl bg-brand-600 py-3 text-center text-base font-semibold text-white shadow-sm hover:bg-brand-700">
-                Start 30-day free trial
+                Start 14-day free trial
               </Link>
               <p className="mt-3 text-center text-xs text-slate-500">
-                No card to start. We ask for it when your trial ends.
-              </p>
-              <div className="mt-4 flex items-center gap-3">
-                <span className="h-px flex-1 bg-slate-200"></span>
-                <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">or</span>
-                <span className="h-px flex-1 bg-slate-200"></span>
-              </div>
-              <Link to="/register?plan=paid" className="mt-4 block w-full rounded-xl border border-slate-300 bg-white py-3 text-center text-base font-semibold text-slate-700 hover:bg-slate-50">
-                Subscribe now, CHF 5.99
-              </Link>
-              <p className="mt-2 text-center text-xs text-slate-500">
-                Skip the trial and start paying right away.
+                No card required to start. Choose monthly or yearly billing when you subscribe.
               </p>
             </div>
             <div className="border-t border-slate-100 bg-slate-50 px-8 py-5">
-              <p className="mb-3 text-center text-xs font-semibold uppercase tracking-wider text-slate-500">Pay with</p>
+              <p className="mb-3 text-center text-xs font-semibold uppercase tracking-wider text-slate-500">Accepted payment methods</p>
               <div className="flex flex-wrap items-center justify-center gap-2">
-                <PaymentBadge label="TWINT" bg="bg-white" text="text-ink" weight="font-extrabold" />
-                <PaymentBadge label="VISA" bg="bg-white" text="text-[#1A1F71]" weight="font-extrabold" />
-                <PaymentBadge label="MASTERCARD" bg="bg-white" text="text-ink" weight="font-bold" />
-                <PaymentBadge label="PayPal" bg="bg-white" text="text-[#003087]" weight="font-extrabold" />
+                <PaymentBadge label="TWINT" text="text-ink" weight="font-extrabold" />
+                <PaymentBadge label="VISA" text="text-[#1A1F71]" weight="font-extrabold" />
+                <PaymentBadge label="MASTERCARD" text="text-ink" weight="font-bold" />
+                <PaymentBadge label="PayPal" text="text-[#003087]" weight="font-extrabold" />
               </div>
-              <p className="mt-3 text-center text-xs text-slate-500">VAT included where it applies.</p>
+              <p className="mt-3 text-center text-xs text-slate-500">VAT included where applicable.</p>
             </div>
           </div>
         </div>
@@ -358,9 +552,9 @@ function Pricing() {
   );
 }
 
-function PaymentBadge({ label, bg, text, weight }: { label: string; bg: string; text: string; weight: string }) {
+function PaymentBadge({ label, text, weight }: { label: string; text: string; weight: string }) {
   return (
-    <span className={`inline-flex h-9 items-center rounded-md border border-slate-200 px-3 text-xs tracking-wider ${bg} ${text} ${weight}`}>
+    <span className={`inline-flex h-9 items-center rounded-md border border-slate-200 bg-white px-3 text-xs tracking-wider ${text} ${weight}`}>
       {label}
     </span>
   );
@@ -369,33 +563,29 @@ function PaymentBadge({ label, bg, text, weight }: { label: string; bg: string; 
 function Faq() {
   const items = [
     {
-      q: "What happens after the 30-day trial?",
-      a: "We ask for a payment method. If you don't add one, your logbook goes read-only: you can still see your entries and the PDF you made, but you can't log new flights. Subscribe any time to switch it back on.",
+      q: "What happens after the 14-day trial?",
+      a: "If you have not added a payment method, your account switches to read-only mode. You can still view all entries and download your PDFs, and full logging resumes as soon as you subscribe.",
     },
     {
       q: "Can I cancel any time?",
-      a: "Yes, from your profile. You keep access until the end of the month you paid for, then the logbook goes read-only. We never delete your entries.",
+      a: "Yes, directly from your profile. You retain full access until the end of your current billing period, after which your logbook switches to read-only mode. Your flight records are never deleted unless you close your account.",
     },
     {
-      q: "Is this approved by FOCA?",
+      q: "Is this an officially accepted logbook?",
       a: FOCA_APPROVED
-        ? `Yes. Airdeck Log is approved as an electronic logbook by FOCA, the Swiss civil aviation authority and an EASA member state${FOCA_REFERENCE ? ` (${FOCA_REFERENCE})` : ""}. It is built to the EASA Part-FCL layout and the FOCA logbook rules.`
+        ? `Yes. Airdeck Log is compliant with EASA Part-FCL (AMC1 FCL.050) and holds an official Letter of Acceptance from FOCA, the civil aviation authority of Switzerland and an EASA member state. You can keep your flight records fully electronic and replace the paper logbook.${FOCA_REFERENCE ? ` (${FOCA_REFERENCE})` : ""}`
         : "It is built to the EASA Part-FCL layout (AMC1 FCL.050) and the FOCA rules for an electronic logbook, and we have submitted it to FOCA, the Swiss authority and an EASA member state, for acceptance. We will update this page when acceptance is granted.",
     },
     {
       q: "Can I move my existing logbook over?",
-      a: "Yes. You can import your flights from a CSV file, including exports from other digital logbooks, one report at a time, and check the preview before anything is saved. You can also enter older flights by hand.",
-    },
-    {
-      q: "Can my flight school add flights for me?",
-      a: "Yes. You create a token in your account and give it to your school's software. It can add flights to your logbook and nothing else, and it never sees anyone else's.",
+      a: "Yes. Import your flight history from a CSV file, including exports from other digital logbooks, and review the validation preview before saving. You can also enter historical flights or prior totals manually.",
     },
   ];
   return (
-    <section className="border-t border-slate-200/60 bg-gradient-to-b from-slate-50 to-white py-20">
+    <section className="border-t border-slate-200 bg-slate-50 py-16 sm:py-20">
       <div className="mx-auto max-w-screen-md px-4">
         <h2 className="text-3xl font-bold tracking-tight sm:text-4xl">Common questions</h2>
-        <dl className="mt-8 space-y-6">
+        <dl className="mt-8 space-y-4">
           {items.map((it) => (
             <div key={it.q} className="rounded-xl border border-slate-200 bg-white p-5">
               <dt className="text-base font-semibold">{it.q}</dt>
@@ -410,15 +600,16 @@ function Faq() {
 
 function Footer() {
   return (
-    <footer className="border-t border-slate-200/60 bg-slate-50 py-10">
+    <footer className="border-t border-slate-200 bg-white py-10">
       <div className="mx-auto flex max-w-screen-xl flex-col items-start justify-between gap-6 px-4 sm:flex-row sm:items-center">
         <Logo markClassName="h-7 w-7" textClassName="text-sm" />
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-slate-500">
           <a href="mailto:lode@jukilo.com" className="hover:text-slate-700">Contact</a>
           <Link to="/login" className="hover:text-slate-700">Sign in</Link>
-          <a href="#compliance" className="hover:text-slate-700">Compliance</a>
           <a href="#pricing" className="hover:text-slate-700">Pricing</a>
-          <a href="#features" className="hover:text-slate-700">Features</a>
+          <Link to="/impressum" className="hover:text-slate-700">Impressum</Link>
+          <Link to="/privacy" className="hover:text-slate-700">Privacy</Link>
+          <Link to="/terms" className="hover:text-slate-700">Terms</Link>
         </div>
         <p className="text-xs text-slate-400">© 2026 Jukilo, Switzerland</p>
       </div>
@@ -426,66 +617,17 @@ function Footer() {
   );
 }
 
-/* Icons and illustration (inline SVG, no asset deps). */
+/* Small inline icons actually used. */
 
-function HeroIllustration() {
-  return (
-    <div className="relative rounded-3xl border border-slate-200 bg-white p-6 shadow-xl">
-      <div className="space-y-3">
-        <div className="flex items-center justify-between">
-          <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">Logbook · May 2026</div>
-          <div className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">Signed</div>
-        </div>
-        {[
-          { date: "29 May", reg: "HB-PNT", from: "LSZH", to: "LSGG", time: "1:20", tag: "PIC", tagBg: "bg-brand-50", tagText: "text-brand-700" },
-          { date: "23 May", reg: "HB-PEW", from: "LSZN", to: "LSZF", time: "0:38", tag: "Dual", tagBg: "bg-amber-50", tagText: "text-amber-700" },
-          { date: "21 May", reg: "HB-PNT", from: "LSZH", to: "LSZH", time: "1:10", tag: "PIC", tagBg: "bg-brand-50", tagText: "text-brand-700" },
-          { date: "13 May", reg: "FSTD A320", from: "OPC", to: "LSZH", time: "4:00", tag: "Sim", tagBg: "bg-slate-100", tagText: "text-slate-700" },
-        ].map((r) => (
-          <div key={r.date + r.reg} className="flex items-center justify-between rounded-lg border border-slate-100 bg-white px-3 py-2 text-sm shadow-sm">
-            <div className="flex items-center gap-3">
-              <span className="w-14 text-xs font-semibold tabular-nums text-slate-500">{r.date}</span>
-              <div>
-                <div className="font-semibold tabular-nums">{r.reg}</div>
-                <div className="text-xs text-slate-500">{r.from} → {r.to}</div>
-              </div>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className={`rounded-md px-2 py-0.5 text-[10px] font-semibold ${r.tagBg} ${r.tagText}`}>{r.tag}</span>
-              <span className="w-12 text-right font-bold tabular-nums">{r.time}</span>
-            </div>
-          </div>
-        ))}
-        <div className="mt-4 flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2 text-xs">
-          <span className="font-semibold text-slate-500">Total this page</span>
-          <span className="font-bold tabular-nums">7:08</span>
-        </div>
-      </div>
-    </div>
-  );
+function IconCheck() {
+  return <svg viewBox="0 0 20 20" className="h-3 w-3" fill="currentColor" aria-hidden="true"><path d="M16.7 5.3a1 1 0 0 1 0 1.4l-7 7a1 1 0 0 1-1.4 0l-3-3a1 1 0 1 1 1.4-1.4l2.3 2.3 6.3-6.3a1 1 0 0 1 1.4 0z"/></svg>;
 }
-
-function IconColumns() {
-  return <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16M15 4v16"/></svg>;
-}
-function IconShield() {
-  return <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M12 3l8 3v5c0 5-3.5 9-8 10-4.5-1-8-5-8-10V6l8-3z"/><path d="M9 12l2 2 4-4"/></svg>;
-}
-function IconChain() {
-  return <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></svg>;
-}
-function IconDocument() {
-  return <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/><path d="M8 13h8M8 17h5"/></svg>;
-}
-function IconImport() {
-  return <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3v12m0 0l-4-4m4 4l4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>;
-}
-function IconClock() {
-  return <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>;
+function IconLock() {
+  return <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>;
 }
 function IconSeal() {
   return (
-    <svg viewBox="0 0 24 24" className="h-8 w-8" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M12 2l2.4 1.8 3 .2.9 2.9 2.3 1.9-1 2.8 1 2.8-2.3 1.9-.9 2.9-3 .2L12 22l-2.4-1.8-3-.2-.9-2.9L3.4 15.2l1-2.8-1-2.8 2.3-1.9.9-2.9 3-.2z"/>
       <path d="M9 12l2 2 4-4"/>
     </svg>

@@ -37,11 +37,11 @@ export function Logo({
   textClassName?: string;
 }) {
   return (
-    <span className={`inline-flex items-center gap-2 ${className}`}>
+    <span className={`inline-flex items-center gap-2.5 ${className}`}>
       <AirdeckMark className={`${markClassName} shrink-0`} />
       <span
-        className={`whitespace-nowrap font-archivo font-extrabold leading-none tracking-tight ${textClassName} ${
-          tone === "dark" ? "text-white" : "text-ink"
+        className={`whitespace-nowrap font-archivo font-extrabold leading-none tracking-[-0.02em] ${textClassName} ${
+          tone === "dark" ? "text-white" : "text-[#0A0A0A]"
         }`}
       >
         Airdeck

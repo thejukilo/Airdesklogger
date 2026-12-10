@@ -96,12 +96,16 @@ export function StreetAutocomplete({
   onChange,
   onResolved,
   required,
+  labelClassName = "mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-500",
+  inputClassName = "block min-h-[2.25rem] w-full appearance-none rounded-md border border-slate-200 bg-white px-2.5 text-sm outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20",
 }: {
   label: string;
   value: string;
   onChange: (e: { target: { value: string } }) => void;
   onResolved: (address: ParsedAddress) => void;
   required?: boolean;
+  labelClassName?: string;
+  inputClassName?: string;
 }) {
   const libRef = useRef<PlacesLib | null>(null);
   const tokenRef = useRef<unknown>(null);
@@ -171,7 +175,7 @@ export function StreetAutocomplete({
 
   return (
     <label className="relative block">
-      <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-500">{label}</span>
+      <span className={labelClassName}>{label}</span>
       <input
         type="text"
         id="address-street"
@@ -185,7 +189,7 @@ export function StreetAutocomplete({
         required={required}
         autoComplete="off"
         placeholder="Start typing your address..."
-        className="block min-h-[2.25rem] w-full appearance-none rounded-md border border-slate-200 bg-white px-2.5 text-sm outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
+        className={inputClassName}
       />
       {open && preds.length > 0 && (
         <ul className="absolute left-0 right-0 top-full z-20 mt-1 max-h-60 overflow-auto rounded-md border border-slate-200 bg-white py-1 text-sm shadow-lg">

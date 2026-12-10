@@ -166,7 +166,7 @@ function downloadTemplate() {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = "airdesk-logbook-template.csv";
+  a.download = "airdeck-logbook-template.csv";
   a.click();
   URL.revokeObjectURL(url);
 }
@@ -589,7 +589,7 @@ export function ImportLogbook() {
                 onChange={(e) => setSource(e.target.value as api.ImportSource)}
                 className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30 sm:max-w-xs"
               >
-                <option value="default">Airdesk template</option>
+                <option value="default">Airdeck template</option>
                 <option value="capzlog">capzlog.aero export (CSV)</option>
                 <option value="capzlog-pdf">capzlog.aero export (PDF)</option>
               </select>

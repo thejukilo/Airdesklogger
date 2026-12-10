@@ -1,10 +1,15 @@
-import { useEffect, useState, Fragment, type FormEvent } from "react";
+import { useEffect, useState, Fragment, type FormEvent, type ReactNode } from "react";
 import QRCode from "qrcode";
 import { useAuth } from "../auth";
 import * as api from "../api";
-import { Alert, Button, Card, Field, Select } from "../components/ui";
+import { Alert } from "../components/ui";
 import { StreetAutocomplete } from "../components/AddressAutocomplete";
 import { getBiometry, runBiometric } from "../lib/biometric";
+
+// User-facing documentation destinations for the Import API. Point these at the
+// published docs once a public docs URL exists.
+const IMPORT_GUIDE_URL = "/docs/api-import-v1.md";
+const OPENAPI_URL = "/docs/openapi-import-v1.yaml";
 
 const emptyProfile = {
   firstName: "",
@@ -19,6 +24,99 @@ const emptyProfile = {
   paperSize: "A4" as "A4" | "LETTER",
 };
 
+/* ---- Shared surface + control primitives for the new design system ---- */
+
+const PRIMARY_BTN =
+  "inline-flex h-9 items-center justify-center rounded-[4px] bg-[#0066CC] px-4 font-dmsans text-[13px] font-semibold text-white transition hover:bg-[#0052A3] disabled:opacity-50";
+const SECONDARY_BTN =
+  "inline-flex h-[34px] items-center justify-center rounded-[4px] border border-[#E2E4E9] bg-white px-3.5 font-dmsans text-[13px] font-medium text-[#0C1F3F] transition hover:border-[#0C1F3F] disabled:opacity-60 disabled:hover:border-[#E2E4E9]";
+const LINK_BTN =
+  "font-dmsans text-[13px] font-medium text-[#0066CC] transition hover:underline disabled:opacity-60";
+const INPUT_EDIT =
+  "block h-[38px] w-full rounded-[4px] border border-[#E2E4E9] bg-white px-3 font-dmsans text-sm text-[#0C1F3F] outline-none transition placeholder:text-[#9AA0A8] focus:border-[#0066CC] focus:ring-2 focus:ring-[#0066CC]/15";
+const INPUT_LOCKED =
+  "block h-[38px] w-full rounded-[4px] border border-[#E2E4E9] bg-[#FAFAFB] px-3 font-dmsans text-sm text-[#5F636A] outline-none";
+const INPUT_LOCKED_MONO =
+  "block h-[38px] w-full rounded-[4px] border border-[#E2E4E9] bg-[#FAFAFB] px-3 font-mono text-[13px] text-[#5F636A] outline-none";
+
+function Section({ children }: { children: ReactNode }) {
+  return <div className="rounded-[4px] border border-[#E2E4E9] bg-white p-6">{children}</div>;
+}
+function H2({ children }: { children: ReactNode }) {
+  return <h2 className="font-dmsans text-base font-semibold text-[#0C1F3F]">{children}</h2>;
+}
+function Desc({ children }: { children: ReactNode }) {
+  return <p className="font-dmsans text-[13px] leading-relaxed text-[#5F636A]">{children}</p>;
+}
+function FieldLabel({ children }: { children: ReactNode }) {
+  return <span className="mb-1.5 block font-dmsans text-[13px] font-medium text-[#0C1F3F]">{children}</span>;
+}
+
+function TextField({
+  label, value, onChange, locked, mono, type = "text", placeholder, autoComplete,
+}: {
+  label: string;
+  value: string;
+  onChange?: (e: { target: { value: string } }) => void;
+  locked?: boolean;
+  mono?: boolean;
+  type?: string;
+  placeholder?: string;
+  autoComplete?: string;
+}) {
+  return (
+    <label className="block">
+      <FieldLabel>{label}</FieldLabel>
+      <input
+        type={locked && type === "date" ? "text" : type}
+        value={value}
+        onChange={onChange}
+        readOnly={locked}
+        placeholder={placeholder}
+        autoComplete={autoComplete}
+        className={locked ? (mono ? INPUT_LOCKED_MONO : INPUT_LOCKED) : INPUT_EDIT}
+      />
+    </label>
+  );
+}
+
+function SelectField({
+  label, value, onChange, disabled, children,
+}: {
+  label: string;
+  value: string;
+  onChange: (e: { target: { value: string } }) => void;
+  disabled?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <label className="block">
+      <FieldLabel>{label}</FieldLabel>
+      <div className="relative">
+        <select
+          value={value}
+          onChange={onChange}
+          disabled={disabled}
+          className="block h-[38px] w-full appearance-none rounded-[4px] border border-[#E2E4E9] bg-white pl-3 pr-9 font-dmsans text-sm text-[#0C1F3F] outline-none transition focus:border-[#0066CC] disabled:opacity-60"
+        >
+          {children}
+        </select>
+        <svg viewBox="0 0 20 20" className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#5F636A]" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+          <path d="M6 8l4 4 4-4" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </div>
+    </label>
+  );
+}
+
+function titleCase(s: string): string {
+  return s ? s.charAt(0).toUpperCase() + s.slice(1).toLowerCase() : s;
+}
+function rolesLabel(roles: string[] | undefined): string {
+  const r = (roles ?? []).map(titleCase).filter(Boolean);
+  return r.length > 0 ? r.join(", ") : "Pilot";
+}
+
 export function Account() {
   const { user, mfaEnabled, setMfaEnabled, refreshUser } = useAuth();
   const [secret, setSecret] = useState<string | null>(null);
@@ -31,7 +129,7 @@ export function Account() {
   const [profileMsg, setProfileMsg] = useState<string | null>(null);
   const [savingProfile, setSavingProfile] = useState(false);
   // True once a flight has been logged: forename, surname and DOB are frozen
-  // server-side, and we mirror that in the UI as disabled inputs.
+  // server-side, and we mirror that in the UI as locked inputs.
   const [identityLocked, setIdentityLocked] = useState(false);
 
   const [mfaLogin, setMfaLogin] = useState(false);
@@ -141,164 +239,174 @@ export function Account() {
   }
 
   return (
-    <div className="mx-auto max-w-xl space-y-4">
-      <h1 className="text-xl font-semibold">Account</h1>
+    <div className="mx-auto max-w-3xl">
+      {/* Title row */}
+      <div className="mb-6 flex items-baseline justify-between gap-4">
+        <h1 className="font-archivo text-2xl font-bold tracking-[-0.02em] text-[#0C1F3F]">Account</h1>
+        <span className="flex-none font-mono text-[12px] text-[#5F636A]">
+          {user?.email} · {rolesLabel(user?.roles)}
+        </span>
+      </div>
 
-      <SubscriptionCard />
+      <div className="space-y-5">
+        <SubscriptionCard />
 
-      <Card>
-        <div className="mb-3 flex items-center justify-between">
-          <h2 className="font-medium">Profile</h2>
-          <span className="text-xs text-slate-500">{user?.email} &middot; {user?.roles.join(", ")}</span>
-        </div>
-        <form onSubmit={saveProfile} className="space-y-4">
-          {profileMsg && <p className="text-sm text-slate-600">{profileMsg}</p>}
-          <div className={`rounded-md border px-3 py-2 text-xs ${
-            identityLocked
-              ? "border-amber-200 bg-amber-50 text-amber-900"
-              : "border-slate-200 bg-slate-50 text-slate-600"
-          }`}>
-            <strong className="block font-semibold">
-              {identityLocked ? "Identity locked" : "Important: your identity will lock once you log a flight"}
-            </strong>
-            <span className="mt-0.5 block">
-              {identityLocked
-                ? "First name, last name and date of birth can no longer be changed because flights have been logged under this account. This protects the regulatory chain that ties every signed entry to a single physical person."
-                : "EASA logbook records must stay tied to one physical person. As soon as your first flight is logged, first name, last name and date of birth become permanent. Double-check them now."}
+        {/* Profile */}
+        <Section>
+          <div className="mb-4 flex items-center justify-between gap-4">
+            <H2>Profile</H2>
+            <span className="flex-none font-mono text-[12px] text-[#5F636A]">
+              {user?.email} · {rolesLabel(user?.roles)}
             </span>
           </div>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <Field
-              label="First name"
-              value={profile.firstName}
-              onChange={setP("firstName")}
-              disabled={identityLocked}
-            />
-            <Field
-              label="Last name"
-              value={profile.lastName}
-              onChange={setP("lastName")}
-              disabled={identityLocked}
-            />
-            <div className="sm:max-w-[14rem]">
-              <Field
-                label="Date of birth"
-                type="date"
-                value={profile.dateOfBirth}
-                onChange={setP("dateOfBirth")}
-                disabled={identityLocked}
+          <form onSubmit={saveProfile}>
+            {identityLocked ? (
+              <div className="mb-5 rounded-[4px] border border-[#F0DFB4] bg-[#FDF8EE] px-4 py-3">
+                <p className="font-dmsans text-[13px] font-semibold text-[#8A5A00]">Identity locked</p>
+                <p className="mt-0.5 font-dmsans text-[12px] leading-relaxed text-[#8A5A00]">
+                  First name, last name, and date of birth can no longer be changed because flights have
+                  been logged under this account. This protects the regulatory chain that ties every
+                  signed entry to a single physical person.
+                </p>
+              </div>
+            ) : (
+              <div className="mb-5 rounded-[4px] border border-[#E2E4E9] bg-[#F6F7F9] px-4 py-3">
+                <p className="font-dmsans text-[13px] font-semibold text-[#0C1F3F]">
+                  Your identity locks after the first flight
+                </p>
+                <p className="mt-0.5 font-dmsans text-[12px] leading-relaxed text-[#5F636A]">
+                  EASA logbook records must stay tied to one physical person. As soon as your first flight
+                  is logged, first name, last name, and date of birth become permanent. Double-check them
+                  now.
+                </p>
+              </div>
+            )}
+
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <TextField label="First name" value={profile.firstName} onChange={setP("firstName")} locked={identityLocked} autoComplete="off" />
+                <TextField label="Last name" value={profile.lastName} onChange={setP("lastName")} locked={identityLocked} autoComplete="off" />
+              </div>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <TextField label="Date of birth" type="date" value={profile.dateOfBirth} onChange={setP("dateOfBirth")} locked={identityLocked} mono />
+                <TextField label="Pilot licence number" value={profile.licenseNumber} onChange={setP("licenseNumber")} />
+              </div>
+              <StreetAutocomplete
+                label="Street and house number"
+                labelClassName="mb-1.5 block font-dmsans text-[13px] font-medium text-[#0C1F3F]"
+                inputClassName={INPUT_EDIT}
+                value={profile.addressStreet}
+                onChange={setP("addressStreet")}
+                onResolved={(a) =>
+                  setProfile((p) => ({
+                    ...p,
+                    addressStreet: a.street || p.addressStreet,
+                    addressZip: [a.zip, a.place].filter(Boolean).join(" ") || p.addressZip,
+                    addressCountry: a.country || p.addressCountry,
+                  }))
+                }
               />
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <TextField label="Postal code and city" value={profile.addressZip} onChange={setP("addressZip")} />
+                <TextField label="Country" value={profile.addressCountry} onChange={setP("addressCountry")} />
+              </div>
             </div>
-            <Field label="Pilot licence number" value={profile.licenseNumber} onChange={setP("licenseNumber")} />
-          </div>
-          <StreetAutocomplete
-            label="Street / no."
-            value={profile.addressStreet}
-            onChange={setP("addressStreet")}
-            onResolved={(a) =>
-              setProfile((p) => ({
-                ...p,
-                addressStreet: a.street || p.addressStreet,
-                addressZip: [a.zip, a.place].filter(Boolean).join(" ") || p.addressZip,
-                addressCountry: a.country || p.addressCountry,
-              }))
-            }
-          />
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <Field label="ZIP / place" value={profile.addressZip} onChange={setP("addressZip")} />
-            <Field label="Country" value={profile.addressCountry} onChange={setP("addressCountry")} />
-          </div>
-          <div className="rounded-md bg-slate-50 p-3">
-            <p className="mb-2 text-xs text-slate-500">
-              Enter a certificate number to be able to countersign in that capacity. The number is
-              recorded on every sign-off you make.
-            </p>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Field label="Instructor certificate (FI, CRI, ...)" value={profile.instructorCertificate} onChange={setP("instructorCertificate")} />
-              <Field label="Examiner certificate (FE, ...)" value={profile.examinerCertificate} onChange={setP("examinerCertificate")} />
+
+            {/* Countersignature credentials */}
+            <div className="mt-5 rounded-[4px] border border-[#E2E4E9] bg-[#FAFAFB] p-4">
+              <p className="mb-3 font-dmsans text-[12px] leading-relaxed text-[#5F636A]">
+                Enter a certificate number to countersign entries in that capacity. The number is recorded
+                on every sign-off you make.
+              </p>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <TextField label="Instructor certificate (FI, CRI, IRI)" value={profile.instructorCertificate} onChange={setP("instructorCertificate")} />
+                <TextField label="Examiner certificate (FE, CRE, IRE)" value={profile.examinerCertificate} onChange={setP("examinerCertificate")} />
+              </div>
             </div>
-          </div>
-          <Button type="submit" disabled={savingProfile}>
-            {savingProfile ? "Saving..." : "Save profile"}
-          </Button>
-        </form>
-      </Card>
 
-      <Card>
-        <h2 className="mb-1 font-medium">Export settings</h2>
-        <p className="mb-3 text-sm text-slate-500">
-          Choose the paper size for your logbook PDF. Both render the EASA grid in landscape.
-        </p>
-        <div className="max-w-xs">
-          <Select
-            label="Paper size"
-            value={profile.paperSize}
-            disabled={savingPaper}
-            onChange={(e) => savePaper(e.target.value === "LETTER" ? "LETTER" : "A4")}
-          >
-            <option value="A4">A4 (landscape)</option>
-            <option value="LETTER">US Letter (landscape)</option>
-          </Select>
-        </div>
-        {paperMsg && <p className="mt-2 text-sm text-slate-600">{paperMsg}</p>}
-      </Card>
-
-      <ImportTokensCard />
-
-      <BiometricCard />
-
-      <Card>
-        <h2 className="mb-1 font-medium">Two-factor authentication</h2>
-        <p className="mb-3 text-sm text-slate-500">
-          Required to countersign entries. Add the key to an authenticator app, then confirm a code.
-        </p>
-        {error && <Alert>{error}</Alert>}
-
-        {mfaEnabled ? (
-          <div className="space-y-3">
-            <p className="text-sm text-emerald-700">Two-factor authentication is enabled.</p>
-            <label className="flex items-center gap-2 text-sm text-slate-700">
-              <input
-                type="checkbox"
-                checked={mfaLogin}
-                disabled={savingMfaLogin}
-                onChange={(e) => toggleMfaLogin(e.target.checked)}
-              />
-              Also require a code when I sign in (not just when signing entries)
-            </label>
-          </div>
-        ) : !secret ? (
-          <Button onClick={startSetup} disabled={busy}>
-            {busy ? "Starting..." : "Set up MFA"}
-          </Button>
-        ) : (
-          <form onSubmit={activate} className="space-y-3">
-            {qr && <img src={qr} alt="Authenticator QR code" className="rounded border" />}
-            <p className="text-xs text-slate-500">
-              Or enter this key manually: <code className="break-all">{secret}</code>
-            </p>
-            <Field
-              label="6-digit code from your app"
-              value={code}
-              onChange={(e) => setCode(e.target.value)}
-              inputMode="numeric"
-              required
-            />
-            <Button type="submit" disabled={busy}>
-              {busy ? "Verifying..." : "Activate"}
-            </Button>
+            <div className="mt-5 flex items-center gap-3">
+              <button type="submit" className={PRIMARY_BTN} disabled={savingProfile}>
+                {savingProfile ? "Saving..." : "Save profile"}
+              </button>
+              {profileMsg && <span className="font-dmsans text-[13px] text-[#5F636A]">{profileMsg}</span>}
+            </div>
           </form>
-        )}
-      </Card>
+        </Section>
+
+        {/* Export settings */}
+        <Section>
+          <H2>Export settings</H2>
+          <div className="mt-1">
+            <Desc>Choose the paper size for your logbook PDF. Both render the EASA FCL.050 grid in landscape.</Desc>
+          </div>
+          <div className="mt-3.5 max-w-xs">
+            <SelectField
+              label="Paper size"
+              value={profile.paperSize}
+              disabled={savingPaper}
+              onChange={(e) => savePaper(e.target.value === "LETTER" ? "LETTER" : "A4")}
+            >
+              <option value="A4">A4 (landscape)</option>
+              <option value="LETTER">US Letter (landscape)</option>
+            </SelectField>
+          </div>
+          {paperMsg && <p className="mt-2 font-dmsans text-[13px] text-[#5F636A]">{paperMsg}</p>}
+        </Section>
+
+        <ImportTokensCard />
+
+        <BiometricCard />
+
+        {/* Two-factor authentication */}
+        <Section>
+          <H2>Two-factor authentication</H2>
+          <div className="mt-1">
+            <Desc>Required to countersign flight entries. Add the setup key to an authenticator app and confirm with a 6-digit code.</Desc>
+          </div>
+          {error && <div className="mt-3"><Alert>{error}</Alert></div>}
+
+          {mfaEnabled ? (
+            <div className="mt-3.5 space-y-3">
+              <p className="font-mono text-[12px] text-[#0E7C5B]">Two-factor authentication is enabled.</p>
+              <label className="flex items-center gap-2 font-dmsans text-[13px] text-[#0C1F3F]">
+                <input
+                  type="checkbox"
+                  className="h-[15px] w-[15px] rounded-[4px] border border-[#C8CCD4] accent-[#0C1F3F]"
+                  checked={mfaLogin}
+                  disabled={savingMfaLogin}
+                  onChange={(e) => toggleMfaLogin(e.target.checked)}
+                />
+                Also require a code when I sign in, not just when signing entries
+              </label>
+            </div>
+          ) : !secret ? (
+            <div className="mt-3.5">
+              <button type="button" className={PRIMARY_BTN} onClick={startSetup} disabled={busy}>
+                {busy ? "Starting..." : "Set up MFA"}
+              </button>
+            </div>
+          ) : (
+            <form onSubmit={activate} className="mt-3.5 space-y-3">
+              {qr && <img src={qr} alt="Authenticator QR code" className="rounded-[4px] border border-[#E2E4E9]" />}
+              <p className="font-dmsans text-[12px] text-[#5F636A]">
+                Or enter this key manually: <code className="break-all font-mono text-[#0C1F3F]">{secret}</code>
+              </p>
+              <div className="max-w-xs">
+                <TextField label="6-digit code from your app" value={code} onChange={(e) => setCode(e.target.value)} />
+              </div>
+              <button type="submit" className={PRIMARY_BTN} disabled={busy}>
+                {busy ? "Verifying..." : "Activate"}
+              </button>
+            </form>
+          )}
+        </Section>
+      </div>
     </div>
   );
 }
 
-/**
- * Personal access tokens for the Import API. A pilot creates one for each
- * external system (one per flight school is the usual pattern), and the secret
- * is shown once on the screen — there is no way to recover it afterwards.
- */
+/* ---- Import tokens ---- */
+
 type SrcTz = api.ImportTokenSourceTz;
 type DstTz = api.ImportTokenStoreTz;
 type TmgF = api.ImportTokenTmgFiling;
@@ -315,67 +423,25 @@ const DEFAULT_PREFS: TokenPrefsState = {
   tmgCategory: "AEROPLANE",
 };
 
-function TimeZoneRadio({
-  legend,
-  hint,
-  value,
-  onChange,
-  disabled,
-}: {
-  legend: string;
-  hint: string;
-  value: SrcTz | DstTz;
-  onChange: (v: "UTC" | "LOCAL") => void;
-  disabled?: boolean;
-}) {
+function RadioFieldset({
+  legend, children,
+}: { legend: string; children: ReactNode }) {
   return (
-    <fieldset className="rounded-md border border-slate-200 p-3">
-      <legend className="px-1 text-xs font-medium uppercase tracking-wide text-slate-500">{legend}</legend>
-      <div className="space-y-1 text-sm">
-        <label className="flex items-start gap-2">
-          <input type="radio" className="mt-1" checked={value === "UTC"}
-                 onChange={() => onChange("UTC")} disabled={disabled} />
-          <span>UTC</span>
-        </label>
-        <label className="flex items-start gap-2">
-          <input type="radio" className="mt-1" checked={value === "LOCAL"}
-                 onChange={() => onChange("LOCAL")} disabled={disabled} />
-          <span>Local time</span>
-        </label>
-      </div>
-      <p className="mt-2 text-xs text-slate-500">{hint}</p>
+    <fieldset className="rounded-[4px] border border-[#E2E4E9] p-3">
+      <legend className="px-1 font-dmsans text-[12px] font-medium text-[#5F636A]">{legend}</legend>
+      <div className="space-y-1 font-dmsans text-sm text-[#0C1F3F]">{children}</div>
     </fieldset>
   );
 }
 
-function TmgRadio({
-  value,
-  onChange,
-  disabled,
-}: {
-  value: TmgF;
-  onChange: (v: TmgF) => void;
-  disabled?: boolean;
-}) {
+function RadioRow({
+  checked, onChange, disabled, children,
+}: { checked: boolean; onChange: () => void; disabled?: boolean; children: ReactNode }) {
   return (
-    <fieldset className="rounded-md border border-slate-200 p-3">
-      <legend className="px-1 text-xs font-medium uppercase tracking-wide text-slate-500">TMG aircraft</legend>
-      <div className="space-y-1 text-sm">
-        <label className="flex items-start gap-2">
-          <input type="radio" className="mt-1" checked={value === "AEROPLANE"}
-                 onChange={() => onChange("AEROPLANE")} disabled={disabled} />
-          <span>Log under Aeroplane</span>
-        </label>
-        <label className="flex items-start gap-2">
-          <input type="radio" className="mt-1" checked={value === "SAILPLANE"}
-                 onChange={() => onChange("SAILPLANE")} disabled={disabled} />
-          <span>Log under Sailplane</span>
-        </label>
-      </div>
-      <p className="mt-2 text-xs text-slate-500">
-        Touring motor gliders. Regulatory choice — match how you log your other TMG flights so totals line up.
-      </p>
-    </fieldset>
+    <label className="flex items-start gap-2">
+      <input type="radio" className="mt-1 accent-[#0066CC]" checked={checked} onChange={onChange} disabled={disabled} />
+      <span>{children}</span>
+    </label>
   );
 }
 
@@ -475,26 +541,27 @@ function ImportTokensCard() {
   const revoked = tokens.filter((t) => t.revokedAt);
 
   return (
-    <Card>
-      <h2 className="mb-1 font-medium">Import tokens</h2>
-      <p className="mb-3 text-sm text-slate-500">
-        Hand a token to an external system (your flight school's logbook software, for example) so it
-        can append flights to your logbook. Tokens are write-only and bound to your account; they
-        cannot sign, read, or change anything else.
-      </p>
-      {error && <Alert>{error}</Alert>}
+    <Section>
+      <H2>Import tokens</H2>
+      <div className="mt-1">
+        <Desc>
+          Create a write-only token for an external system, such as your flight school platform, so it can
+          append completed flights to your logbook. Tokens cannot sign, read, or modify existing entries.
+        </Desc>
+      </div>
+      {error && <div className="mt-3"><Alert>{error}</Alert></div>}
 
       {newSecret && (
-        <div className="mb-3 rounded-md border border-emerald-200 bg-emerald-50 p-3">
-          <p className="text-sm font-medium text-emerald-900">Token created &mdash; copy it now</p>
-          <p className="mt-0.5 text-xs text-emerald-800">
+        <div className="mt-3.5 rounded-[4px] border border-[#BCE3D6] bg-[#EFF8F5] p-3">
+          <p className="font-dmsans text-[13px] font-semibold text-[#0E7C5B]">Token created. Copy it now.</p>
+          <p className="mt-0.5 font-dmsans text-[12px] text-[#0E7C5B]">
             This is the only time the full secret is shown. Paste it into <strong>{newSecret.name}</strong>'s
             settings before closing this notice.
           </p>
-          <code className="mt-2 block break-all rounded bg-white px-2 py-1 text-xs">{newSecret.token}</code>
+          <code className="mt-2 block break-all rounded-[4px] bg-white px-2 py-1 font-mono text-xs text-[#0C1F3F]">{newSecret.token}</code>
           <button
             type="button"
-            className="mt-2 text-xs font-medium text-emerald-900 underline"
+            className="mt-2 font-dmsans text-[12px] font-medium text-[#0E7C5B] underline"
             onClick={() => setNewSecret(null)}
           >
             I have copied it, hide this
@@ -503,74 +570,66 @@ function ImportTokensCard() {
       )}
 
       {!creatorOpen ? (
-        <div className="mb-3">
-          <Button type="button" onClick={() => setCreatorOpen(true)}>
+        <div className="mt-3.5">
+          <button type="button" className={PRIMARY_BTN} onClick={() => setCreatorOpen(true)}>
             Create token
-          </Button>
+          </button>
         </div>
       ) : (
-        <form onSubmit={create} className="mb-3 space-y-3 rounded-md border border-slate-200 p-3">
-          <Field
-            label="Token name"
-            placeholder="e.g. Aero-Club logbook"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            disabled={creating}
-          />
-          <div className="grid gap-3 md:grid-cols-3">
-            <TimeZoneRadio
-              legend="Source time format"
-              hint="What the external system sends. Most modern school systems send UTC."
-              value={prefs.sourceTimeZone}
-              onChange={(v) => setPrefs((p) => ({ ...p, sourceTimeZone: v }))}
-              disabled={creating}
-            />
-            <TimeZoneRadio
-              legend="Store as"
-              hint="What appears in your logbook. UTC is the regulatory norm; local time is common at gliding clubs."
-              value={prefs.storeTimeZone}
-              onChange={(v) => setPrefs((p) => ({ ...p, storeTimeZone: v }))}
-              disabled={creating}
-            />
-            <TmgRadio
-              value={prefs.tmgCategory}
-              onChange={(v) => setPrefs((p) => ({ ...p, tmgCategory: v }))}
-              disabled={creating}
-            />
+        <form onSubmit={create} className="mt-3.5 space-y-3 rounded-[4px] border border-[#E2E4E9] p-3">
+          <div className="max-w-md">
+            <TextField label="Token name" placeholder="e.g. Aero-Club logbook" value={name} onChange={(e) => setName(e.target.value)} />
           </div>
-          <div className="flex justify-end gap-2">
+          <div className="grid gap-3 md:grid-cols-3">
+            <RadioFieldset legend="Source time format">
+              <RadioRow checked={prefs.sourceTimeZone === "UTC"} onChange={() => setPrefs((p) => ({ ...p, sourceTimeZone: "UTC" }))} disabled={creating}>UTC</RadioRow>
+              <RadioRow checked={prefs.sourceTimeZone === "LOCAL"} onChange={() => setPrefs((p) => ({ ...p, sourceTimeZone: "LOCAL" }))} disabled={creating}>Local time</RadioRow>
+              <p className="mt-2 font-dmsans text-[12px] text-[#5F636A]">What the external system sends. Most modern school systems send UTC.</p>
+            </RadioFieldset>
+            <RadioFieldset legend="Store as">
+              <RadioRow checked={prefs.storeTimeZone === "UTC"} onChange={() => setPrefs((p) => ({ ...p, storeTimeZone: "UTC" }))} disabled={creating}>UTC</RadioRow>
+              <RadioRow checked={prefs.storeTimeZone === "LOCAL"} onChange={() => setPrefs((p) => ({ ...p, storeTimeZone: "LOCAL" }))} disabled={creating}>Local time</RadioRow>
+              <p className="mt-2 font-dmsans text-[12px] text-[#5F636A]">What appears in your logbook. UTC is the regulatory norm; local time is common at gliding clubs.</p>
+            </RadioFieldset>
+            <RadioFieldset legend="TMG aircraft">
+              <RadioRow checked={prefs.tmgCategory === "AEROPLANE"} onChange={() => setPrefs((p) => ({ ...p, tmgCategory: "AEROPLANE" }))} disabled={creating}>Log under Aeroplane</RadioRow>
+              <RadioRow checked={prefs.tmgCategory === "SAILPLANE"} onChange={() => setPrefs((p) => ({ ...p, tmgCategory: "SAILPLANE" }))} disabled={creating}>Log under Sailplane</RadioRow>
+              <p className="mt-2 font-dmsans text-[12px] text-[#5F636A]">Touring motor gliders. Match how you log your other TMG flights so totals line up.</p>
+            </RadioFieldset>
+          </div>
+          <div className="flex items-center justify-end gap-3">
             <button
               type="button"
-              className="text-sm font-medium text-slate-500 hover:underline"
+              className="font-dmsans text-[13px] font-medium text-[#5F636A] hover:underline"
               onClick={() => { setCreatorOpen(false); setName(""); setPrefs(DEFAULT_PREFS); }}
               disabled={creating}
             >
               Cancel
             </button>
-            <Button type="submit" disabled={creating || !name.trim()}>
+            <button type="submit" className={PRIMARY_BTN} disabled={creating || !name.trim()}>
               {creating ? "Generating..." : "Generate token"}
-            </Button>
+            </button>
           </div>
-          <p className="text-xs text-slate-500">
-            Scope is fixed to <code>entries:append</code> &mdash; tokens cannot sign, read, or edit anything else.
+          <p className="font-dmsans text-[12px] text-[#5F636A]">
+            Scope is fixed to <code className="font-mono text-[#0C1F3F]">entries:append</code>. Tokens cannot sign, read, or edit anything else.
           </p>
         </form>
       )}
 
       {loading ? (
-        <p className="text-sm text-slate-500">Loading...</p>
+        <p className="mt-3.5 font-dmsans text-[13px] text-[#5F636A]">Loading...</p>
       ) : active.length === 0 && revoked.length === 0 ? (
-        <p className="text-sm text-slate-500">You don't have any import tokens yet.</p>
+        <p className="mt-3.5 font-dmsans text-[13px] text-[#5F636A]">No active import tokens.</p>
       ) : (
-        <div className="overflow-hidden rounded border border-slate-200">
-          <table className="w-full text-sm">
-            <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
-              <tr>
-                <th className="px-3 py-2 text-left">Name</th>
-                <th className="px-3 py-2 text-left">Token</th>
-                <th className="px-3 py-2 text-left">Settings</th>
-                <th className="px-3 py-2 text-left">Last used</th>
-                <th className="px-3 py-2 text-right">Status</th>
+        <div className="mt-3.5 overflow-x-auto rounded-[4px] border border-[#E2E4E9]">
+          <table className="w-full min-w-[620px] text-sm">
+            <thead className="bg-[#FAFAFB]">
+              <tr className="border-b border-[#E2E4E9] text-left font-dmsans text-[12px] font-medium text-[#5F636A]">
+                <th className="px-3 py-2.5">Name</th>
+                <th className="px-3 py-2.5">Token</th>
+                <th className="px-3 py-2.5">Settings</th>
+                <th className="px-3 py-2.5">Last used</th>
+                <th className="px-3 py-2.5 text-right">Status</th>
               </tr>
             </thead>
             <tbody>
@@ -578,27 +637,27 @@ function ImportTokensCard() {
                 const editing = editingId === t.id && editDraft;
                 return (
                   <Fragment key={t.id}>
-                    <tr className="border-t border-slate-100">
-                      <td className="px-3 py-2 font-medium text-slate-700">{t.name}</td>
-                      <td className="px-3 py-2"><code className="text-xs">{t.tokenPrefix}...</code></td>
-                      <td className="px-3 py-2">
+                    <tr className="border-t border-[#E2E4E9]">
+                      <td className="px-3 py-2.5 font-dmsans font-medium text-[#0C1F3F]">{t.name}</td>
+                      <td className="px-3 py-2.5"><code className="font-mono text-xs text-[#5F636A]">{t.tokenPrefix}...</code></td>
+                      <td className="px-3 py-2.5">
                         <div className="flex flex-wrap gap-1">
                           {prefChips(t).map((chip) => (
-                            <span key={chip} className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600">{chip}</span>
+                            <span key={chip} className="inline-flex items-center rounded-[4px] border border-[#E2E4E9] bg-[#F6F7F9] px-2 py-0.5 font-mono text-[11px] text-[#5F636A]">{chip}</span>
                           ))}
                         </div>
                       </td>
-                      <td className="px-3 py-2 text-slate-500">
+                      <td className="px-3 py-2.5 font-dmsans text-[#5F636A]">
                         {t.lastUsedAt ? new Date(t.lastUsedAt).toLocaleString() : "never"}
                       </td>
-                      <td className="px-3 py-2 text-right">
+                      <td className="px-3 py-2.5 text-right">
                         {t.revokedAt ? (
-                          <span className="text-xs text-slate-400">revoked</span>
+                          <span className="font-mono text-[11px] text-[#9AA0A8]">Revoked</span>
                         ) : (
                           <div className="flex justify-end gap-3">
                             <button
                               type="button"
-                              className="text-xs font-medium text-sky-700 hover:underline disabled:opacity-50"
+                              className="font-dmsans text-[12px] font-medium text-[#0066CC] hover:underline disabled:opacity-50"
                               onClick={() => beginEdit(t)}
                               disabled={editingId === t.id}
                             >
@@ -606,7 +665,7 @@ function ImportTokensCard() {
                             </button>
                             <button
                               type="button"
-                              className="text-xs font-medium text-rose-700 hover:underline disabled:opacity-50"
+                              className="font-dmsans text-[12px] font-medium text-[#B42318] hover:underline disabled:opacity-50"
                               onClick={() => revoke(t.id, t.name)}
                               disabled={revokingId === t.id}
                             >
@@ -617,44 +676,37 @@ function ImportTokensCard() {
                       </td>
                     </tr>
                     {editing && (
-                      <tr className="border-t border-slate-100 bg-slate-50">
+                      <tr className="border-t border-[#E2E4E9] bg-[#FAFAFB]">
                         <td colSpan={5} className="px-3 py-3">
                           <div className="grid gap-3 md:grid-cols-3">
-                            <TimeZoneRadio
-                              legend="Source time format"
-                              hint="What the external system sends."
-                              value={editDraft!.sourceTimeZone}
-                              onChange={(v) => setEditDraft((d) => d && ({ ...d, sourceTimeZone: v }))}
-                              disabled={savingEdit}
-                            />
-                            <TimeZoneRadio
-                              legend="Store as"
-                              hint="What appears in your logbook."
-                              value={editDraft!.storeTimeZone}
-                              onChange={(v) => setEditDraft((d) => d && ({ ...d, storeTimeZone: v }))}
-                              disabled={savingEdit}
-                            />
-                            <TmgRadio
-                              value={editDraft!.tmgCategory}
-                              onChange={(v) => setEditDraft((d) => d && ({ ...d, tmgCategory: v }))}
-                              disabled={savingEdit}
-                            />
+                            <RadioFieldset legend="Source time format">
+                              <RadioRow checked={editDraft!.sourceTimeZone === "UTC"} onChange={() => setEditDraft((d) => d && ({ ...d, sourceTimeZone: "UTC" }))} disabled={savingEdit}>UTC</RadioRow>
+                              <RadioRow checked={editDraft!.sourceTimeZone === "LOCAL"} onChange={() => setEditDraft((d) => d && ({ ...d, sourceTimeZone: "LOCAL" }))} disabled={savingEdit}>Local time</RadioRow>
+                            </RadioFieldset>
+                            <RadioFieldset legend="Store as">
+                              <RadioRow checked={editDraft!.storeTimeZone === "UTC"} onChange={() => setEditDraft((d) => d && ({ ...d, storeTimeZone: "UTC" }))} disabled={savingEdit}>UTC</RadioRow>
+                              <RadioRow checked={editDraft!.storeTimeZone === "LOCAL"} onChange={() => setEditDraft((d) => d && ({ ...d, storeTimeZone: "LOCAL" }))} disabled={savingEdit}>Local time</RadioRow>
+                            </RadioFieldset>
+                            <RadioFieldset legend="TMG aircraft">
+                              <RadioRow checked={editDraft!.tmgCategory === "AEROPLANE"} onChange={() => setEditDraft((d) => d && ({ ...d, tmgCategory: "AEROPLANE" }))} disabled={savingEdit}>Log under Aeroplane</RadioRow>
+                              <RadioRow checked={editDraft!.tmgCategory === "SAILPLANE"} onChange={() => setEditDraft((d) => d && ({ ...d, tmgCategory: "SAILPLANE" }))} disabled={savingEdit}>Log under Sailplane</RadioRow>
+                            </RadioFieldset>
                           </div>
-                          <div className="mt-3 flex justify-end gap-2">
+                          <div className="mt-3 flex items-center justify-end gap-3">
                             <button
                               type="button"
-                              className="text-sm font-medium text-slate-500 hover:underline"
+                              className="font-dmsans text-[13px] font-medium text-[#5F636A] hover:underline"
                               onClick={() => { setEditingId(null); setEditDraft(null); }}
                               disabled={savingEdit}
                             >
                               Cancel
                             </button>
-                            <Button type="button" onClick={() => saveEdit(t.id)} disabled={savingEdit}>
+                            <button type="button" className={PRIMARY_BTN} onClick={() => saveEdit(t.id)} disabled={savingEdit}>
                               {savingEdit ? "Saving..." : "Save"}
-                            </Button>
+                            </button>
                           </div>
-                          <p className="mt-2 text-xs text-slate-500">
-                            Changes apply to <strong>future</strong> imports through this token. Entries already in your logbook are not modified.
+                          <p className="mt-2 font-dmsans text-[12px] text-[#5F636A]">
+                            Changes apply to future imports through this token. Entries already in your logbook are not modified.
                           </p>
                         </td>
                       </tr>
@@ -667,34 +719,31 @@ function ImportTokensCard() {
         </div>
       )}
 
-      <p className="mt-3 text-xs text-slate-500">
-        For the request shape and field mapping, see <code>docs/api-import-v1.md</code> in the
-        Airdesklogger repository, or the OpenAPI spec in <code>docs/openapi-import-v1.yaml</code>.
+      <p className="mt-3 font-dmsans text-[12px] text-[#5F636A]">
+        For payload format and field mapping, view the{" "}
+        <a href={IMPORT_GUIDE_URL} target="_blank" rel="noreferrer" className="text-[#0066CC] hover:underline">API import guide</a>{" "}
+        or <a href={OPENAPI_URL} target="_blank" rel="noreferrer" className="text-[#0066CC] hover:underline">OpenAPI specification</a>.
       </p>
-    </Card>
+    </Section>
   );
 }
 
-/**
- * Subscription card on the Account page. Shows the current plan state, the
- * next charge date, and (for any state that has a Stripe customer behind
- * it) a button that opens the Stripe-hosted Customer Portal where the
- * holder can change card, see invoices, or cancel. New / trial accounts
- * see a one-button Subscribe CTA that opens Stripe Checkout.
- */
+/* ---- Subscription ---- */
+
 function SubscriptionCard() {
   const { profile, refreshProfile } = useAuth();
   const sub = profile?.subscription;
   const [busy, setBusy] = useState<"checkout" | "portal" | "sync" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [plan, setPlan] = useState<"monthly" | "annual">("monthly");
 
   if (!sub) return null;
 
-  async function openCheckout() {
+  async function openCheckout(cadence: "monthly" | "annual") {
     setError(null);
     setBusy("checkout");
     try {
-      const { url } = await api.startCheckout();
+      const { url } = await api.startCheckout(cadence);
       window.location.href = url;
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not open checkout.");
@@ -715,8 +764,6 @@ function SubscriptionCard() {
   }
 
   // Pull the current state straight from Stripe, independent of the webhook.
-  // Covers a payment that went through while the webhook was delayed or not
-  // yet configured.
   async function refreshFromStripe() {
     setError(null);
     setBusy("sync");
@@ -730,80 +777,88 @@ function SubscriptionCard() {
     }
   }
 
-  const labels: Record<api.SubscriptionState, { title: string; tone: string; }> = {
-    trialing:  { title: "Trial",                tone: "bg-amber-100 text-amber-800"   },
-    active:    { title: "Active",               tone: "bg-emerald-100 text-emerald-800" },
-    past_due:  { title: "Payment failed",       tone: "bg-amber-100 text-amber-900"   },
-    cancelled: { title: "Cancelled",            tone: "bg-slate-100 text-slate-700"   },
-    read_only: { title: "Read-only",            tone: "bg-rose-100 text-rose-800"     },
+  const badges: Record<api.SubscriptionState, { title: string; cls: string }> = {
+    trialing:  { title: "Trial",          cls: "border-[#F0DFB4] bg-[#FDF8EE] text-[#8A5A00]" },
+    active:    { title: "Active",         cls: "border-[#BCE3D6] bg-[#EFF8F5] text-[#0E7C5B]" },
+    past_due:  { title: "Payment failed", cls: "border-[#F0DFB4] bg-[#FDF8EE] text-[#8A5A00]" },
+    cancelled: { title: "Cancelled",      cls: "border-[#E2E4E9] bg-[#F6F7F9] text-[#5F636A]" },
+    read_only: { title: "Read-only",      cls: "border-[#FECDCA] bg-[#FEF3F2] text-[#B42318]" },
   };
-  const l = labels[sub.state];
+  const b = badges[sub.state];
 
   return (
-    <Card>
-      <div className="flex flex-wrap items-start justify-between gap-3">
+    <Section>
+      <div className="flex items-center justify-between gap-4">
         <div>
-          <h2 className="font-medium">Subscription</h2>
-          <p className="text-xs text-slate-500">Single plan · CHF 5.99 / month · cancel anytime</p>
+          <H2>Subscription</H2>
+          <p className="mt-0.5 font-dmsans text-[13px] text-[#5F636A]">CHF 5.99 / month or CHF 59 / year · Cancel anytime</p>
         </div>
-        <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${l.tone}`}>{l.title}</span>
+        <span className={`inline-flex flex-none items-center rounded-[4px] border px-2 py-0.5 font-mono text-[11px] font-medium ${b.cls}`}>{b.title}</span>
       </div>
 
       {error && <div className="mt-3"><Alert>{error}</Alert></div>}
 
-      <dl className="mt-4 grid grid-cols-2 gap-y-2 text-sm">
-        {sub.state === "trialing" && sub.trialEndsAt && (
-          <>
-            <dt className="text-slate-500">Trial ends</dt>
-            <dd className="text-right tabular-nums">{sub.trialEndsAt.slice(0, 10)}</dd>
-          </>
-        )}
-        {sub.subscriptionPeriodEnd && (sub.state === "active" || sub.state === "cancelled" || sub.state === "past_due") && (
-          <>
-            <dt className="text-slate-500">{sub.state === "cancelled" ? "Access until" : "Next charge"}</dt>
-            <dd className="text-right tabular-nums">{sub.subscriptionPeriodEnd.slice(0, 10)}</dd>
-          </>
-        )}
-      </dl>
+      {(sub.state === "trialing" && sub.trialEndsAt) || (sub.subscriptionPeriodEnd && (sub.state === "active" || sub.state === "cancelled" || sub.state === "past_due")) ? (
+        <dl className="mt-4 grid max-w-xs grid-cols-2 gap-y-2 font-dmsans text-[13px]">
+          {sub.state === "trialing" && sub.trialEndsAt && (
+            <>
+              <dt className="text-[#5F636A]">Trial ends</dt>
+              <dd className="text-right font-mono tabular-nums text-[#0C1F3F]">{sub.trialEndsAt.slice(0, 10)}</dd>
+            </>
+          )}
+          {sub.subscriptionPeriodEnd && (sub.state === "active" || sub.state === "cancelled" || sub.state === "past_due") && (
+            <>
+              <dt className="text-[#5F636A]">{sub.state === "cancelled" ? "Access until" : "Next charge"}</dt>
+              <dd className="text-right font-mono tabular-nums text-[#0C1F3F]">{sub.subscriptionPeriodEnd.slice(0, 10)}</dd>
+            </>
+          )}
+        </dl>
+      ) : null}
 
-      <div className="mt-4 flex flex-wrap gap-2">
-        {(sub.state === "trialing" || sub.state === "read_only" || sub.state === "cancelled" || sub.state === "past_due") && (
-          <Button onClick={openCheckout} disabled={busy !== null}>
-            {busy === "checkout"
-              ? "Opening checkout..."
-              : sub.state === "cancelled" ? "Resume — CHF 5.99 / mo"
-              : sub.state === "past_due" ? "Update payment"
-              : "Subscribe — CHF 5.99 / mo"}
-          </Button>
-        )}
-        {(sub.state === "active" || sub.state === "past_due" || sub.state === "cancelled") && (
+      {(sub.state === "trialing" || sub.state === "read_only" || sub.state === "cancelled") && (
+        <div className="mt-4 inline-flex rounded-[4px] border border-[#E2E4E9] bg-[#F6F7F9] p-0.5 font-dmsans text-[12px] font-medium">
           <button
             type="button"
-            onClick={openPortal}
-            disabled={busy !== null}
-            className="rounded-md border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+            onClick={() => setPlan("monthly")}
+            className={`rounded-[4px] px-3 py-1 ${plan === "monthly" ? "bg-white text-[#0C1F3F]" : "text-[#5F636A] hover:text-[#0C1F3F]"}`}
           >
+            Monthly · CHF 5.99
+          </button>
+          <button
+            type="button"
+            onClick={() => setPlan("annual")}
+            className={`flex items-center gap-1.5 rounded-[4px] px-3 py-1 ${plan === "annual" ? "bg-white text-[#0C1F3F]" : "text-[#5F636A] hover:text-[#0C1F3F]"}`}
+          >
+            Yearly · CHF 59
+            <span className="rounded-[4px] border border-[#BCE3D6] bg-[#EFF8F5] px-1.5 py-0.5 text-[10px] font-semibold text-[#0E7C5B]">2 months free</span>
+          </button>
+        </div>
+      )}
+
+      <div className="mt-4 flex flex-wrap items-center gap-3">
+        {(sub.state === "trialing" || sub.state === "read_only" || sub.state === "cancelled" || sub.state === "past_due") && (
+          <button type="button" className={PRIMARY_BTN} onClick={() => openCheckout(sub.state === "past_due" ? "monthly" : plan)} disabled={busy !== null}>
+            {busy === "checkout"
+              ? "Opening checkout..."
+              : sub.state === "past_due" ? "Update payment"
+              : `${sub.state === "cancelled" ? "Resume" : "Subscribe"} · ${plan === "annual" ? "CHF 59 / yr" : "CHF 5.99 / mo"}`}
+          </button>
+        )}
+        {(sub.state === "active" || sub.state === "past_due" || sub.state === "cancelled") && (
+          <button type="button" className={SECONDARY_BTN} onClick={openPortal} disabled={busy !== null}>
             {busy === "portal" ? "Opening portal..." : "Manage payment / cancel"}
           </button>
         )}
-        <button
-          type="button"
-          onClick={refreshFromStripe}
-          disabled={busy !== null}
-          className="rounded-md px-3 py-1.5 text-sm font-medium text-slate-500 hover:text-slate-700 disabled:opacity-60"
-        >
+        <button type="button" className={LINK_BTN} onClick={refreshFromStripe} disabled={busy !== null}>
           {busy === "sync" ? "Refreshing..." : "Refresh status"}
         </button>
       </div>
-    </Card>
+    </Section>
   );
 }
 
-/**
- * Biometric unlock toggle (native app only). Hides itself on the web and on
- * devices without Face ID / Touch ID. Turning it on confirms with a live
- * biometric prompt so the holder knows it works before relying on it.
- */
+/* ---- Biometric unlock (native app only) ---- */
+
 function BiometricCard() {
   const { biometricEnabled, setBiometricEnabled } = useAuth();
   const [info, setInfo] = useState<{ available: boolean; label: string } | null>(null);
@@ -833,17 +888,25 @@ function BiometricCard() {
   }
 
   return (
-    <Card>
-      <h2 className="mb-1 font-medium">{info.label} unlock</h2>
-      <p className="mb-3 text-sm text-slate-500">
-        Require {info.label} to open the app on this device. Your session stays signed in; {info.label} just
-        unlocks it.
-      </p>
-      {err && <Alert>{err}</Alert>}
-      <label className="flex items-center gap-2 text-sm text-slate-700">
-        <input type="checkbox" checked={biometricEnabled} disabled={busy} onChange={(e) => void toggle(e.target.checked)} />
+    <Section>
+      <H2>{info.label} unlock</H2>
+      <div className="mt-1">
+        <Desc>
+          Require {info.label} to open the app on this device. Your session stays signed in; {info.label} just
+          unlocks it.
+        </Desc>
+      </div>
+      {err && <div className="mt-3"><Alert>{err}</Alert></div>}
+      <label className="mt-3.5 flex items-center gap-2 font-dmsans text-[13px] text-[#0C1F3F]">
+        <input
+          type="checkbox"
+          className="h-[15px] w-[15px] rounded-[4px] border border-[#C8CCD4] accent-[#0C1F3F]"
+          checked={biometricEnabled}
+          disabled={busy}
+          onChange={(e) => void toggle(e.target.checked)}
+        />
         Unlock with {info.label}
       </label>
-    </Card>
+    </Section>
   );
 }
