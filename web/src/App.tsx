@@ -142,7 +142,7 @@ function NavTabs() {
 function Shell({ children }: { children: ReactNode }) {
   const isNative = Capacitor.isNativePlatform();
   return (
-    <div className="min-h-screen bg-slate-100 text-ink">
+    <div className="min-h-screen bg-[#F6F7F9] text-ink">
       <header className="safe-top sticky top-0 z-20 border-b border-[#E2E4E9] bg-white">
         <div className="mx-auto flex h-[60px] max-w-6xl items-center justify-between px-6">
           <div className="flex h-full min-w-0 items-center gap-8">
@@ -160,7 +160,7 @@ function Shell({ children }: { children: ReactNode }) {
         <ClockSkewBanner />
         <SubscriptionBanner />
       </header>
-      <main className={`mx-auto max-w-6xl px-6 py-6 ${isNative ? "pb-28" : ""}`}>{children}</main>
+      <main className={`mx-auto max-w-6xl px-6 pt-8 ${isNative ? "pb-28" : "pb-16"}`}>{children}</main>
       {isNative && <BottomTabBar />}
     </div>
   );
