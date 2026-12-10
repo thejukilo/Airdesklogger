@@ -1,7 +1,8 @@
-import { useState, type FormEvent, type ReactNode, type ButtonHTMLAttributes } from "react";
+import { useState, useEffect, type FormEvent, type ReactNode, type ButtonHTMLAttributes } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth";
 import * as api from "../api";
+import { getBiometry } from "../lib/biometric";
 import { Alert, Field } from "../components/ui";
 import { Logo } from "../components/Logo";
 import { PasswordField } from "../components/PasswordField";
@@ -23,8 +24,18 @@ function SkyButton({ children, className = "", ...props }: { children: ReactNode
   );
 }
 
+/** Face ID / biometric glyph: a rounded viewfinder framing a simple face. */
+function FaceIdIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2" />
+      <path d="M9 10v1M15 10v1M12 9.5v3.5l-1 1M9.5 15.5a3.5 3.5 0 0 0 5 0" />
+    </svg>
+  );
+}
+
 export function Login() {
-  const { login, sessionExpired } = useAuth();
+  const { login, sessionExpired, biometricEnabled, biometricLogin, disableBiometric } = useAuth();
   const navigate = useNavigate();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -34,6 +45,46 @@ export function Login() {
   const [resendMsg, setResendMsg] = useState<string | null>(null);
   const [mfaStep, setMfaStep] = useState(false);
   const [code, setCode] = useState("");
+  const [bioLabel, setBioLabel] = useState<string | null>(null);
+
+  // Offer biometric sign-in only on a device that has it and is enrolled.
+  useEffect(() => {
+    if (!biometricEnabled) return;
+    let alive = true;
+    void getBiometry().then((b) => {
+      if (alive && b.available) setBioLabel(b.label);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [biometricEnabled]);
+
+  const canBiometric = Boolean(bioLabel) && biometricEnabled && !mfaStep;
+
+  async function onBiometric() {
+    setError(null);
+    setResendMsg(null);
+    setNeedsVerify(false);
+    setBusy(true);
+    try {
+      const ok = await biometricLogin();
+      if (ok) {
+        navigate("/");
+        return;
+      }
+      // On a dead/cleared device token, biometricEnabled flips false and the
+      // button hides itself; on a cancelled prompt it stays so the holder can
+      // retry. Either way, point them at the password form.
+      setError(`Could not sign in with ${bioLabel}. Enter your email and password, or try ${bioLabel} again.`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function useAnotherAccount() {
+    await disableBiometric();
+    setBioLabel(null);
+  }
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -102,6 +153,25 @@ export function Login() {
             </div>
           )}
 
+          {canBiometric && (
+            <div className="mb-6">
+              <button
+                type="button"
+                onClick={() => void onBiometric()}
+                disabled={busy}
+                className="flex w-full items-center justify-center gap-2.5 rounded-md border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-800 shadow-sm transition hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-sky-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <FaceIdIcon />
+                Sign in with {bioLabel}
+              </button>
+              <div className="my-6 flex items-center gap-3">
+                <span className="h-px flex-1 bg-slate-200" />
+                <span className="text-xs font-medium uppercase tracking-wider text-slate-400">or</span>
+                <span className="h-px flex-1 bg-slate-200" />
+              </div>
+            </div>
+          )}
+
           <form onSubmit={onSubmit} className="space-y-4">
             <Field label="Email address" type="email" value={email} onChange={(e) => setEmail(e.target.value)} disabled={mfaStep} required />
             <PasswordField value={password} onChange={(e) => setPassword(e.target.value)} disabled={mfaStep} />
@@ -131,6 +201,13 @@ export function Login() {
             No account?{" "}
             <Link to="/register" className="font-semibold text-sky-600 hover:text-sky-700 hover:underline">Create one</Link>
           </p>
+          {canBiometric && (
+            <p className="mt-4 text-center text-xs text-slate-400">
+              <button type="button" onClick={() => void useAnotherAccount()} className="hover:text-slate-600 hover:underline">
+                Use a different account
+              </button>
+            </p>
+          )}
         </div>
       </div>
 

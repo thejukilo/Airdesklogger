@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { hashPassword, verifyPassword } from "../src/auth/passwords.js";
-import { signSession, verifySession } from "../src/auth/tokens.js";
+import { signSession, verifySession, signRefresh, verifyRefresh } from "../src/auth/tokens.js";
 import { canEditOwnLogbook, canSignAs } from "../src/auth/roles.js";
 import {
   provisionSigningKeypair,
@@ -47,6 +47,35 @@ describe("session tokens (JWT)", () => {
   it("rejects an expired token", async () => {
     const token = await signSession({ sub: "u1", roles: ["PILOT"], email: "p@x.com" }, SECRET, "0s");
     await expect(verifySession(token, SECRET)).rejects.toThrow();
+  });
+});
+
+describe("device (refresh) tokens for biometric sign-in", () => {
+  it("round-trips the user id", async () => {
+    const token = await signRefresh("u1", SECRET);
+    const { sub } = await verifyRefresh(token, SECRET);
+    expect(sub).toBe("u1");
+  });
+
+  it("rejects a device token signed with a different secret", async () => {
+    const token = await signRefresh("u1", SECRET);
+    await expect(verifyRefresh(token, SECRET + "x")).rejects.toThrow();
+  });
+
+  it("rejects an expired device token", async () => {
+    const token = await signRefresh("u1", SECRET, "0s");
+    await expect(verifyRefresh(token, SECRET)).rejects.toThrow();
+  });
+
+  it("does not accept a session token where a device token is expected", async () => {
+    // Different audiences keep the two token kinds from being used interchangeably.
+    const session = await signSession({ sub: "u1", roles: ["PILOT"], email: "p@x.com" }, SECRET);
+    await expect(verifyRefresh(session, SECRET)).rejects.toThrow();
+  });
+
+  it("does not accept a device token where a session token is expected", async () => {
+    const device = await signRefresh("u1", SECRET);
+    await expect(verifySession(device, SECRET)).rejects.toThrow();
   });
 });
 
