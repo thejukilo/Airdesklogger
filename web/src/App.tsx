@@ -86,7 +86,7 @@ function UserMenu() {
         onClick={() => setOpen((o) => !o)}
         className="flex h-9 items-center gap-2 rounded-[4px] border border-[#E2E4E9] bg-white px-3 transition hover:border-[#C8CCD4]"
       >
-        <span className="flex h-[22px] w-[22px] items-center justify-center rounded-[4px] bg-[#F6F7F9] font-mono text-[11px] text-[#0C1F3F]">
+        <span className="flex h-[22px] w-[22px] items-center justify-center rounded-[4px] bg-[#0A0A0A] font-mono text-[11px] text-white">
           {initials(user.name)}
         </span>
         <span className="hidden max-w-[12rem] truncate font-dmsans text-sm text-[#0C1F3F] sm:block">{user.name}</span>
