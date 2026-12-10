@@ -1,8 +1,10 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
+import type Stripe from "stripe";
 import { requireUser, AuthError } from "../../src/http/auth.js";
 import { getUserById } from "../../src/db/authRepository.js";
 import { setStripeIds } from "../../src/db/subscriptionRepository.js";
 import { getStripe, getStripeConfig, StripeNotConfiguredError } from "../../src/billing/stripe.js";
+import { getPublicPrices, currencyForCountry } from "../../src/billing/prices.js";
 
 /**
  * Open a Stripe Checkout Session for the signed-in pilot. Returns the URL
@@ -34,8 +36,27 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     // Pick the billing cadence. Defaults to the monthly price; uses the
     // yearly price only when the caller asks for "annual" and one is
     // configured, so an unconfigured annual price safely falls back.
-    const body = (req.body ?? {}) as { plan?: string };
-    const selectedPrice = body.plan === "annual" && priceIdAnnual ? priceIdAnnual : priceId;
+    const body = (req.body ?? {}) as { plan?: string; currency?: string };
+    const isAnnual = body.plan === "annual" && Boolean(priceIdAnnual);
+    const selectedPrice = isAnnual && priceIdAnnual ? priceIdAnnual : priceId;
+
+    // Charge in the visitor's currency when Stripe has it configured for this
+    // price. The currency is keyed off the same per-currency amounts the
+    // marketing page reads, so the charge always matches what was shown; it
+    // falls back to the price's base currency (CHF) otherwise. An explicit
+    // body.currency (from the app) wins over the IP-geolocated country.
+    const prices = await getPublicPrices().catch(() => null);
+    let currency: string | null = null;
+    if (prices) {
+      const cadence = isAnnual ? prices.annual : prices.monthly;
+      const requested =
+        typeof body.currency === "string"
+          ? body.currency.toLowerCase()
+          : currencyForCountry(prices, req.headers["x-vercel-ip-country"] as string | undefined);
+      if (requested !== prices.monthly.baseCurrency && cadence && cadence.amounts[requested]) {
+        currency = requested;
+      }
+    }
 
     // Re-use the existing Customer record when we have one, so renewals,
     // updates and the Customer Portal all attach to the same Stripe entity.
@@ -51,7 +72,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     }
 
     const origin = (req.headers.origin as string | undefined) ?? `https://${req.headers.host ?? "log.airdeck.ch"}`;
-    const session = await stripe.checkout.sessions.create({
+    const params: Stripe.Checkout.SessionCreateParams = {
       mode: "subscription",
       customer: customerId,
       line_items: [{ price: selectedPrice, quantity: 1 }],
@@ -63,7 +84,22 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       billing_address_collection: "auto",
       automatic_tax: { enabled: false },
       metadata: { pilotId: user.id },
-    });
+      ...(currency ? { currency } : {}),
+    };
+
+    let session;
+    try {
+      session = await stripe.checkout.sessions.create(params);
+    } catch (e) {
+      // A returning customer can be locked to the currency of an earlier
+      // invoice; rather than fail checkout, retry in the price's base currency.
+      if (currency) {
+        delete params.currency;
+        session = await stripe.checkout.sessions.create(params);
+      } else {
+        throw e;
+      }
+    }
 
     res.status(200).json({ url: session.url });
   } catch (err) {
