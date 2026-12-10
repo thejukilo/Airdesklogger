@@ -5,6 +5,7 @@ import { useAuth } from "./auth";
 import { ClockSkewBanner } from "./components/ClockSkewBanner";
 import { SubscriptionBanner } from "./components/SubscriptionBanner";
 import { EnvTag } from "./components/EnvTag";
+import { Logo } from "./components/Logo";
 import { Login } from "./pages/Login";
 import { Register } from "./pages/Register";
 import { Landing } from "./pages/Landing";
@@ -28,17 +29,6 @@ function RequireAuth({ children }: { children: ReactNode }) {
   if (loading) return null;
   if (!user) return <Navigate to="/login" state={{ from: location }} replace />;
   return <>{children}</>;
-}
-
-function BrandMark() {
-  return (
-    <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-brand-500 to-brand-700 text-white shadow-sm">
-      <svg viewBox="0 0 22 22" className="h-5 w-5" fill="none" aria-hidden="true">
-        <path d="M3 11L11 3L19 11L11 19L3 11Z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
-        <path d="M7 11L11 7L15 11L11 15L7 11Z" fill="currentColor" />
-      </svg>
-    </span>
-  );
 }
 
 function UserIcon() {
@@ -133,10 +123,7 @@ function Shell({ children }: { children: ReactNode }) {
         <div className="mx-auto flex max-w-screen-2xl items-center justify-between gap-4 px-4 py-2.5">
           <div className="flex items-center gap-6 min-w-0">
             <Link to="/" className="flex items-center gap-2.5">
-              <BrandMark />
-              <span className="text-lg font-semibold tracking-tight text-ink">
-                Airdeck<span className="font-normal text-slate-500"> Log</span>
-              </span>
+              <Logo markClassName="h-9 w-9" textClassName="text-lg" />
               <EnvTag />
             </Link>
             <NavTabs />
@@ -282,11 +269,8 @@ function LockScreen() {
 
   return (
     <div className="safe-top safe-bottom fixed inset-0 z-50 flex flex-col items-center justify-center gap-6 bg-brand-600 px-6 text-white">
-      <BrandMark />
-      <div className="text-center">
-        <div className="text-lg font-semibold">Airdeck Log</div>
-        <div className="text-sm text-white/80">Locked</div>
-      </div>
+      <Logo tone="dark" markClassName="h-12 w-12" textClassName="text-2xl" />
+      <div className="text-sm text-white/80">Locked</div>
       <button
         type="button"
         onClick={attempt}

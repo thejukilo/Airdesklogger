@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { Link } from "react-router-dom";
 import { EnvTag } from "../components/EnvTag";
+import { Logo } from "../components/Logo";
 
 /**
  * FOCA acceptance status. The application has been submitted to FOCA but not yet
@@ -43,10 +44,7 @@ function TopBar() {
     <header className="sticky top-0 z-20 border-b border-slate-200/70 bg-white/80 shadow-sm backdrop-blur">
       <div className="mx-auto flex max-w-screen-xl items-center justify-between px-4 py-3">
         <Link to="/landing" className="flex items-center gap-2.5">
-          <BrandMark />
-          <span className="text-lg font-semibold tracking-tight">
-            Airdeck<span className="font-normal text-slate-500"> Log</span>
-          </span>
+          <Logo markClassName="h-9 w-9" textClassName="text-lg" />
           <EnvTag />
         </Link>
         <nav className="flex items-center gap-2">
@@ -414,10 +412,7 @@ function Footer() {
   return (
     <footer className="border-t border-slate-200/60 bg-slate-50 py-10">
       <div className="mx-auto flex max-w-screen-xl flex-col items-start justify-between gap-6 px-4 sm:flex-row sm:items-center">
-        <div className="flex items-center gap-2.5">
-          <BrandMark />
-          <span className="text-sm font-medium tracking-tight">Airdeck Log</span>
-        </div>
+        <Logo markClassName="h-7 w-7" textClassName="text-sm" />
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-slate-500">
           <a href="mailto:lode@jukilo.com" className="hover:text-slate-700">Contact</a>
           <Link to="/login" className="hover:text-slate-700">Sign in</Link>
@@ -432,17 +427,6 @@ function Footer() {
 }
 
 /* Icons and illustration (inline SVG, no asset deps). */
-
-function BrandMark() {
-  return (
-    <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-brand-500 to-brand-700 text-white shadow-sm">
-      <svg viewBox="0 0 22 22" className="h-5 w-5" fill="none" aria-hidden="true">
-        <path d="M3 11L11 3L19 11L11 19L3 11Z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
-        <path d="M7 11L11 7L15 11L11 15L7 11Z" fill="currentColor" />
-      </svg>
-    </span>
-  );
-}
 
 function HeroIllustration() {
   return (
