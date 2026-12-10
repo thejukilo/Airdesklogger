@@ -4,6 +4,7 @@ import * as api from "../api";
 import { Alert, Field } from "../components/ui";
 import { StreetAutocomplete } from "../components/AddressAutocomplete";
 import { Logo } from "../components/Logo";
+import { PasswordField } from "../components/PasswordField";
 
 function Wordmark() {
   return <Logo markClassName="h-8 w-8" textClassName="text-base" />;
@@ -181,7 +182,7 @@ export function Register() {
             </div>
 
             <Field label="Email address" type="email" value={form.email} onChange={set("email")} required />
-            <Field label="Password" type="password" value={form.password} onChange={set("password")} hint="At least 12 characters." required />
+            <PasswordField value={form.password} onChange={set("password")} hint="At least 12 characters." autoComplete="new-password" />
             <Field label="Date of birth" type="date" max={today} value={form.dateOfBirth} onChange={set("dateOfBirth")} required />
 
             <StreetAutocomplete
