@@ -2,6 +2,7 @@ import { Navigate, Route, Routes, Link, useLocation } from "react-router-dom";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Capacitor } from "@capacitor/core";
 import { useAuth } from "./auth";
+import { getBiometry, runBiometric } from "./lib/biometric";
 import { ClockSkewBanner } from "./components/ClockSkewBanner";
 import { SubscriptionBanner } from "./components/SubscriptionBanner";
 import { EnvTag } from "./components/EnvTag";
@@ -162,6 +163,113 @@ function Shell({ children }: { children: ReactNode }) {
       </header>
       <main className={`mx-auto max-w-6xl px-6 pt-8 ${isNative ? "pb-28" : "pb-16"}`}>{children}</main>
       {isNative && <BottomTabBar />}
+      {isNative && <BiometricEnrollPrompt />}
+    </div>
+  );
+}
+
+const BIO_PROMPTED_KEY = "airdesk.bioPrompted";
+
+/**
+ * One-time offer to turn on biometric sign-in, shown over the app the first time
+ * a signed-in holder lands in it on a biometrics-capable device that is not yet
+ * enrolled. It makes Face ID / Touch ID discoverable without hunting through
+ * Account; "Not now" (or a success) marks it so it is not shown again. Native
+ * only — the whole feature is gated off on the web.
+ */
+function BiometricEnrollPrompt() {
+  const { user, biometricEnabled, enrollBiometric } = useAuth();
+  const [label, setLabel] = useState<string | null>(null);
+  const [show, setShow] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!user || biometricEnabled) return;
+    try {
+      if (localStorage.getItem(BIO_PROMPTED_KEY) === "true") return;
+    } catch {
+      return;
+    }
+    let alive = true;
+    void getBiometry().then((b) => {
+      if (alive && b.available) {
+        setLabel(b.label);
+        setShow(true);
+      }
+    });
+    return () => {
+      alive = false;
+    };
+  }, [user, biometricEnabled]);
+
+  if (!show || !label) return null;
+
+  function remember() {
+    try {
+      localStorage.setItem(BIO_PROMPTED_KEY, "true");
+    } catch {
+      /* ignore */
+    }
+  }
+
+  function dismiss() {
+    remember();
+    setShow(false);
+  }
+
+  async function enable() {
+    setErr(null);
+    setBusy(true);
+    const confirmed = await runBiometric(`Turn on ${label} sign-in`);
+    if (!confirmed) {
+      setBusy(false);
+      setErr(`Could not confirm ${label}. Nothing was changed.`);
+      return;
+    }
+    const ok = await enrollBiometric();
+    setBusy(false);
+    if (!ok) {
+      setErr(`Could not turn on ${label} sign-in just now. You can enable it later in Account.`);
+      return;
+    }
+    remember();
+    setShow(false);
+  }
+
+  return (
+    <div className="safe-top safe-bottom fixed inset-0 z-50 flex items-end justify-center bg-black/40 px-4 pb-8 sm:items-center sm:pb-4">
+      <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl">
+        <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-sky-50 text-sky-600">
+          <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2" />
+            <path d="M9 10v1M15 10v1M12 9.5v3.5l-1 1M9.5 15.5a3.5 3.5 0 0 0 5 0" />
+          </svg>
+        </div>
+        <h2 className="text-center text-lg font-semibold text-slate-900">Sign in faster with {label}</h2>
+        <p className="mt-2 text-center text-sm text-slate-500">
+          Use {label} to sign in next time — even after you sign out, so you never retype your password here.
+        </p>
+        {err && <p className="mt-3 text-center text-xs text-rose-600">{err}</p>}
+        <div className="mt-5 space-y-2.5">
+          <button
+            type="button"
+            onClick={() => void enable()}
+            disabled={busy}
+            className="w-full rounded-md bg-sky-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-sky-700 focus:outline-none focus:ring-2 focus:ring-sky-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {busy ? "Turning on..." : `Enable ${label}`}
+          </button>
+          <button
+            type="button"
+            onClick={dismiss}
+            disabled={busy}
+            className="w-full rounded-md px-4 py-2.5 text-sm font-medium text-slate-500 transition-colors hover:text-slate-700 disabled:opacity-50"
+          >
+            Not now
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
