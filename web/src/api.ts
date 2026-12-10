@@ -100,6 +100,22 @@ export function login(email: string, password: string, code?: string): Promise<L
   });
 }
 
+/**
+ * Enrol this device for biometric sign-in. Requires an active session (the
+ * bearer token is attached automatically); returns a long-lived device token.
+ */
+export function biometricEnroll(): Promise<{ refreshToken: string }> {
+  return request<{ refreshToken: string }>("/auth/biometric-enroll", { method: "POST" });
+}
+
+/** Exchange a device token for a fresh session. Returns the usual login shape. */
+export function biometricRefresh(refreshToken: string): Promise<LoginResponse> {
+  return request<LoginResponse>("/auth/biometric-refresh", {
+    method: "POST",
+    body: JSON.stringify({ refreshToken }),
+  });
+}
+
 export function register(input: {
   email: string;
   password: string;

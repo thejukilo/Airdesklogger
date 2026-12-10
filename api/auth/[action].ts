@@ -4,12 +4,13 @@ import { z } from "zod";
 import { hashPassword, verifyPassword } from "../../src/auth/passwords.js";
 import { verifyTotp } from "../../src/auth/totp.js";
 import { unwrapPrivateKey } from "../../src/auth/signingKeys.js";
-import { signSession } from "../../src/auth/tokens.js";
+import { signSession, signRefresh, verifyRefresh } from "../../src/auth/tokens.js";
 import { provisionSigningKeypair } from "../../src/auth/signingKeys.js";
 import { isRole, type Role } from "../../src/auth/roles.js";
 import {
   createUser,
   getUserByEmail,
+  getUserById,
   verifyEmailByToken,
   setEmailVerificationToken,
   setPasswordResetToken,
@@ -17,7 +18,7 @@ import {
   logAccountEvent,
 } from "../../src/db/authRepository.js";
 import { getJwtSecret, getSigningMasterKey } from "../../src/config.js";
-import { clientIp } from "../../src/http/auth.js";
+import { clientIp, requireUser, AuthError } from "../../src/http/auth.js";
 import { sendVerificationEmail, sendPasswordResetEmail } from "../../src/http/email.js";
 
 function origin(req: VercelRequest): string {
@@ -43,6 +44,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
         return await register(req, res);
       case "login":
         return await login(req, res);
+      case "biometric-enroll":
+        return await biometricEnroll(req, res);
+      case "biometric-refresh":
+        return await biometricRefresh(req, res);
       case "verify-email":
         return await verifyEmail(req, res);
       case "resend-verification":
@@ -218,6 +223,87 @@ async function login(req: VercelRequest, res: VercelResponse): Promise<void> {
     getJwtSecret(),
   );
   await logAccountEvent({ userId: user.id, email: user.email ?? "", eventType: "LOGIN_SUCCESS", ...ipField });
+
+  res.status(200).json({
+    token,
+    user: { id: user.id, email: user.email, name: user.name, roles: user.roles },
+    mfaEnabled: user.mfaEnabled,
+  });
+}
+
+// ---- biometric sign-in --------------------------------------------------------
+
+/**
+ * Enrol the calling device for biometric sign-in. The request must carry a valid
+ * session (the holder has just signed in with their password, and MFA where it
+ * is on), so this is a second step a trusted device takes, never a way in on its
+ * own. It returns a long-lived device token the app keeps in the device keychain
+ * and later exchanges, after a Face ID / Touch ID prompt, for a fresh session.
+ */
+async function biometricEnroll(req: VercelRequest, res: VercelResponse): Promise<void> {
+  if (req.method !== "POST") {
+    res.status(405).json({ error: "Method not allowed." });
+    return;
+  }
+  let claims;
+  try {
+    claims = await requireUser(req);
+  } catch (err) {
+    const status = err instanceof AuthError ? err.status : 401;
+    res.status(status).json({ error: "Please sign in again before turning on biometric sign-in." });
+    return;
+  }
+  const refreshToken = await signRefresh(claims.sub, getJwtSecret());
+  res.status(200).json({ refreshToken });
+}
+
+const BiometricRefreshBody = z.object({ refreshToken: z.string().min(1) });
+
+/**
+ * Exchange a device token for a fresh session. The device has already proven the
+ * holder's presence with a biometric prompt before calling this, and the device
+ * token itself is a possession factor, so no password or second-factor code is
+ * asked for again. The account is loaded fresh so a disabled or unverified
+ * account cannot get back in on an old device token.
+ */
+async function biometricRefresh(req: VercelRequest, res: VercelResponse): Promise<void> {
+  if (req.method !== "POST") {
+    res.status(405).json({ error: "Method not allowed." });
+    return;
+  }
+  const parsed = BiometricRefreshBody.safeParse(body(req));
+  if (!parsed.success) {
+    res.status(400).json({ error: "A device token is required." });
+    return;
+  }
+  const ip = clientIp(req);
+  const ipField = ip !== undefined ? { ip } : {};
+
+  let sub: string;
+  try {
+    ({ sub } = await verifyRefresh(parsed.data.refreshToken, getJwtSecret()));
+  } catch {
+    res.status(401).json({ error: "This device needs to sign in again." });
+    return;
+  }
+
+  const user = await getUserById(sub);
+  if (!user || !user.emailVerified) {
+    res.status(401).json({ error: "This device needs to sign in again." });
+    return;
+  }
+
+  const token = await signSession(
+    { sub: user.id, roles: user.roles, email: user.email ?? "" },
+    getJwtSecret(),
+  );
+  await logAccountEvent({
+    userId: user.id,
+    email: user.email ?? "",
+    eventType: "LOGIN_SUCCESS",
+    detail: { method: "biometric" },
+    ...ipField,
+  });
 
   res.status(200).json({
     token,

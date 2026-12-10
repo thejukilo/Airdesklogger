@@ -860,7 +860,7 @@ function SubscriptionCard() {
 /* ---- Biometric unlock (native app only) ---- */
 
 function BiometricCard() {
-  const { biometricEnabled, setBiometricEnabled } = useAuth();
+  const { biometricEnabled, enrollBiometric, disableBiometric } = useAuth();
   const [info, setInfo] = useState<{ available: boolean; label: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -874,26 +874,32 @@ function BiometricCard() {
   async function toggle(on: boolean) {
     setErr(null);
     if (!on) {
-      setBiometricEnabled(false);
+      setBusy(true);
+      await disableBiometric();
+      setBusy(false);
       return;
     }
     setBusy(true);
-    const ok = await runBiometric(`Turn on ${info!.label} unlock`);
-    setBusy(false);
-    if (!ok) {
+    const confirmed = await runBiometric(`Turn on ${info!.label} sign-in`);
+    if (!confirmed) {
+      setBusy(false);
       setErr(`Could not confirm ${info!.label}. Nothing was changed.`);
       return;
     }
-    setBiometricEnabled(true);
+    const ok = await enrollBiometric();
+    setBusy(false);
+    if (!ok) {
+      setErr(`Could not turn on ${info!.label} sign-in just now. Please try again.`);
+    }
   }
 
   return (
     <Section>
-      <H2>{info.label} unlock</H2>
+      <H2>{info.label} sign-in</H2>
       <div className="mt-1">
         <Desc>
-          Require {info.label} to open the app on this device. Your session stays signed in; {info.label} just
-          unlocks it.
+          Sign in with {info.label} on this device — even after you sign out, so you never retype your password
+          here. The sign-in stays on this device only; turn it off to remove it.
         </Desc>
       </div>
       {err && <div className="mt-3"><Alert>{err}</Alert></div>}
@@ -905,7 +911,7 @@ function BiometricCard() {
           disabled={busy}
           onChange={(e) => void toggle(e.target.checked)}
         />
-        Unlock with {info.label}
+        Sign in with {info.label}
       </label>
     </Section>
   );

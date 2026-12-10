@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useState, type ReactNode
 import { Capacitor } from "@capacitor/core";
 import * as api from "./api";
 import { runBiometric } from "./lib/biometric";
+import { secureSet, secureGet, secureRemove } from "./lib/secureStore";
 
 interface AuthState {
   user: api.SessionUser | null;
@@ -13,13 +14,25 @@ interface AuthState {
   sessionExpired: boolean;
   /** True (native app only) when a restored session is waiting for biometric unlock. */
   locked: boolean;
-  /** Whether the holder has turned on biometric unlock on this device. */
+  /** Whether this device is enrolled for biometric sign-in (a device token is stored). */
   biometricEnabled: boolean;
   login: (email: string, password: string, code?: string) => Promise<{ mfaRequired: boolean }>;
   logout: () => void;
   setMfaEnabled: (enabled: boolean) => void;
-  setBiometricEnabled: (enabled: boolean) => void;
-  /** Prompt for biometric unlock; returns true on success. */
+  /**
+   * Enrol this device for biometric sign-in: asks the API for a device token
+   * and keeps it in the keychain. Requires an active session. Returns success.
+   */
+  enrollBiometric: () => Promise<boolean>;
+  /** Remove biometric sign-in from this device (forget the stored device token). */
+  disableBiometric: () => Promise<void>;
+  /**
+   * Sign in from the stored device token after a biometric prompt (login screen).
+   * Returns true on success; on a stale/invalid device token it clears it and
+   * returns false so the holder falls back to the password form.
+   */
+  biometricLogin: () => Promise<boolean>;
+  /** Prompt for biometric unlock of a restored session; returns true on success. */
   unlock: () => Promise<boolean>;
   refreshUser: (user: api.SessionUser) => void;
   refreshProfile: () => Promise<void>;
@@ -30,6 +43,8 @@ const Ctx = createContext<AuthState | null>(null);
 const USER_KEY = "airdesk.user";
 const MFA_KEY = "airdesk.mfa";
 const BIO_KEY = "airdesk.biometric";
+/** Keychain key for the long-lived biometric device token (never localStorage). */
+const DEVICE_TOKEN_KEY = "airdesk.deviceToken";
 
 function bioPref(): boolean {
   return Capacitor.isNativePlatform() && localStorage.getItem(BIO_KEY) === "true";
@@ -120,10 +135,73 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         localStorage.setItem(MFA_KEY, String(enabled));
         setMfaEnabled(enabled);
       },
-      setBiometricEnabled(enabled: boolean) {
-        localStorage.setItem(BIO_KEY, String(enabled));
-        setBiometricEnabledState(enabled);
-        if (!enabled) setLocked(false);
+      async enrollBiometric() {
+        try {
+          const { refreshToken } = await api.biometricEnroll();
+          await secureSet(DEVICE_TOKEN_KEY, refreshToken);
+          localStorage.setItem(BIO_KEY, "true");
+          setBiometricEnabledState(true);
+          return true;
+        } catch {
+          // Leave nothing half-enrolled behind on failure.
+          try {
+            await secureRemove(DEVICE_TOKEN_KEY);
+          } catch {
+            /* ignore */
+          }
+          localStorage.removeItem(BIO_KEY);
+          setBiometricEnabledState(false);
+          return false;
+        }
+      },
+      async disableBiometric() {
+        try {
+          await secureRemove(DEVICE_TOKEN_KEY);
+        } catch {
+          /* ignore */
+        }
+        localStorage.removeItem(BIO_KEY);
+        setBiometricEnabledState(false);
+        setLocked(false);
+      },
+      async biometricLogin() {
+        const ok = await runBiometric("Sign in to Airdeck");
+        if (!ok) return false;
+        let refreshToken: string | null = null;
+        try {
+          refreshToken = await secureGet(DEVICE_TOKEN_KEY);
+        } catch {
+          refreshToken = null;
+        }
+        if (!refreshToken) {
+          localStorage.removeItem(BIO_KEY);
+          setBiometricEnabledState(false);
+          return false;
+        }
+        try {
+          const res = await api.biometricRefresh(refreshToken);
+          api.setToken(res.token ?? null);
+          localStorage.setItem(USER_KEY, JSON.stringify(res.user));
+          localStorage.setItem(MFA_KEY, String(res.mfaEnabled));
+          setUser(res.user ?? null);
+          setMfaEnabled(Boolean(res.mfaEnabled));
+          setSessionExpired(false);
+          setLocked(false);
+          void loadProfile();
+          return true;
+        } catch {
+          // The device token is no longer accepted (expired or the account is
+          // gone): forget it so the stale Face ID button disappears and the
+          // holder signs in with their password.
+          try {
+            await secureRemove(DEVICE_TOKEN_KEY);
+          } catch {
+            /* ignore */
+          }
+          localStorage.removeItem(BIO_KEY);
+          setBiometricEnabledState(false);
+          return false;
+        }
       },
       async unlock() {
         const ok = await runBiometric("Unlock your logbook");
