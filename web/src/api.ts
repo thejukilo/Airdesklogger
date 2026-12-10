@@ -571,6 +571,14 @@ export function requestSignoffBatch(
   return request(`/entries/batch/request-signoff`, { method: "POST", body: JSON.stringify(input) });
 }
 
+/** Email the branded sign-off message for an already-generated link (same token). */
+export function emailSignoffLink(
+  token: string,
+  input: { signerEmail: string; signerName?: string },
+): Promise<{ emailed: boolean; emailConfigured: boolean }> {
+  return request(`/signoff-email`, { method: "POST", body: JSON.stringify({ token, ...input }) });
+}
+
 export interface PublicSignoffEntry {
   id: string;
   date: string | null;
