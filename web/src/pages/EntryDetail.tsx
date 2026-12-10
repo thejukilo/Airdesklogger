@@ -85,30 +85,53 @@ export function EntryDetail() {
   const [signError, setSignError] = useState<string | null>(null);
   const [signing, setSigning] = useState(false);
 
-  const [req, setReq] = useState({ signerName: "", signerEmail: "", capacity: "INSTRUCTOR" });
-  const [reqResult, setReqResult] = useState<string | null>(null);
-  const [reqLink, setReqLink] = useState<string | null>(null);
+  const [reqCapacity, setReqCapacity] = useState("INSTRUCTOR");
+  const [reqLink, setReqLink] = useState<{ url: string; token: string } | null>(null);
+  const [reqErr, setReqErr] = useState<string | null>(null);
+  const [reqCopied, setReqCopied] = useState(false);
   const [requesting, setRequesting] = useState(false);
 
-  async function requestSignoff() {
-    setReqResult(null);
-    setReqLink(null);
+  // Mint the single-use link up front with no email; the holder then shares it
+  // by email, copies it, or opens it here for the instructor to sign now.
+  async function generateSignoffLink() {
+    setReqErr(null);
     setRequesting(true);
     try {
-      const r = await api.requestSignoff(id, req);
-      setReqLink(r.link);
-      setReqResult(
-        r.emailed
-          ? `A link was emailed to ${req.signerEmail}. You can also share the link below.`
-          : r.emailConfigured
-            ? "Email could not be sent; share the link below instead."
-            : "Share this single-use link with the signer:",
-      );
+      const r = await api.requestSignoff(id, { capacity: reqCapacity, inPerson: true });
+      const token = r.token ?? new URL(r.link).pathname.split("/sign/")[1];
+      if (!token) throw new Error("Could not create the signing link.");
+      setReqLink({ url: r.link, token });
     } catch (err) {
-      setReqResult(err instanceof Error ? err.message : "Could not create the request.");
+      setReqErr(err instanceof Error ? err.message : "Could not create the signing link.");
     } finally {
       setRequesting(false);
     }
+  }
+
+  async function copySignoffLink() {
+    if (!reqLink) return;
+    try {
+      await navigator.clipboard?.writeText(reqLink.url);
+      setReqCopied(true);
+      setTimeout(() => setReqCopied(false), 2000);
+    } catch {
+      setReqErr("Could not copy — select the link above and copy it manually.");
+    }
+  }
+
+  function emailSignoffLink() {
+    if (!reqLink) return;
+    const subject = encodeURIComponent("Please countersign my flight log");
+    const body = encodeURIComponent(
+      "Hi,\n\nPlease countersign my flight log entry using this single-use link:\n\n" +
+        `${reqLink.url}\n\nThe link expires in 72 hours.\n\nThank you.`,
+    );
+    window.location.href = `mailto:?subject=${subject}&body=${body}`;
+  }
+
+  function signSignoffHere() {
+    if (!reqLink) return;
+    navigate(`/sign/${reqLink.token}`);
   }
 
   function load() {
@@ -400,32 +423,43 @@ export function EntryDetail() {
 
       {canRequest && (
         <Card>
-          <h2 className="mb-2 font-medium">Request a sign-off by email</h2>
+          <h2 className="mb-2 font-medium">Request a sign-off</h2>
           <p className="mb-3 text-sm text-slate-500">
-            Invite an instructor or examiner who does not have an account. They get a single-use link to sign.
+            Generate a single-use link for an instructor or examiner who does not have an account — then share it or
+            have them sign on this device.
           </p>
           <div className="space-y-3">
-            {reqResult && <p className="text-sm text-slate-600">{reqResult}</p>}
-            {reqLink && (
-              <input
-                readOnly
-                value={reqLink}
-                onFocus={(e) => e.target.select()}
-                className="w-full rounded-md border bg-slate-50 px-3 py-2 text-xs"
-              />
+            {reqErr && <Alert>{reqErr}</Alert>}
+            {reqLink ? (
+              <>
+                <input
+                  readOnly
+                  value={reqLink.url}
+                  onFocus={(e) => e.target.select()}
+                  className="w-full rounded-md border bg-slate-50 px-3 py-2 text-xs"
+                />
+                <div className="grid gap-2 sm:grid-cols-3">
+                  <Button onClick={emailSignoffLink}>Share via email</Button>
+                  <Button variant="ghost" onClick={copySignoffLink}>{reqCopied ? "Copied!" : "Copy link"}</Button>
+                  <Button variant="ghost" onClick={signSignoffHere}>Sign on this device</Button>
+                </div>
+                <p className="text-xs text-slate-500">
+                  The link covers this entry and expires in 72 hours. "Sign on this device" hands your device to the
+                  instructor to sign now.
+                </p>
+              </>
+            ) : (
+              <>
+                <Select label="Capacity" value={reqCapacity} onChange={(e) => setReqCapacity(e.target.value)}>
+                  {["INSTRUCTOR", "EXAMINER", "SUPERVISING_PIC", "ATO", "DTO", "HOT", "AIRPORT", "OTHER"].map((cap) => (
+                    <option key={cap} value={cap}>{ROLE_LABELS[cap] ?? cap}</option>
+                  ))}
+                </Select>
+                <Button onClick={generateSignoffLink} disabled={requesting}>
+                  {requesting ? "Generating..." : "Generate link"}
+                </Button>
+              </>
             )}
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <Field label="Signer name" value={req.signerName} onChange={(e) => setReq((r) => ({ ...r, signerName: e.target.value }))} />
-              <Field label="Signer email" type="email" value={req.signerEmail} onChange={(e) => setReq((r) => ({ ...r, signerEmail: e.target.value }))} />
-            </div>
-            <Select label="Capacity" value={req.capacity} onChange={(e) => setReq((r) => ({ ...r, capacity: e.target.value }))}>
-              {["INSTRUCTOR", "EXAMINER", "SUPERVISING_PIC", "ATO", "DTO", "HOT", "AIRPORT", "OTHER"].map((cap) => (
-                <option key={cap} value={cap}>{ROLE_LABELS[cap] ?? cap}</option>
-              ))}
-            </Select>
-            <Button onClick={requestSignoff} disabled={requesting || !req.signerName.trim() || !req.signerEmail.trim()}>
-              {requesting ? "Creating..." : "Create signing link"}
-            </Button>
           </div>
         </Card>
       )}

@@ -1,7 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Link, useNavigate } from "react-router-dom";
-import { Capacitor } from "@capacitor/core";
 import * as api from "../api";
 import { useAuth } from "../auth";
 import { Alert, Button, Field } from "../components/ui";
@@ -1012,51 +1011,62 @@ function BulkSignoffDialog({
   onClose: () => void;
   onSuccess: () => void;
 }) {
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
   const [capacity, setCapacity] = useState("INSTRUCTOR");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const [result, setResult] = useState<{ link: string; emailed: boolean; emailConfigured: boolean; entryCount: number } | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [link, setLink] = useState<{ url: string; token: string; entryCount: number } | null>(null);
   const navigate = useNavigate();
 
-  // Hand the device to the instructor to sign right here: create the same
-  // one-time token with no email, then open the signing page on this device.
-  async function signInPerson() {
+  // Step 1: mint the single-use link up front, with no email. The same link is
+  // then shared however the holder likes — by email, copied, or opened here for
+  // the instructor to sign on this device. inPerson=true tells the API to skip
+  // sending any email and to return the token so we can open the signing page.
+  async function generate() {
     setErr(null);
     setBusy(true);
     try {
       const r = await api.requestSignoffBatch({ entryIds, capacity, inPerson: true });
       const token = r.token ?? new URL(r.link).pathname.split("/sign/")[1];
-      if (!token) throw new Error("Could not open the signing page.");
-      onSuccess();
-      navigate(`/sign/${token}`);
+      if (!token) throw new Error("Could not create the signing link.");
+      setLink({ url: r.link, token, entryCount: r.entryCount });
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Could not start in-person sign-off.");
+      setErr(e instanceof Error ? e.message : "Could not create the signing link.");
+    } finally {
       setBusy(false);
     }
   }
 
-  async function submit() {
-    setErr(null);
-    if (!name.trim() || !email.trim()) {
-      setErr("Signer name and email are required.");
-      return;
-    }
-    setBusy(true);
+  async function copyUrl() {
+    if (!link) return;
     try {
-      const r = await api.requestSignoffBatch({
-        entryIds,
-        signerName: name.trim(),
-        signerEmail: email.trim(),
-        capacity,
-      });
-      setResult({ link: r.link, emailed: r.emailed, emailConfigured: r.emailConfigured, entryCount: r.entryCount });
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : "Could not request sign-off.");
-    } finally {
-      setBusy(false);
+      await navigator.clipboard?.writeText(link.url);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setErr("Could not copy — select the link above and copy it manually.");
     }
+  }
+
+  // Share by email: open the holder's own mail composer with the link in the
+  // body. This keeps the single link (no second token) and needs no mail server.
+  function emailLink() {
+    if (!link) return;
+    const n = link.entryCount;
+    const subject = encodeURIComponent("Please countersign my flight log");
+    const body = encodeURIComponent(
+      "Hi,\n\nPlease countersign my flight log " +
+        `(${n} ${n === 1 ? "entry" : "entries"}) using this single-use link:\n\n` +
+        `${link.url}\n\nThe link expires in 72 hours.\n\nThank you.`,
+    );
+    window.location.href = `mailto:?subject=${subject}&body=${body}`;
+  }
+
+  // Hand the device over: open the signing page here so the instructor signs now.
+  function signHere() {
+    if (!link) return;
+    onSuccess();
+    navigate(`/sign/${link.token}`);
   }
 
   return (
@@ -1065,22 +1075,27 @@ function BulkSignoffDialog({
         className="w-full max-w-md rounded-[4px] border border-[#E2E4E9] bg-white p-5 shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
-        {result ? (
-          <div className="space-y-3 text-sm">
-            <h2 className="font-dmsans text-base font-semibold text-[#0C1F3F]">
-              Sign-off requested for {result.entryCount} {result.entryCount === 1 ? "entry" : "entries"}
-            </h2>
-            <p className="text-[#5F636A]">
-              {result.emailed
-                ? "We emailed the signer the one-time link. You can also share it directly:"
-                : result.emailConfigured
-                  ? "We could not send the email; share the link directly:"
-                  : "Email isn't configured on this server, so share the link directly:"}
+        {link ? (
+          <div className="space-y-4 text-sm">
+            <div className="space-y-1">
+              <h2 className="font-dmsans text-base font-semibold text-[#0C1F3F]">Signing link ready</h2>
+              <p className="text-[#5F636A]">
+                A single-use link now covers {link.entryCount} {link.entryCount === 1 ? "entry" : "entries"}. Share it
+                with your instructor or examiner, or open it here for them to sign on this device. It expires in 72 hours.
+              </p>
+            </div>
+            <div className="break-all rounded-[4px] bg-[#F6F7F9] p-2 font-mono text-xs text-[#0C1F3F]">{link.url}</div>
+            {err && <Alert>{err}</Alert>}
+            <div className="grid gap-2">
+              <Button onClick={emailLink} className="w-full">Share via email</Button>
+              <Button variant="ghost" onClick={copyUrl} className="w-full">{copied ? "Copied!" : "Copy link"}</Button>
+              <Button variant="ghost" onClick={signHere} className="w-full">Open now — instructor signs here</Button>
+            </div>
+            <p className="text-xs text-[#5F636A]">
+              Opening hands your device to the instructor to sign immediately.
             </p>
-            <div className="break-all rounded-[4px] bg-[#F6F7F9] p-2 font-mono text-xs">{result.link}</div>
-            <div className="flex justify-end gap-2">
-              <Button variant="ghost" onClick={() => navigator.clipboard?.writeText(result.link)}>Copy link</Button>
-              <Button onClick={onSuccess}>Done</Button>
+            <div className="flex justify-end">
+              <Button variant="ghost" onClick={onSuccess}>Done</Button>
             </div>
           </div>
         ) : (
@@ -1088,7 +1103,7 @@ function BulkSignoffDialog({
             <h2 className="font-dmsans text-base font-semibold text-[#0C1F3F]">Request sign-off</h2>
             <p className="text-sm text-[#5F636A]">
               One signer will countersign {entryIds.length} {entryIds.length === 1 ? "entry" : "entries"} with a single
-              signature.
+              signature. You'll get a link to share or to sign on this device.
             </p>
             {err && <Alert>{err}</Alert>}
             <label className="block text-sm">
@@ -1103,29 +1118,9 @@ function BulkSignoffDialog({
                 ))}
               </select>
             </label>
-
-            {/* In-person hand-over: native app only, so the website is unchanged. */}
-            {Capacitor.isNativePlatform() && (
-              <>
-                <Button onClick={signInPerson} disabled={busy} className="w-full">
-                  {busy ? "Opening..." : "Instructor is here, sign on this device"}
-                </Button>
-                <p className="text-xs text-[#5F636A]">
-                  Hand your device to the instructor to sign now. No email needed.
-                </p>
-                <div className="flex items-center gap-3">
-                  <span className="h-px flex-1 bg-[#E2E4E9]" />
-                  <span className="font-dmsans text-[11px] font-medium text-[#9AA0A8]">or send a link</span>
-                  <span className="h-px flex-1 bg-[#E2E4E9]" />
-                </div>
-              </>
-            )}
-
-            <Field label="Signer name" value={name} onChange={(e) => setName(e.target.value)} required />
-            <Field label="Signer email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
             <div className="flex justify-end gap-2">
               <Button variant="ghost" onClick={onClose} disabled={busy}>Cancel</Button>
-              <Button onClick={submit} disabled={busy}>{busy ? "Sending..." : "Send request"}</Button>
+              <Button onClick={generate} disabled={busy}>{busy ? "Generating..." : "Generate link"}</Button>
             </div>
           </div>
         )}
