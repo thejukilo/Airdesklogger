@@ -3,28 +3,10 @@ import { Link } from "react-router-dom";
 import * as api from "../api";
 import { Alert, Field } from "../components/ui";
 import { StreetAutocomplete } from "../components/AddressAutocomplete";
-
-/** The brand mark (gradient square + diamond). Sky accent for the auth pages. */
-function BrandMark() {
-  return (
-    <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-sky-500 to-sky-700 text-white shadow-sm">
-      <svg viewBox="0 0 22 22" className="h-4 w-4" fill="none" aria-hidden="true">
-        <path d="M3 11L11 3L19 11L11 19L3 11Z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
-        <path d="M7 11L11 7L15 11L11 15L7 11Z" fill="currentColor" />
-      </svg>
-    </span>
-  );
-}
+import { Logo } from "../components/Logo";
 
 function Wordmark() {
-  return (
-    <span className="flex items-center gap-2.5">
-      <BrandMark />
-      <span className="text-base font-semibold tracking-tight text-slate-900">
-        Airdeck <span className="font-normal text-slate-500">Log</span>
-      </span>
-    </span>
-  );
+  return <Logo markClassName="h-8 w-8" textClassName="text-base" />;
 }
 
 /** Sky-accented primary button, local to the auth pages (the shared app Button

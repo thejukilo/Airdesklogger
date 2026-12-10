@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useEffect } from "react";
 import { Link } from "react-router-dom";
 import { EnvTag } from "../components/EnvTag";
+import { Logo } from "../components/Logo";
 
 /**
  * FOCA acceptance status. Airdeck Log holds a FOCA Letter of Acceptance, so
@@ -42,10 +43,7 @@ function TopBar() {
     <header className="sticky top-0 z-20 border-b border-slate-200/70 bg-white/85 shadow-sm backdrop-blur">
       <div className="mx-auto flex max-w-screen-xl items-center justify-between gap-3 px-4 py-3">
         <Link to="/landing" className="flex items-center gap-2 sm:gap-2.5">
-          <BrandMark />
-          <span className="whitespace-nowrap text-base font-semibold tracking-tight sm:text-lg">
-            Airdeck<span className="font-normal text-slate-500"> Log</span>
-          </span>
+          <Logo markClassName="h-8 w-8" textClassName="text-base sm:text-lg" />
           <span className="hidden sm:inline-flex"><EnvTag /></span>
         </Link>
         <nav className="flex shrink-0 items-center gap-1 sm:gap-2">
@@ -604,10 +602,7 @@ function Footer() {
   return (
     <footer className="border-t border-slate-200 bg-white py-10">
       <div className="mx-auto flex max-w-screen-xl flex-col items-start justify-between gap-6 px-4 sm:flex-row sm:items-center">
-        <div className="flex items-center gap-2.5">
-          <BrandMark />
-          <span className="text-sm font-medium tracking-tight">Airdeck Log</span>
-        </div>
+        <Logo markClassName="h-7 w-7" textClassName="text-sm" />
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-slate-500">
           <a href="mailto:lode@jukilo.com" className="hover:text-slate-700">Contact</a>
           <Link to="/login" className="hover:text-slate-700">Sign in</Link>
@@ -622,18 +617,7 @@ function Footer() {
   );
 }
 
-/* Brand mark and the few small inline icons actually used. */
-
-function BrandMark() {
-  return (
-    <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-brand-500 to-brand-700 text-white shadow-sm">
-      <svg viewBox="0 0 22 22" className="h-5 w-5" fill="none" aria-hidden="true">
-        <path d="M3 11L11 3L19 11L11 19L3 11Z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
-        <path d="M7 11L11 7L15 11L11 15L7 11Z" fill="currentColor" />
-      </svg>
-    </span>
-  );
-}
+/* Small inline icons actually used. */
 
 function IconCheck() {
   return <svg viewBox="0 0 20 20" className="h-3 w-3" fill="currentColor" aria-hidden="true"><path d="M16.7 5.3a1 1 0 0 1 0 1.4l-7 7a1 1 0 0 1-1.4 0l-3-3a1 1 0 1 1 1.4-1.4l2.3 2.3 6.3-6.3a1 1 0 0 1 1.4 0z"/></svg>;

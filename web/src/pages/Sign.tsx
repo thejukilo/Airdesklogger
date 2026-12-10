@@ -4,6 +4,7 @@ import { Capacitor } from "@capacitor/core";
 import * as api from "../api";
 import { Alert, Button, Card, Field } from "../components/ui";
 import { SignaturePad, type SignaturePadHandle } from "../components/SignaturePad";
+import { Logo } from "../components/Logo";
 
 const ROLE_LABELS: Record<string, string> = {
   INSTRUCTOR: "Instructor",
@@ -91,7 +92,10 @@ export function Sign() {
   return (
     <div className="min-h-screen bg-slate-50 px-4 py-8 text-ink">
       <div className="mx-auto max-w-lg space-y-4">
-        <h1 className="text-lg font-semibold">Airdeck Log sign-off</h1>
+        <div className="flex items-center gap-3">
+          <Logo markClassName="h-8 w-8" textClassName="text-base" />
+          <span className="text-sm font-medium text-slate-400">Sign-off</span>
+        </div>
 
         {loading && <p className="text-sm text-slate-500">Loading...</p>}
         {error && <Alert>{error}</Alert>}
