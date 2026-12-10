@@ -4,7 +4,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { Capacitor } from "@capacitor/core";
 import * as api from "../api";
 import { useAuth } from "../auth";
-import { Alert, Button, Card, Field } from "../components/ui";
+import { Alert, Button, Field } from "../components/ui";
 import { FilterBar } from "../components/FilterBar";
 import { matchesFilter, activeCount as activeFilterCount, type FilterSpec } from "../lib/logbookFilter";
 import { attributeChipSuffix } from "../lib/attributeDisplay";
@@ -25,147 +25,85 @@ function hhmm(v: number | string | null | undefined): string {
   return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 }
 
-function clock(iso: string | undefined, local = false): string {
-  return iso ? `${iso.slice(11, 16)}${local ? "L" : "Z"}` : "";
+/** "HH:MM" straight through, or the time portion of an ISO datetime. */
+function hm(t: string | undefined): string {
+  if (!t) return "";
+  return t.length <= 5 ? t : t.slice(11, 16);
 }
 
-const MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-/** ISO "YYYY-MM-DD" -> "DD MMM YYYY" (e.g. "29 Nov 2026"). */
-function formatDMY(iso: string | undefined): string {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso ?? "");
-  if (!m) return iso ?? "";
-  const mon = MONTHS_SHORT[Number(m[2]) - 1] ?? m[2]!;
-  return `${m[3]!} ${mon} ${m[1]!}`;
+/** Block time as "13:21 - 14:34Z" (or L when the pilot logged local time). */
+function blockUtc(c: api.EntryColumns | undefined): string {
+  if (!c) return "";
+  const off = hm(c.departureTime);
+  const on = hm(c.arrivalTime);
+  if (!off && !on) return "";
+  const suffix = c.timesLocal ? "L" : "Z";
+  return `${off} - ${on}${suffix}`;
 }
 
-/** A small neutral/semantic pill used in the mobile flight-card metadata row. */
-function Tag({ children, tone = "slate" }: { children: ReactNode; tone?: "slate" | "green" | "amber" | "sky" | "rose" }) {
-  const styles =
-    tone === "green" ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-    : tone === "amber" ? "border-amber-200 bg-amber-50 text-amber-700"
-    : tone === "sky" ? "border-sky-200 bg-sky-50 text-sky-700"
-    : tone === "rose" ? "border-rose-200 bg-rose-50 text-rose-700"
-    : "border-slate-200 bg-slate-50 text-slate-600";
-  return <span className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[11px] font-medium ${styles}`}>{children}</span>;
+/** The pilot function label plus the time credited to it, e.g. "PIC · 01:13". */
+function functionInfo(e: api.EntryRow): { label: string; time: string } | null {
+  const fnKey = e.content.function?.primary;
+  if (!fnKey) return null;
+  const label = FUNCTION_LABELS[fnKey] ?? fnKey;
+  const c = e.content.columns;
+  const time =
+    fnKey === "PIC" || fnKey === "PICUS" || fnKey === "SPIC"
+      ? c?.pic
+      : fnKey === "CO_PILOT" || fnKey === "CRUISE_RELIEF"
+        ? c?.coPilot
+        : fnKey === "DUAL"
+          ? c?.dual
+          : c?.total;
+  return { label, time: hhmm(time) || "00:00" };
 }
 
-/**
- * Compact silhouette per Part-FCL category, drawn inline so no icon library is
- * pulled in. currentColor inherits the text colour so it sits with the muted
- * registration text in the table.
- */
-function CategoryIcon({ category }: { category?: string }) {
-  const c = (category ?? "AEROPLANE").toUpperCase();
-  const label = CATEGORY_LABELS[c] ?? "Aircraft";
-  const common = { width: 14, height: 14, viewBox: "0 0 24 24", fill: "currentColor" as const, "aria-label": label };
-  if (c === "HELICOPTER") {
+/** Signature state badge: Signed / Sign-off required / Open / Deleted. 4px, no dots. */
+function StatusBadge({ entry }: { entry: api.EntryRow }) {
+  if (entry.voided) {
     return (
-      <svg {...common}>
-        <rect x="2" y="5" width="20" height="1.4" rx=".7" />
-        <rect x="11" y="6.4" width="2" height="2" />
-        <path d="M3 12c0-2 2-3.6 5-3.6h5l5 2.5-2 2.5H4c-.6 0-1-.4-1-1z" />
-        <path d="M14 11.6h7v1.2h-7z" />
-        <path d="M20.5 9.5h1.2v3h-1.2z" />
-        <rect x="3" y="15" width="14" height="1" />
-        <rect x="4.5" y="13.5" width="1" height="2" />
-        <rect x="14.5" y="13.5" width="1" height="2" />
-      </svg>
+      <span className="inline-flex items-center rounded-[4px] border border-[#E2E4E9] bg-[#F6F7F9] px-2 py-0.5 font-mono text-[11px] text-[#8A5A00]">
+        Deleted{entry.voided_at ? ` ${entry.voided_at.slice(0, 10)}` : ""}
+      </span>
     );
   }
-  if (c === "SAILPLANE") {
+  if (entry.locked) {
     return (
-      <svg {...common}>
-        <path d="M12 2c-.5 0-.9.4-.9.9v6L1 11.8v1l10.1-1.2v6.8l-2 1.4v.7l2.9-.7 2.9.7v-.7l-2-1.4v-6.8L23 12.8v-1L12.9 8.9v-6c0-.5-.4-.9-.9-.9z" />
-      </svg>
+      <span className="inline-flex items-center rounded-[4px] border border-[#BCE3D6] bg-[#EFF8F5] px-2 py-0.5 font-mono text-[11px] text-[#0E7C5B]">
+        Signed
+      </span>
     );
   }
-  if (c === "BALLOON") {
+  if (entry.content.columns?.signatureRequired) {
     return (
-      <svg {...common}>
-        <path d="M12 2c-4.4 0-8 3.6-8 8 0 3 1.6 5.6 4 7v.5h8V17c2.4-1.4 4-4 4-7 0-4.4-3.6-8-8-8z" />
-        <path d="M9.4 17.4h1v3h-1zM13.6 17.4h1v3h-1z" />
-        <path d="M8.5 20h7v2.5h-7z" />
-      </svg>
+      <span className="inline-flex items-center rounded-[4px] border border-[#F0DFB4] bg-[#FDF8EE] px-2 py-0.5 font-mono text-[11px] text-[#8A5A00]">
+        Sign-off required
+      </span>
     );
   }
   return (
-    <svg {...common}>
-      <path d="M12 2c-.6 0-1 .45-1 1v5.5L2 13v1.5l9-2.5V18l-2.5 1.5v1l3.5-1 3.5 1v-1L13 18v-6l9 2.5V13l-9-4.5V3c0-.55-.4-1-1-1z" />
-    </svg>
+    <span className="inline-flex items-center rounded-[4px] border border-[#E2E4E9] bg-[#F6F7F9] px-2 py-0.5 font-mono text-[11px] text-[#5F636A]">
+      Open
+    </span>
   );
 }
 
-/** Caret on the left of each row; rotates when its row is expanded. */
-/** Small native <select> to filter the logbook by aircraft category (or by
- * synthetic-training sessions). The count label reads "12 of 47" so the pilot
- * always sees how aggressive the filter is. */
-function CategoryFilter({
-  value, onChange, count, total,
-}: { value: string; onChange: (v: string) => void; count: number; total: number }) {
-  return (
-    <label className="inline-flex items-center gap-2 text-xs text-slate-600">
-      <span className="font-medium uppercase tracking-wide">Category</span>
-      <select
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className="rounded-md border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800 outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500/30"
-      >
-        <option value="">All ({total})</option>
-        <option value="AEROPLANE">Aeroplane</option>
-        <option value="HELICOPTER">Helicopter</option>
-        <option value="SAILPLANE">Sailplane</option>
-        <option value="BALLOON">Balloon</option>
-        <option value="FSTD">Synthetic (FSTD)</option>
-      </select>
-      {value && (
-        <>
-          <span className="tabular-nums text-slate-500">{count} of {total}</span>
-          <button type="button" onClick={() => onChange("")} className="text-slate-400 underline hover:text-slate-600">clear</button>
-        </>
-      )}
-    </label>
-  );
-}
-
-/**
- * Source filter: split the list between flights logged in the app and flights
- * that arrived through the Import API (a flight school's logbook software).
- */
-function SourceFilter({
-  value, onChange,
-}: { value: "" | "IMPORTED" | "MANUAL"; onChange: (v: "" | "IMPORTED" | "MANUAL") => void }) {
-  return (
-    <label className="inline-flex items-center gap-2 text-xs text-slate-600">
-      <span className="font-medium uppercase tracking-wide">Source</span>
-      <select
-        value={value}
-        onChange={(e) => onChange(e.target.value as "" | "IMPORTED" | "MANUAL")}
-        className="rounded-md border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800 outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500/30"
-      >
-        <option value="">Any</option>
-        <option value="MANUAL">Logged in app</option>
-        <option value="IMPORTED">Imported</option>
-      </select>
-    </label>
-  );
-}
-
-/** A full-width select for the filters sheet, with the app's single chevron. */
+/** A full-width select for the mobile filters sheet, with the app's single chevron. */
 function SheetSelect({
   label, value, onChange, options,
 }: { label: string; value: string; onChange: (v: string) => void; options: ReadonlyArray<readonly [string, string]> }) {
   return (
     <label className="block">
-      <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-500">{label}</span>
+      <span className="mb-1 block font-dmsans text-[13px] font-medium text-[#5F636A]">{label}</span>
       <div className="relative">
         <select
           value={value}
           onChange={(e) => onChange(e.target.value)}
-          className="block w-full appearance-none rounded-md border border-slate-200 bg-white py-2 pl-2.5 pr-8 text-sm outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
+          className="block w-full appearance-none rounded-[4px] border border-[#E2E4E9] bg-white py-2 pl-2.5 pr-8 font-dmsans text-sm text-[#0C1F3F] outline-none transition focus:border-[#0C1F3F] focus:ring-2 focus:ring-[#0C1F3F]/10"
         >
           {options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
         </select>
-        <svg viewBox="0 0 20 20" className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+        <svg viewBox="0 0 20 20" className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#5F636A]" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
           <path d="M6 8l4 4 4-4" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
       </div>
@@ -173,25 +111,27 @@ function SheetSelect({
   );
 }
 
+/** Expand chevron on the left of each table row; rotates when its row is open. */
 function Caret({ open }: { open: boolean }) {
   return (
     <svg
-      width="10"
-      height="10"
+      width="12"
+      height="12"
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth="2.5"
+      strokeWidth="2.4"
       strokeLinecap="round"
       strokeLinejoin="round"
-      className={`text-slate-400 transition-transform ${open ? "rotate-90" : ""}`}
+      className={`text-[#5F636A] transition-transform ${open ? "rotate-90" : ""}`}
+      aria-hidden="true"
     >
       <path d="M9 5l7 7-7 7" />
     </svg>
   );
 }
 
-type SortKey = "date" | "aircraft" | "from" | "to" | "total";
+type SortKey = "date" | "aircraft" | "route" | "total";
 type SortDir = "asc" | "desc";
 
 function readStored(key: string, fallback: string): string {
@@ -203,8 +143,7 @@ function sortValue(e: api.EntryRow, key: SortKey): string | number {
   switch (key) {
     case "date": return c?.date ?? "";
     case "aircraft": return (e.content.aircraft?.registration ?? c?.fstd?.deviceType ?? "").toUpperCase();
-    case "from": return (c?.departurePlace ?? "").toUpperCase();
-    case "to": return (c?.arrivalPlace ?? "").toUpperCase();
+    case "route": return (c?.departurePlace ?? "").toUpperCase();
     case "total": return Number(c?.total ?? c?.fstd?.totalMinutes ?? 0);
   }
 }
@@ -219,45 +158,37 @@ function sortEntries(entries: api.EntryRow[], key: SortKey, dir: SortDir): api.E
   });
 }
 
-function SortHeader({
-  label,
-  sortKey: thisKey,
-  current,
-  dir,
-  onToggle,
-  className,
+/** Sentence-case column header; sortable columns carry a subtle direction caret. */
+function HeadCell({
+  label, sortKey: thisKey, current, dir, onToggle, align = "left", className = "",
 }: {
   label: string;
-  sortKey: SortKey;
-  current: SortKey;
-  dir: SortDir;
-  onToggle: (k: SortKey) => void;
+  sortKey?: SortKey;
+  current?: SortKey;
+  dir?: SortDir;
+  onToggle?: (k: SortKey) => void;
+  align?: "left" | "right";
   className?: string;
 }) {
+  const base = `px-2.5 py-2.5 font-dmsans text-[12px] font-medium text-[#5F636A] ${align === "right" ? "text-right" : "text-left"} ${className}`;
+  if (!thisKey || !onToggle) return <th className={base}>{label}</th>;
   const active = current === thisKey;
   return (
-    <th className={className}>
+    <th className={base}>
       <button
         type="button"
         onClick={() => onToggle(thisKey)}
-        className={`-mx-1 inline-flex items-center gap-1 rounded px-1 py-0.5 hover:bg-slate-100 ${active ? "text-slate-900" : "text-slate-500"}`}
+        className={`inline-flex items-center gap-1 ${align === "right" ? "flex-row-reverse" : ""} ${active ? "text-[#0C1F3F]" : "text-[#5F636A] hover:text-[#0C1F3F]"}`}
       >
         <span>{label}</span>
-        <span className="text-[10px] leading-none">
-          {active ? (dir === "asc" ? "▲" : "▼") : "▾"}
-        </span>
+        <span className="text-[9px] leading-none">{active ? (dir === "asc" ? "▲" : "▼") : ""}</span>
       </button>
     </th>
   );
 }
 
 function PageControls({
-  page,
-  totalPages,
-  pageSize,
-  totalItems,
-  onPage,
-  onPageSize,
+  page, totalPages, pageSize, totalItems, onPage, onPageSize,
 }: {
   page: number;
   totalPages: number;
@@ -268,12 +199,13 @@ function PageControls({
 }) {
   const first = totalItems === 0 ? 0 : (page - 1) * pageSize + 1;
   const last = Math.min(page * pageSize, totalItems);
+  const btn = "rounded-[4px] border border-[#E2E4E9] bg-white px-2 py-1 text-[#0C1F3F] transition hover:border-[#0C1F3F] disabled:opacity-40 disabled:hover:border-[#E2E4E9]";
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3 text-sm">
-      <div className="flex items-center gap-2 text-slate-500">
+    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E2E4E9] px-5 py-3 font-dmsans text-[13px]">
+      <div className="flex items-center gap-2 text-[#5F636A]">
         <span>Rows per page</span>
         <select
-          className="rounded border border-slate-200 bg-white px-2 py-1 text-sm"
+          className="rounded-[4px] border border-[#E2E4E9] bg-white px-2 py-1 text-[#0C1F3F]"
           value={pageSize}
           onChange={(e) => onPageSize(Number(e.target.value))}
         >
@@ -284,19 +216,22 @@ function PageControls({
           <option value={250}>250</option>
         </select>
       </div>
-      <div className="flex items-center gap-3 text-slate-600">
-        <span className="tabular-nums">{first}–{last} of {totalItems}</span>
+      <div className="flex items-center gap-3 text-[#0C1F3F]">
+        <span className="tabular-nums text-[#5F636A]">{first}-{last} of {totalItems}</span>
         <div className="flex items-center gap-1">
-          <button type="button" className="rounded border border-slate-200 bg-white px-2 py-1 disabled:opacity-40" disabled={page <= 1} onClick={() => onPage(1)}>«</button>
-          <button type="button" className="rounded border border-slate-200 bg-white px-2 py-1 disabled:opacity-40" disabled={page <= 1} onClick={() => onPage(page - 1)}>‹</button>
+          <button type="button" className={btn} disabled={page <= 1} onClick={() => onPage(1)}>«</button>
+          <button type="button" className={btn} disabled={page <= 1} onClick={() => onPage(page - 1)}>‹</button>
           <span className="px-2 tabular-nums">{page} / {totalPages}</span>
-          <button type="button" className="rounded border border-slate-200 bg-white px-2 py-1 disabled:opacity-40" disabled={page >= totalPages} onClick={() => onPage(page + 1)}>›</button>
-          <button type="button" className="rounded border border-slate-200 bg-white px-2 py-1 disabled:opacity-40" disabled={page >= totalPages} onClick={() => onPage(totalPages)}>»</button>
+          <button type="button" className={btn} disabled={page >= totalPages} onClick={() => onPage(page + 1)}>›</button>
+          <button type="button" className={btn} disabled={page >= totalPages} onClick={() => onPage(totalPages)}>»</button>
         </div>
       </div>
     </div>
   );
 }
+
+const SECONDARY_BTN =
+  "inline-flex h-9 items-center rounded-[4px] border border-[#E2E4E9] bg-white px-3.5 font-dmsans text-[13px] font-medium text-[#0C1F3F] transition hover:border-[#0C1F3F] disabled:opacity-50 disabled:hover:border-[#E2E4E9]";
 
 export function Logbook() {
   const { user } = useAuth();
@@ -314,9 +249,10 @@ export function Logbook() {
   // Multi-select sign-off is on-demand on mobile: checkboxes and the batch bar
   // only appear once the pilot taps "Select".
   const [selectMode, setSelectMode] = useState(false);
-  // Mobile-only overlays: the filters bottom sheet and the "⋯" overflow menu.
+  // Mobile-only overlay: the filters bottom sheet.
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [moreOpen, setMoreOpen] = useState(false);
+  // Desktop advanced (field-by-field) filter disclosure.
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   function toggleSelected(id: string) {
     setSelected((prev) => {
       const next = new Set(prev);
@@ -331,6 +267,11 @@ export function Logbook() {
   function exitSelectMode() {
     setSelectMode(false);
     setSelected(new Set());
+  }
+  // Open the one-signer request dialog for a single entry from its row drawer.
+  function requestSignoff(id: string) {
+    setSelected(new Set([id]));
+    setRequestOpen(true);
   }
 
   // Inline expansion of a row reveals its detail panel without navigating away.
@@ -349,21 +290,19 @@ export function Logbook() {
   }
 
   // Filter the list by aircraft category (or by synthetic-training sessions).
-  // The stats above and the bulk selection re-derive from the visible subset so
-  // a filter immediately reshapes the page.
   const [categoryFilter, setCategoryFilter] = useState<string>("");
   const [showDeleted, setShowDeleted] = useState(false);
   const [sourceFilter, setSourceFilter] = useState<"" | "IMPORTED" | "MANUAL">("");
+  const [search, setSearch] = useState("");
   // Advanced, field-by-field filtering (drives both the visible list and the
   // export). All conditions combine with AND; see lib/logbookFilter.
   const [filter, setFilter] = useState<FilterSpec>({ match: "AND", conditions: [] });
   const nActiveFilters = activeFilterCount(filter);
 
-  // Sorting and pagination, persisted to localStorage so the pilot's chosen
-  // page-size and sort order survive a reload.
+  // Sorting and pagination, persisted to localStorage.
   const [sortKey, setSortKey] = useState<SortKey>(() => {
     const v = readStored("logbook.sortKey", "date");
-    return (["date","aircraft","from","to","total"] as const).includes(v as SortKey) ? (v as SortKey) : "date";
+    return (["date", "aircraft", "route", "total"] as const).includes(v as SortKey) ? (v as SortKey) : "date";
   });
   const [sortDir, setSortDir] = useState<SortDir>(() => (readStored("logbook.sortDir", "desc") === "asc" ? "asc" : "desc"));
   const [pageSize, setPageSize] = useState<number>(() => Number(readStored("logbook.pageSize", "25")));
@@ -374,18 +313,27 @@ export function Logbook() {
 
   const filteredEntries = entries.filter((e) => {
     if (!matchesFilter(e, filter)) return false;
+    const c = e.content.columns;
     if (categoryFilter) {
-      const isFstd = Boolean(e.content.columns?.fstd);
+      const isFstd = Boolean(c?.fstd);
       if (categoryFilter === "FSTD") {
         if (!isFstd) return false;
       } else {
         if (isFstd) return false;
-        const cat = (e.content.columns?.category ?? "AEROPLANE").toUpperCase();
+        const cat = (c?.category ?? "AEROPLANE").toUpperCase();
         if (cat !== categoryFilter) return false;
       }
     }
     if (sourceFilter === "IMPORTED" && !e.import_source) return false;
     if (sourceFilter === "MANUAL" && e.import_source) return false;
+    if (search.trim()) {
+      const q = search.trim().toLowerCase();
+      const hay = [
+        c?.departurePlace, c?.arrivalPlace, e.content.aircraft?.registration,
+        e.content.aircraft?.makeModelVariant, e.content.remarks, c?.date, c?.fstd?.deviceType,
+      ].filter(Boolean).join(" ").toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
     return true;
   });
 
@@ -394,9 +342,8 @@ export function Logbook() {
     [filteredEntries, sortKey, sortDir],
   );
   const totalPages = Math.max(1, Math.ceil(sortedEntries.length / pageSize));
-  // Clamp the current page when filters or page size change.
   useEffect(() => { if (page > totalPages) setPage(totalPages); }, [totalPages, page]);
-  useEffect(() => { setPage(1); }, [categoryFilter, sourceFilter, showDeleted, pageSize, filter]);
+  useEffect(() => { setPage(1); }, [categoryFilter, sourceFilter, showDeleted, pageSize, filter, search]);
   const pageEntries = useMemo(
     () => sortedEntries.slice((page - 1) * pageSize, page * pageSize),
     [sortedEntries, page, pageSize],
@@ -415,6 +362,8 @@ export function Logbook() {
     0,
   );
 
+  const activeFilterTotal = nActiveFilters + (categoryFilter ? 1 : 0) + (sourceFilter ? 1 : 0) + (search.trim() ? 1 : 0);
+
   useEffect(() => {
     setLoading(true);
     api
@@ -431,7 +380,7 @@ export function Logbook() {
       // When any filter narrows the list, export exactly the visible entries by
       // id so the PDF matches what the pilot sees (FOCA 2.5.1 period exports);
       // otherwise export the complete logbook.
-      const filtersActive = Boolean(categoryFilter) || sourceFilter !== "" || nActiveFilters > 0;
+      const filtersActive = Boolean(categoryFilter) || sourceFilter !== "" || nActiveFilters > 0 || search.trim() !== "";
       await api.presentLogbookPdf(filtersActive ? { ids: filteredEntries.map((e) => e.id) } : undefined);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not export.");
@@ -440,98 +389,159 @@ export function Logbook() {
     }
   }
 
+  const COLS = (
+    <colgroup>
+      <col style={{ width: "48px" }} />
+      <col style={{ width: "112px" }} />
+      <col />
+      <col />
+      <col style={{ width: "140px" }} />
+      <col style={{ width: "82px" }} />
+      <col style={{ width: "130px" }} />
+      <col style={{ width: "76px" }} />
+      <col style={{ width: "168px" }} />
+    </colgroup>
+  );
+
   return (
-    <div className="space-y-4">
-      {/* Header: title + inline KPIs on the left, desktop actions on the right. */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div>
+      {/* Header: title + inline totals on the left, secondary actions on the right. */}
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold text-ink">Logbook</h1>
-          <p className="mt-0.5 text-sm text-slate-500">
-            <span className="font-mono font-semibold tabular-nums text-slate-700">{hhmm(totalMinutes) || "0:00"}</span> total
-            <span className="px-1.5 text-slate-300">·</span>
-            <span className="font-mono font-semibold tabular-nums text-slate-700">{totalLandings}</span> ldg
+          <h1 className="font-archivo text-2xl font-bold tracking-[-0.02em] text-[#0C1F3F]">Logbook</h1>
+          <p className="mt-1 font-mono text-[12px] text-[#5F636A]">
+            {hhmm(totalMinutes) || "0:00"} total
+            <span className="px-1.5 text-[#C8CCD4]">·</span>
+            {totalLandings} {totalLandings === 1 ? "landing" : "landings"}
           </p>
         </div>
-        <div className="hidden gap-2 md:flex">
-          <Link to="/import"><Button variant="ghost">Import</Button></Link>
-          <Button variant="ghost" onClick={exportPdf} disabled={exporting || filteredEntries.length === 0}>
+        <div className="flex items-center gap-2.5">
+          <Link to="/import" className={SECONDARY_BTN}>Import</Link>
+          <button type="button" className={SECONDARY_BTN} onClick={exportPdf} disabled={exporting || filteredEntries.length === 0}>
             {exporting ? "Preparing..." : "Export PDF"}
-          </Button>
-          <Link to="/new"><Button>New entry</Button></Link>
-        </div>
-      </div>
-
-      {/* Mobile action bar: primary CTA + overflow menu. */}
-      <div className="flex items-center gap-2 md:hidden">
-        <button
-          type="button"
-          onClick={() => navigate("/new")}
-          className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-700"
-        >
-          <span className="text-base leading-none">+</span> New flight
-        </button>
-        <div className="relative">
-          <button
-            type="button"
-            onClick={() => setMoreOpen((v) => !v)}
-            aria-label="More actions"
-            aria-expanded={moreOpen}
-            className="flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-          >
-            <svg viewBox="0 0 24 24" className="h-5 w-5" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="19" cy="12" r="1.6" /></svg>
           </button>
-          {moreOpen && (
-            <>
-              <button type="button" aria-hidden="true" tabIndex={-1} onClick={() => setMoreOpen(false)} className="fixed inset-0 z-10 cursor-default" />
-              <div className="absolute right-0 z-20 mt-1 w-48 overflow-hidden rounded-lg border border-slate-200 bg-white py-1 shadow-lg">
-                <button type="button" onClick={() => { setMoreOpen(false); navigate("/import"); }} className="block w-full px-3 py-2.5 text-left text-sm text-slate-700 hover:bg-slate-50">Import CSV</button>
-                <button type="button" onClick={() => { setMoreOpen(false); void exportPdf(); }} disabled={exporting || filteredEntries.length === 0} className="block w-full px-3 py-2.5 text-left text-sm text-slate-700 hover:bg-slate-50 disabled:opacity-50">{exporting ? "Preparing…" : "Download report"}</button>
-              </div>
-            </>
-          )}
         </div>
       </div>
 
-      {error && <Alert>{error}</Alert>}
+      {error && <div className="mt-4"><Alert>{error}</Alert></div>}
 
-      {/* Mobile filters + select row. */}
+      {/* Desktop unified filter & control strip. */}
       {entries.length > 0 && (
-        <div className="flex items-center justify-between gap-2 md:hidden">
-          <button
-            type="button"
-            onClick={() => setFiltersOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-50"
-          >
-            <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 5h18l-7 8v5l-4 2v-7z" /></svg>
-            Filters
-            {nActiveFilters + (categoryFilter ? 1 : 0) + (sourceFilter ? 1 : 0) > 0 && (
-              <span className="inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-full bg-brand-600 px-1 text-[11px] font-semibold text-white">
-                {nActiveFilters + (categoryFilter ? 1 : 0) + (sourceFilter ? 1 : 0)}
-              </span>
-            )}
-          </button>
-          {selectMode ? (
-            <button type="button" onClick={exitSelectMode} className="text-sm font-medium text-slate-600 hover:text-slate-800">Cancel</button>
-          ) : (
-            <button type="button" onClick={() => setSelectMode(true)} className="text-sm font-medium text-brand-600 hover:text-brand-700">Select</button>
+        <div className="mt-5 hidden rounded-[4px] border border-[#E2E4E9] bg-white px-4 py-3 lg:block">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex flex-wrap items-center gap-4">
+              <label className="inline-flex items-center gap-2">
+                <span className="font-dmsans text-[13px] font-medium text-[#5F636A]">Category</span>
+                <select
+                  value={categoryFilter}
+                  onChange={(e) => setCategoryFilter(e.target.value)}
+                  className="h-8 rounded-[4px] border border-[#E2E4E9] bg-white px-2 font-dmsans text-[13px] text-[#0C1F3F] outline-none focus:border-[#0C1F3F]"
+                >
+                  <option value="">All ({entries.length})</option>
+                  <option value="AEROPLANE">Aeroplane</option>
+                  <option value="HELICOPTER">Helicopter</option>
+                  <option value="SAILPLANE">Sailplane</option>
+                  <option value="BALLOON">Balloon</option>
+                  <option value="FSTD">Synthetic (FSTD)</option>
+                </select>
+              </label>
+              <label className="inline-flex items-center gap-2">
+                <span className="font-dmsans text-[13px] font-medium text-[#5F636A]">Source</span>
+                <select
+                  value={sourceFilter}
+                  onChange={(e) => setSourceFilter(e.target.value as "" | "IMPORTED" | "MANUAL")}
+                  className="h-8 rounded-[4px] border border-[#E2E4E9] bg-white px-2 font-dmsans text-[13px] text-[#0C1F3F] outline-none focus:border-[#0C1F3F]"
+                >
+                  <option value="">Any</option>
+                  <option value="MANUAL">Logged in app</option>
+                  <option value="IMPORTED">Imported</option>
+                </select>
+              </label>
+              <label className="inline-flex cursor-pointer items-center gap-2 font-dmsans text-[13px] text-[#5F636A]">
+                <input
+                  type="checkbox"
+                  className="h-[15px] w-[15px] rounded-[4px] border border-[#C8CCD4] accent-[#0C1F3F]"
+                  checked={showDeleted}
+                  onChange={(e) => setShowDeleted(e.target.checked)}
+                />
+                Show deleted
+              </label>
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search route, registration, remarks..."
+                className="h-8 min-w-[210px] rounded-[4px] border border-[#E2E4E9] bg-white px-2.5 font-dmsans text-[13px] text-[#0C1F3F] outline-none placeholder:text-[#9AA0A8] focus:border-[#0C1F3F]"
+              />
+            </div>
+            <div className="flex items-center gap-4">
+              <button
+                type="button"
+                onClick={() => setAdvancedOpen((v) => !v)}
+                className="font-dmsans text-[13px] font-medium text-[#0066CC] hover:underline"
+              >
+                {advancedOpen ? "Hide filters" : "Advanced"}
+                {nActiveFilters > 0 ? ` (${nActiveFilters})` : ""}
+              </button>
+              <button
+                type="button"
+                onClick={toggleExpandAll}
+                className="font-dmsans text-[13px] font-medium text-[#0066CC] hover:underline"
+              >
+                {expanded.size > 0 ? "Collapse all" : "Expand all"}
+              </button>
+            </div>
+          </div>
+          {advancedOpen && (
+            <div className="mt-3 border-t border-[#E2E4E9] pt-3">
+              <FilterBar spec={filter} onChange={setFilter} activeCount={nActiveFilters} />
+            </div>
+          )}
+          {filteredEntries.length !== entries.length && (
+            <p className="mt-2 font-dmsans text-[12px] text-[#5F636A]">
+              Showing <span className="tabular-nums">{filteredEntries.length}</span> of <span className="tabular-nums">{entries.length}</span>
+            </p>
           )}
         </div>
       )}
 
-      {/* Desktop advanced filter bar. */}
+      {/* Mobile filters + select row. */}
       {entries.length > 0 && (
-        <div className="hidden md:block">
-          <FilterBar spec={filter} onChange={setFilter} activeCount={nActiveFilters} />
+        <div className="mt-5 flex items-center justify-between gap-2 lg:hidden">
+          <button
+            type="button"
+            onClick={() => setFiltersOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-[4px] border border-[#E2E4E9] bg-white px-3 py-1.5 font-dmsans text-[13px] font-medium text-[#0C1F3F] hover:border-[#0C1F3F]"
+          >
+            <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 5h18l-7 8v5l-4 2v-7z" /></svg>
+            Filters
+            {activeFilterTotal > 0 && (
+              <span className="inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-[4px] bg-[#0C1F3F] px-1 text-[11px] font-semibold text-white">
+                {activeFilterTotal}
+              </span>
+            )}
+          </button>
+          {selectMode ? (
+            <button type="button" onClick={exitSelectMode} className="font-dmsans text-[13px] font-medium text-[#5F636A] hover:text-[#0C1F3F]">Cancel</button>
+          ) : (
+            <button type="button" onClick={() => setSelectMode(true)} className="font-dmsans text-[13px] font-medium text-[#0066CC] hover:underline">Select</button>
+          )}
         </div>
       )}
 
       {/* Desktop selection action bar. */}
       {selected.size > 0 && (
-        <div className="hidden items-center justify-between rounded-md border border-brand-200 bg-brand-50 px-3 py-2 text-sm md:flex">
-          <span className="font-medium text-brand-800">{selected.size} {selected.size === 1 ? "entry" : "entries"} selected</span>
-          <div className="flex gap-2">
-            <Button variant="ghost" onClick={clearSelection}>Clear</Button>
-            <Button onClick={() => setRequestOpen(true)}>Request sign-off</Button>
+        <div className="mt-4 hidden items-center justify-between rounded-[4px] border border-[#E2E4E9] bg-[#F6F7F9] px-4 py-2.5 lg:flex">
+          <span className="font-dmsans text-[13px] font-medium text-[#0C1F3F]">{selected.size} {selected.size === 1 ? "entry" : "entries"} selected</span>
+          <div className="flex gap-2.5">
+            <button type="button" className={SECONDARY_BTN} onClick={clearSelection}>Clear</button>
+            <button
+              type="button"
+              onClick={() => setRequestOpen(true)}
+              className="inline-flex h-9 items-center rounded-[4px] bg-[#0066CC] px-3.5 font-dmsans text-[13px] font-semibold text-white transition hover:bg-[#0052A3]"
+            >
+              Request sign-off
+            </button>
           </div>
         </div>
       )}
@@ -551,27 +561,37 @@ export function Logbook() {
       {filtersOpen && createPortal(
         <div className="fixed inset-0 z-40 flex items-end justify-center sm:items-center" role="dialog" aria-modal="true" aria-label="Filters">
           <button type="button" aria-label="Close" onClick={() => setFiltersOpen(false)} className="absolute inset-0 bg-slate-900/40" />
-          <div className="relative z-10 flex max-h-[85vh] w-full flex-col overflow-hidden rounded-t-2xl bg-white shadow-xl sm:max-w-md sm:rounded-2xl">
-            <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
-              <span className="text-sm font-semibold text-slate-800">Filters</span>
-              <button type="button" onClick={() => setFiltersOpen(false)} aria-label="Close" className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600">
+          <div className="relative z-10 flex max-h-[85vh] w-full flex-col overflow-hidden rounded-t-2xl bg-white shadow-xl sm:max-w-md sm:rounded-[4px]">
+            <div className="flex items-center justify-between border-b border-[#E2E4E9] px-4 py-3">
+              <span className="font-dmsans text-sm font-semibold text-[#0C1F3F]">Filters</span>
+              <button type="button" onClick={() => setFiltersOpen(false)} aria-label="Close" className="rounded p-1 text-[#5F636A] hover:bg-slate-100">
                 <svg viewBox="0 0 20 20" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M6 6l8 8M14 6l-8 8" strokeLinecap="round" /></svg>
               </button>
             </div>
             <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4">
+              <label className="block">
+                <span className="mb-1 block font-dmsans text-[13px] font-medium text-[#5F636A]">Search</span>
+                <input
+                  type="search"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search route, registration, remarks..."
+                  className="block w-full rounded-[4px] border border-[#E2E4E9] bg-white px-2.5 py-2 font-dmsans text-sm text-[#0C1F3F] outline-none placeholder:text-[#9AA0A8] focus:border-[#0C1F3F]"
+                />
+              </label>
               <SheetSelect label="Category" value={categoryFilter} onChange={setCategoryFilter} options={[["", `All (${entries.length})`], ["AEROPLANE", "Aeroplane"], ["HELICOPTER", "Helicopter"], ["SAILPLANE", "Sailplane"], ["BALLOON", "Balloon"], ["FSTD", "Synthetic (FSTD)"]]} />
               <SheetSelect label="Source" value={sourceFilter} onChange={(v) => setSourceFilter(v as "" | "IMPORTED" | "MANUAL")} options={[["", "Any"], ["MANUAL", "Logged in app"], ["IMPORTED", "Imported"]]} />
-              <label className="flex items-center gap-2 text-sm text-slate-700">
-                <input type="checkbox" checked={showDeleted} onChange={(e) => setShowDeleted(e.target.checked)} />
+              <label className="flex items-center gap-2 font-dmsans text-sm text-[#0C1F3F]">
+                <input type="checkbox" className="h-[15px] w-[15px] rounded-[4px] border border-[#C8CCD4] accent-[#0C1F3F]" checked={showDeleted} onChange={(e) => setShowDeleted(e.target.checked)} />
                 Show deleted
               </label>
               <div>
-                <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Advanced</div>
+                <div className="mb-2 font-dmsans text-[12px] font-semibold text-[#0C1F3F]">Advanced</div>
                 <FilterBar spec={filter} onChange={setFilter} activeCount={nActiveFilters} />
               </div>
             </div>
-            <div className="border-t border-slate-200 px-4 py-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)]">
-              <button type="button" onClick={() => setFiltersOpen(false)} className="w-full rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-700">Done</button>
+            <div className="border-t border-[#E2E4E9] px-4 py-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)]">
+              <button type="button" onClick={() => setFiltersOpen(false)} className="w-full rounded-[4px] bg-[#0066CC] px-4 py-2.5 font-dmsans text-sm font-semibold text-white transition hover:bg-[#0052A3]">Done</button>
             </div>
           </div>
         </div>,
@@ -579,160 +599,97 @@ export function Logbook() {
       )}
 
       <div ref={listRef} className="scroll-mt-4" />
-      <Card>
+
+      {/* Desktop table (fit-to-width, zero horizontal scroll). */}
+      <div className="mt-4 hidden overflow-hidden rounded-[4px] border border-[#E2E4E9] bg-white lg:block">
         {loading ? (
-          <p className="text-sm text-slate-500">Loading...</p>
+          <p className="px-5 py-4 font-dmsans text-sm text-[#5F636A]">Loading...</p>
         ) : entries.length === 0 ? (
-          <p className="text-sm text-slate-500">No entries yet. Record your first flight.</p>
+          <p className="px-5 py-4 font-dmsans text-sm text-[#5F636A]">No entries yet. Record your first flight.</p>
         ) : (
-          <div className="hidden overflow-x-auto md:block">
-            <div className="flex items-center justify-between gap-3 pb-2">
-              <div className="flex flex-wrap items-center gap-3">
-                <CategoryFilter value={categoryFilter} onChange={setCategoryFilter} count={filteredEntries.length} total={entries.length} />
-                <SourceFilter value={sourceFilter} onChange={setSourceFilter} />
-                <label className="flex cursor-pointer items-center gap-1.5 text-sm text-slate-600">
-                  <input
-                    type="checkbox"
-                    className="h-3.5 w-3.5"
-                    checked={showDeleted}
-                    onChange={(e) => setShowDeleted(e.target.checked)}
-                  />
-                  Show deleted
-                </label>
-                {filteredEntries.length !== entries.length && (
-                  <span className="text-xs text-slate-500">
-                    Showing <span className="tabular-nums">{filteredEntries.length}</span> of <span className="tabular-nums">{entries.length}</span>
-                  </span>
-                )}
-              </div>
-              <button
-                type="button"
-                onClick={toggleExpandAll}
-                className="text-xs text-slate-500 underline hover:text-slate-700"
-              >
-                {expanded.size > 0 ? "Collapse all" : "Expand all"}
-              </button>
-            </div>
-            <table className="w-full whitespace-nowrap text-sm">
+          <>
+            <table className="w-full table-fixed border-collapse">
+              {COLS}
               <thead>
-                <tr className="border-b text-left text-xs uppercase tracking-wide text-slate-500">
-                  <th className="px-2 py-2">
+                <tr className="border-b border-[#E2E4E9] bg-[#FAFAFB]">
+                  <th className="px-2.5 py-2.5 pl-5">
                     <input
                       type="checkbox"
                       aria-label="Select all unlocked entries"
+                      className="h-[15px] w-[15px] rounded-[4px] border border-[#C8CCD4] accent-[#0C1F3F]"
                       checked={
-                        filteredEntries.filter((e) => !e.locked).length > 0 &&
-                        filteredEntries.filter((e) => !e.locked).every((e) => selected.has(e.id))
+                        filteredEntries.filter((e) => !e.locked && !e.voided).length > 0 &&
+                        filteredEntries.filter((e) => !e.locked && !e.voided).every((e) => selected.has(e.id))
                       }
                       onChange={(ev) => {
-                        const open = filteredEntries.filter((e) => !e.locked).map((e) => e.id);
+                        const open = filteredEntries.filter((e) => !e.locked && !e.voided).map((e) => e.id);
                         setSelected(ev.target.checked ? new Set(open) : new Set());
                       }}
                     />
                   </th>
-                  <th className="w-3 px-2 py-2" aria-hidden="true"></th>
-                  <SortHeader label="Date" sortKey="date" current={sortKey} dir={sortDir} onToggle={toggleSort} className="px-2 py-2 font-medium" />
-                  <SortHeader label="Aircraft" sortKey="aircraft" current={sortKey} dir={sortDir} onToggle={toggleSort} className="px-2 py-2 font-medium" />
-                  <SortHeader label="From" sortKey="from" current={sortKey} dir={sortDir} onToggle={toggleSort} className="px-2 py-2 font-medium" />
-                  <SortHeader label="To" sortKey="to" current={sortKey} dir={sortDir} onToggle={toggleSort} className="px-2 py-2 font-medium" />
-                  <th className="px-2 py-2 text-right font-medium">Off</th>
-                  <th className="px-2 py-2 text-right font-medium">On</th>
-                  <SortHeader label="Total" sortKey="total" current={sortKey} dir={sortDir} onToggle={toggleSort} className="px-2 py-2 text-right font-medium" />
-                  <th className="px-2 py-2 font-medium">Function</th>
-                  <th className="px-2 py-2 text-right font-medium">PIC</th>
-                  <th className="px-2 py-2 text-right font-medium">Co</th>
-                  <th className="px-2 py-2 text-right font-medium">Dual</th>
-                  <th className="px-2 py-2 text-right font-medium">Instr</th>
-                  <th className="px-2 py-2 text-right font-medium">Night</th>
-                  <th className="px-2 py-2 text-right font-medium">IFR</th>
-                  <th className="px-2 py-2 text-right font-medium">Ldg</th>
-                  <th className="px-2 py-2 font-medium">PIC name</th>
-                  <th className="px-2 py-2 font-medium">Status</th>
+                  <HeadCell label="Date" sortKey="date" current={sortKey} dir={sortDir} onToggle={toggleSort} />
+                  <HeadCell label="Aircraft" sortKey="aircraft" current={sortKey} dir={sortDir} onToggle={toggleSort} />
+                  <HeadCell label="Route" sortKey="route" current={sortKey} dir={sortDir} onToggle={toggleSort} />
+                  <HeadCell label="Block (UTC)" />
+                  <HeadCell label="Total" sortKey="total" current={sortKey} dir={sortDir} onToggle={toggleSort} align="right" />
+                  <HeadCell label="Function" />
+                  <HeadCell label="Landings" align="right" />
+                  <HeadCell label="Status" align="right" className="pr-5" />
                 </tr>
               </thead>
-              <tbody className="font-mono text-[13px]">
+              <tbody>
                 {filteredEntries.length === 0 && (
-                  <tr><td colSpan={19} className="px-3 py-6 text-center text-sm italic text-slate-400">No entries match this filter.</td></tr>
+                  <tr><td colSpan={9} className="px-5 py-6 text-center font-dmsans text-sm text-[#9AA0A8]">No entries match this filter.</td></tr>
                 )}
                 {pageEntries.map((e) => {
                   const c = e.content.columns;
                   const fstd = c?.fstd;
                   const open = expanded.has(e.id);
                   const isVoided = Boolean(e.voided);
+                  const fn = functionInfo(e);
+                  const ldg = (c?.dayLandings ?? 0) + (c?.nightLandings ?? 0);
+                  const muted = isVoided ? "text-[#9AA0A8] line-through" : "";
+                  const reg = fstd ? `FSTD ${fstd.deviceType ?? ""}`.trim() : e.content.aircraft?.registration ?? "";
+                  const type = fstd ? fstd.qualificationNumber ?? "" : e.content.aircraft?.makeModelVariant ?? "";
+                  const route = fstd ? "Simulator" : `${c?.departurePlace ?? ""} → ${c?.arrivalPlace ?? ""}`;
                   return (
                     <Fragment key={e.id}>
                       <tr
-                        className={`cursor-pointer border-b last:border-0 hover:bg-slate-50 ${isVoided ? "text-slate-400 line-through" : ""}`}
+                        className="cursor-pointer border-b border-[#E2E4E9] last:border-0 hover:bg-[#F9FAFB]"
                         onClick={() => toggleExpanded(e.id)}
                         aria-expanded={open}
                       >
-                        <td className="px-2 py-2 no-underline" onClick={(ev) => ev.stopPropagation()}>
-                          <input
-                            type="checkbox"
-                            aria-label={`Select entry ${c?.date ?? ""}`}
-                            checked={selected.has(e.id)}
-                            disabled={e.locked || isVoided}
-                            onChange={() => toggleSelected(e.id)}
-                          />
-                        </td>
-                        <td className="px-2 py-2 no-underline"><Caret open={open} /></td>
-                        <td className="px-2 py-2">
-                          {c?.date}
-                          {isVoided && e.voided_at ? (
-                            <span className="ml-2 inline-block rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-rose-700 no-underline">
-                              Deleted {e.voided_at.slice(0, 10)}
-                            </span>
-                          ) : null}
-                        </td>
-                        <td className="px-2 py-2">
-                          {fstd ? (
-                            <span className="text-slate-500">FSTD {fstd.deviceType}</span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1.5 text-slate-700">
-                              <CategoryIcon category={c?.category} />
-                              <span>{e.content.aircraft?.registration}</span>
-                              <span className="text-slate-400">{e.content.aircraft?.makeModelVariant}</span>
-                            </span>
-                          )}
-                        </td>
-                        <td className="px-2 py-2">{c?.departurePlace}</td>
-                        <td className="px-2 py-2">{c?.arrivalPlace}</td>
-                        <td className="px-2 py-2 text-right">{clock(c?.departureTime, c?.timesLocal)}</td>
-                        <td className="px-2 py-2 text-right">{clock(c?.arrivalTime, c?.timesLocal)}</td>
-                        <td className="px-2 py-2 text-right font-semibold">{fstd ? hhmm(fstd.totalMinutes) : hhmm(c?.total)}</td>
-                        <td className="px-2 py-2 font-sans">{FUNCTION_LABELS[e.content.function?.primary ?? ""] ?? ""}</td>
-                        <td className="px-2 py-2 text-right">{hhmm(c?.pic)}</td>
-                        <td className="px-2 py-2 text-right">{hhmm(c?.coPilot)}</td>
-                        <td className="px-2 py-2 text-right">{hhmm(c?.dual)}</td>
-                        <td className="px-2 py-2 text-right">{hhmm(c?.instructor)}</td>
-                        <td className="px-2 py-2 text-right">{hhmm(c?.night)}</td>
-                        <td className="px-2 py-2 text-right">{hhmm(c?.ifr)}</td>
-                        <td className="px-2 py-2 text-right">
-                          {(c?.dayLandings ?? 0) + (c?.nightLandings ?? 0) || ""}
-                        </td>
-                        <td className="px-2 py-2 font-sans">{e.content.picName}</td>
-                        <td className="px-2 py-2 font-sans">
-                          <div className="flex flex-wrap items-center gap-1">
-                            {e.locked ? (
-                              <span className="rounded bg-emerald-50 px-2 py-0.5 text-xs text-emerald-700">Signed</span>
-                            ) : (
-                              <span className="rounded bg-slate-100 px-2 py-0.5 text-xs text-slate-600">Open</span>
-                            )}
-                            {e.import_source && (
-                              <span
-                                className="rounded bg-sky-50 px-2 py-0.5 text-xs text-sky-700"
-                                title={`Imported from ${e.import_source}`}
-                              >
-                                Imported
-                              </span>
-                            )}
+                        <td className="py-3.5 pl-5" onClick={(ev) => ev.stopPropagation()}>
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="checkbox"
+                              aria-label={`Select entry ${c?.date ?? ""}`}
+                              className="h-[15px] w-[15px] flex-none rounded-[4px] border border-[#C8CCD4] accent-[#0C1F3F] disabled:opacity-40"
+                              checked={selected.has(e.id)}
+                              disabled={e.locked || isVoided}
+                              onChange={() => toggleSelected(e.id)}
+                            />
+                            <button type="button" aria-label={open ? "Collapse" : "Expand"} onClick={(ev) => { ev.stopPropagation(); toggleExpanded(e.id); }} className="flex-none">
+                              <Caret open={open} />
+                            </button>
                           </div>
                         </td>
+                        <td className={`px-2.5 py-3.5 font-mono text-[13px] ${isVoided ? "text-[#9AA0A8] line-through" : "text-[#0C1F3F]"}`}>{c?.date}</td>
+                        <td className="truncate px-2.5 py-3.5">
+                          <span className={`font-mono text-[13px] font-semibold ${isVoided ? "text-[#9AA0A8] line-through" : "text-[#0C1F3F]"}`}>{reg}</span>
+                          {type && <span className={`ml-1.5 font-mono text-[13px] ${isVoided ? "text-[#9AA0A8]" : "text-[#5F636A]"}`}>{type}</span>}
+                        </td>
+                        <td className={`truncate px-2.5 py-3.5 font-mono text-[13px] font-semibold ${isVoided ? "text-[#9AA0A8] line-through" : "text-[#0C1F3F]"}`}>{route}</td>
+                        <td className={`px-2.5 py-3.5 font-mono text-[12px] ${muted || "text-[#5F636A]"}`}>{blockUtc(c)}</td>
+                        <td className={`px-2.5 py-3.5 text-right font-mono text-[13px] font-semibold tabular-nums ${isVoided ? "text-[#9AA0A8] line-through" : "text-[#0C1F3F]"}`}>{fstd ? hhmm(fstd.totalMinutes) : hhmm(c?.total)}</td>
+                        <td className={`px-2.5 py-3.5 font-mono text-[12px] ${muted || "text-[#0C1F3F]"}`}>{fn ? `${fn.label} · ${fn.time}` : ""}</td>
+                        <td className={`px-2.5 py-3.5 text-right font-mono text-[13px] tabular-nums ${muted || "text-[#0C1F3F]"}`}>{ldg || ""}</td>
+                        <td className="whitespace-nowrap px-2.5 py-3.5 pr-5 text-right"><StatusBadge entry={e} /></td>
                       </tr>
                       {open && (
-                        <tr className="border-b bg-slate-50/70 last:border-0">
-                          <td colSpan={19} className="px-0 py-0">
-                            <EntryDetailPanel entry={e} onEdit={() => navigate(`/entry/${e.id}`)} />
+                        <tr>
+                          <td colSpan={9} className="p-0">
+                            <EntryDetailPanel entry={e} onEdit={() => navigate(`/entry/${e.id}`)} onSignoff={() => requestSignoff(e.id)} />
                           </td>
                         </tr>
                       )}
@@ -751,113 +708,101 @@ export function Logbook() {
                 onPageSize={setPageSize}
               />
             )}
-          </div>
+          </>
         )}
+      </div>
 
-        {/* Mobile: a scannable card per entry. */}
-        {!loading && entries.length > 0 && (
-          <div className="md:hidden">
-            {filteredEntries.length === 0 ? (
-              <p className="text-sm italic text-slate-400">No entries match this filter.</p>
-            ) : (
-              <>
-                <ul className="space-y-3">
-                  {pageEntries.map((e) => {
-                    const c = e.content.columns;
-                    const fstd = c?.fstd;
-                    const open = expanded.has(e.id);
-                    const isVoided = Boolean(e.voided);
-                    const selectable = !e.locked && !isVoided;
-                    const isSelected = selected.has(e.id);
-                    const route = fstd ? "Simulator" : `${c?.departurePlace ?? "—"} → ${c?.arrivalPlace ?? "—"}`;
-                    const block = hhmm(fstd ? fstd.totalMinutes : c?.total) || "00:00";
-                    const times = fstd ? "" : `${clock(c?.departureTime, c?.timesLocal)}–${clock(c?.arrivalTime, c?.timesLocal)}`;
-                    const aircraft = fstd
-                      ? `FSTD ${fstd.deviceType ?? ""}`.trim()
-                      : [e.content.aircraft?.registration, e.content.aircraft?.makeModelVariant].filter(Boolean).join(" · ");
-                    const fnKey = e.content.function?.primary;
-                    const fnLabel = fnKey ? FUNCTION_LABELS[fnKey] ?? fnKey : null;
-                    const pic = e.content.picName;
-                    const ldg = (c?.dayLandings ?? 0) + (c?.nightLandings ?? 0);
-                    const sigMissing = !e.locked && !isVoided && c?.signatureRequired;
-                    return (
-                      <li key={e.id} className={`overflow-hidden rounded-xl border bg-white ${isSelected ? "border-brand-300 ring-1 ring-brand-200" : "border-slate-200"} ${isVoided ? "opacity-60" : ""}`}>
-                        <button
-                          type="button"
-                          onClick={() => { if (selectMode) { if (selectable) toggleSelected(e.id); } else toggleExpanded(e.id); }}
-                          aria-expanded={!selectMode && open}
-                          className="flex w-full items-start gap-3 px-4 py-3 text-left outline-none transition active:bg-slate-50"
-                        >
-                          {selectMode && (
-                            <span className={`mt-0.5 flex h-5 w-5 flex-none items-center justify-center rounded-full border ${isSelected ? "border-brand-600 bg-brand-600 text-white" : "border-slate-300 bg-white"} ${selectable ? "" : "opacity-40"}`}>
-                              {isSelected && (
-                                <svg viewBox="0 0 20 20" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true"><path d="M5 10l3 3 7-7" strokeLinecap="round" strokeLinejoin="round" /></svg>
-                              )}
-                            </span>
-                          )}
-                          <span className={`min-w-0 flex-1 ${isVoided ? "line-through decoration-rose-400" : ""}`}>
-                            <span className="flex items-baseline justify-between gap-3">
-                              <span className="truncate font-mono text-sm font-semibold text-slate-800">{route}</span>
-                              <span className="flex-none font-mono text-sm font-semibold tabular-nums text-slate-800">{block}</span>
-                            </span>
-                            <span className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-slate-500">
-                              <span className="font-mono tabular-nums">{formatDMY(c?.date)}</span>
-                              {times && (<><span aria-hidden="true" className="text-slate-300">·</span><span className="font-mono tabular-nums">{times}</span></>)}
-                              {aircraft && (<><span aria-hidden="true" className="text-slate-300">·</span><span className="truncate font-mono">{aircraft}</span></>)}
-                            </span>
-                            <span className="mt-2 flex flex-wrap items-center gap-1.5">
-                              {fnLabel && <Tag>{fnLabel}{pic ? ` (${pic})` : ""}</Tag>}
-                              {ldg > 0 && <Tag>{ldg} Ldg</Tag>}
-                              {isVoided ? (
-                                <Tag tone="rose">Deleted{e.voided_at ? ` ${e.voided_at.slice(0, 10)}` : ""}</Tag>
-                              ) : e.locked ? (
-                                <Tag tone="green">Signed</Tag>
-                              ) : sigMissing ? (
-                                <Tag tone="amber">Sig missing</Tag>
-                              ) : null}
-                              {e.import_source && <Tag tone="sky">Imported</Tag>}
-                            </span>
+      {/* Mobile: a two-line card per entry. */}
+      {!loading && entries.length > 0 && (
+        <div className="mt-4 lg:hidden">
+          {filteredEntries.length === 0 ? (
+            <p className="rounded-[4px] border border-[#E2E4E9] bg-white px-4 py-4 font-dmsans text-sm text-[#9AA0A8]">No entries match this filter.</p>
+          ) : (
+            <>
+              <ul className="space-y-2.5">
+                {pageEntries.map((e) => {
+                  const c = e.content.columns;
+                  const fstd = c?.fstd;
+                  const open = expanded.has(e.id);
+                  const isVoided = Boolean(e.voided);
+                  const selectable = !e.locked && !isVoided;
+                  const isSelected = selected.has(e.id);
+                  const route = fstd ? "Simulator" : `${c?.departurePlace ?? ""} → ${c?.arrivalPlace ?? ""}`;
+                  const total = hhmm(fstd ? fstd.totalMinutes : c?.total) || "00:00";
+                  const aircraft = fstd ? `FSTD ${fstd.deviceType ?? ""}`.trim() : e.content.aircraft?.registration ?? "";
+                  const fn = functionInfo(e);
+                  const block = blockUtc(c);
+                  return (
+                    <li key={e.id} className={`overflow-hidden rounded-[4px] border bg-white ${isSelected ? "border-[#0C1F3F]" : "border-[#E2E4E9]"} ${isVoided ? "opacity-70" : ""}`}>
+                      <button
+                        type="button"
+                        onClick={() => { if (selectMode) { if (selectable) toggleSelected(e.id); } else toggleExpanded(e.id); }}
+                        aria-expanded={!selectMode && open}
+                        className="flex w-full items-start gap-3 px-4 py-3 text-left outline-none transition active:bg-[#F6F7F9]"
+                      >
+                        {selectMode && (
+                          <span className={`mt-0.5 flex h-[18px] w-[18px] flex-none items-center justify-center rounded-[4px] border ${isSelected ? "border-[#0C1F3F] bg-[#0C1F3F] text-white" : "border-[#C8CCD4] bg-white"} ${selectable ? "" : "opacity-40"}`}>
+                            {isSelected && (
+                              <svg viewBox="0 0 20 20" className="h-3 w-3" fill="none" stroke="currentColor" strokeWidth="2.6" aria-hidden="true"><path d="M5 10l3 3 7-7" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                            )}
                           </span>
-                          {!selectMode && <span className="mt-0.5 flex-none"><Caret open={open} /></span>}
-                        </button>
-                        {open && !selectMode && (
-                          <div className="border-t border-slate-100 px-4 pb-4 pt-3">
-                            <EntryDetailPanel entry={e} onEdit={() => navigate(`/entry/${e.id}`)} compact />
-                          </div>
                         )}
-                      </li>
-                    );
-                  })}
-                </ul>
+                        <span className={`min-w-0 flex-1 ${isVoided ? "line-through decoration-[#C8CCD4]" : ""}`}>
+                          {/* Line 1: date · aircraft · route + total */}
+                          <span className="flex items-baseline justify-between gap-3">
+                            <span className="min-w-0 truncate font-mono text-[13px] font-semibold text-[#0C1F3F]">
+                              <span className="text-[#5F636A]">{c?.date}</span>
+                              {aircraft && <span className="px-1 text-[#C8CCD4]">·</span>}
+                              {aircraft && <span className="text-[#5F636A]">{aircraft}</span>}
+                              <span className="px-1 text-[#C8CCD4]">·</span>
+                              <span>{route}</span>
+                            </span>
+                            <span className="flex-none font-mono text-[13px] font-semibold tabular-nums text-[#0C1F3F]">{total}</span>
+                          </span>
+                          {/* Line 2: block · function · status */}
+                          <span className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[12px] text-[#5F636A]">
+                            {block && <span className="tabular-nums">{block}</span>}
+                            {fn && <><span aria-hidden="true" className="text-[#C8CCD4]">·</span><span>{fn.label} · {fn.time}</span></>}
+                            <span className="ml-auto"><StatusBadge entry={e} /></span>
+                          </span>
+                        </span>
+                        {!selectMode && <span className="mt-0.5 flex-none"><Caret open={open} /></span>}
+                      </button>
+                      {open && !selectMode && (
+                        <div className="border-t border-[#E2E4E9]">
+                          <EntryDetailPanel entry={e} onEdit={() => navigate(`/entry/${e.id}`)} onSignoff={() => requestSignoff(e.id)} compact />
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
 
-                {/* Smart pagination: only shown when the list spans more than one page. */}
-                {totalPages > 1 && (
-                  <div className="mt-4 flex items-center justify-center gap-4 text-sm">
-                    <button type="button" disabled={page <= 1} onClick={() => setPage(page - 1)} className="rounded-md border border-slate-200 bg-white px-3 py-1.5 font-medium text-slate-600 disabled:opacity-40">‹ Prev</button>
-                    <span className="tabular-nums text-slate-500">Page {page} of {totalPages}</span>
-                    <button type="button" disabled={page >= totalPages} onClick={() => setPage(page + 1)} className="rounded-md border border-slate-200 bg-white px-3 py-1.5 font-medium text-slate-600 disabled:opacity-40">Next ›</button>
-                  </div>
-                )}
+              {totalPages > 1 && (
+                <div className="mt-4 flex items-center justify-center gap-4 font-dmsans text-sm">
+                  <button type="button" disabled={page <= 1} onClick={() => setPage(page - 1)} className="rounded-[4px] border border-[#E2E4E9] bg-white px-3 py-1.5 font-medium text-[#0C1F3F] disabled:opacity-40">‹ Prev</button>
+                  <span className="tabular-nums text-[#5F636A]">Page {page} of {totalPages}</span>
+                  <button type="button" disabled={page >= totalPages} onClick={() => setPage(page + 1)} className="rounded-[4px] border border-[#E2E4E9] bg-white px-3 py-1.5 font-medium text-[#0C1F3F] disabled:opacity-40">Next ›</button>
+                </div>
+              )}
 
-                {/* Spacer so the sticky sign-off bar never hides the last card. */}
-                {selectMode && <div className="h-24" aria-hidden="true" />}
-              </>
-            )}
-          </div>
-        )}
-      </Card>
+              {selectMode && <div className="h-24" aria-hidden="true" />}
+            </>
+          )}
+        </div>
+      )}
 
       {/* Sticky batch sign-off bar (mobile select mode). */}
       {selectMode && createPortal(
-        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 px-4 pt-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] shadow-[0_-4px_12px_rgba(15,23,42,0.05)] backdrop-blur md:hidden">
+        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-[#E2E4E9] bg-white/95 px-4 pt-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] backdrop-blur lg:hidden">
           {selected.size === 0 && (
-            <p className="mb-2 text-center text-xs text-slate-500">Pick the flights one signer should countersign together.</p>
+            <p className="mb-2 text-center font-dmsans text-xs text-[#5F636A]">Pick the flights one signer should countersign together.</p>
           )}
           <button
             type="button"
             disabled={selected.size === 0}
             onClick={() => setRequestOpen(true)}
-            className="w-full rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-700 disabled:opacity-50"
+            className="w-full rounded-[4px] bg-[#0066CC] px-4 py-2.5 font-dmsans text-sm font-semibold text-white transition hover:bg-[#0052A3] disabled:opacity-50"
           >
             Request sign-off ({selected.size})
           </button>
@@ -866,9 +811,9 @@ export function Logbook() {
       )}
 
       {isSigner && (
-        <Card>
-          <h2 className="mb-1 font-medium">Open an entry to sign</h2>
-          <p className="mb-3 text-sm text-slate-500">
+        <div className="mt-4 rounded-[4px] border border-[#E2E4E9] bg-white px-5 py-4">
+          <h2 className="font-dmsans text-sm font-semibold text-[#0C1F3F]">Open an entry to sign</h2>
+          <p className="mb-3 mt-1 font-dmsans text-[13px] text-[#5F636A]">
             Paste the entry ID a pilot shared with you to review and countersign it.
           </p>
           <form
@@ -885,25 +830,26 @@ export function Logbook() {
               Open
             </Button>
           </form>
-        </Card>
+        </div>
       )}
     </div>
   );
 }
 
 /**
- * Inline expansion of a row: three short columns mirroring the entry-detail
- * page. Driven by what `listEntries` already returns, so no extra request is
- * needed to open a row. Signature signer details (name, place, date) still
- * live on the full detail page reached by "Open full page".
+ * Inline expansion of a row: three columns mirroring the entry-detail page.
+ * Driven by what `listEntries` already returns, so no extra request is needed.
+ * Full signer details (name, place, date) still live on the full detail page.
  */
 function EntryDetailPanel({
   entry,
   onEdit,
+  onSignoff,
   compact = false,
 }: {
   entry: api.EntryRow;
   onEdit: () => void;
+  onSignoff: () => void;
   compact?: boolean;
 }) {
   const c = entry.content.columns;
@@ -918,72 +864,66 @@ function EntryDetailPanel({
           ["D", c?.balloonGroupD],
         ];
         const hit = groups.find(([, v]) => (v ?? 0) > 0);
-        return hit ? `${hit[0]} — ${hhmm(hit[1])}` : undefined;
+        return hit ? `${hit[0]} · ${hhmm(hit[1])}` : undefined;
       })()
     : undefined;
 
+  const nightIfr =
+    (c?.night ?? 0) > 0 ? hhmm(c?.night) : (c?.ifr ?? 0) > 0 ? hhmm(c?.ifr) : "00:00";
+  const dualCo = hhmm(c?.dual) || hhmm(c?.coPilot) || "00:00";
+
   return (
-    <div className={`${compact ? "" : "px-5 pb-5 pt-4"} grid gap-5 ${compact ? "" : "md:grid-cols-3"}`}>
+    <div className={`grid grid-cols-1 gap-8 border-y border-[#E2E4E9] bg-[#FAFAFB] px-6 py-5 ${compact ? "" : "md:grid-cols-3"}`}>
+      {/* Column 1: time breakdown */}
       <div>
-        <h3 className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-          Time breakdown
-        </h3>
-        <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1.5 text-[13px]">
+        <h3 className="mb-2 font-dmsans text-[12px] font-semibold text-[#0C1F3F]">Time breakdown</h3>
+        <div>
           {fstd ? (
             <>
-              <Dt>FSTD total</Dt><Dd mono>{hhmm(fstd.totalMinutes)}</Dd>
-              <Dt>Device</Dt><Dd>{fstd.deviceType} ({fstd.qualificationNumber})</Dd>
+              <KV label="FSTD total" value={hhmm(fstd.totalMinutes) || "00:00"} />
+              <KV label="Device" value={`${fstd.deviceType ?? ""}${fstd.qualificationNumber ? ` (${fstd.qualificationNumber})` : ""}`} />
             </>
           ) : isBalloon ? (
             <>
-              {balloonGroup && (<><Dt>Hot-air group</Dt><Dd mono>{balloonGroup}</Dd></>)}
-              {(c?.balloonGas ?? 0) > 0 && (<><Dt>Gas</Dt><Dd mono>{hhmm(c?.balloonGas)}</Dd></>)}
-              {(c?.night ?? 0) > 0 && (<><Dt>Night</Dt><Dd mono>{hhmm(c?.night)}</Dd></>)}
-              <Dt>Landings</Dt><Dd>{c?.dayLandings ?? 0} day · {c?.nightLandings ?? 0} night</Dd>
-              {c?.dayNightPattern && (<><Dt>Day/night</Dt><Dd mono>{c.dayNightPattern}</Dd></>)}
+              {balloonGroup && <KV label="Hot-air group" value={balloonGroup} />}
+              <KV label="Gas" value={hhmm(c?.balloonGas) || "00:00"} />
+              <KV label="Night" value={hhmm(c?.night) || "00:00"} />
+              <KV label="Landings" value={`${c?.dayLandings ?? 0} day · ${c?.nightLandings ?? 0} night`} />
             </>
           ) : (
             <>
-              {(c?.singleEngine ?? 0) > 0 && (<><Dt>Single-engine</Dt><Dd mono>{hhmm(c?.singleEngine)}</Dd></>)}
-              {(c?.multiEngine ?? 0) > 0 && (<><Dt>Multi-engine</Dt><Dd mono>{hhmm(c?.multiEngine)}</Dd></>)}
-              {(c?.multiPilot ?? 0) > 0 && (<><Dt>Multi-pilot</Dt><Dd mono>{hhmm(c?.multiPilot)}</Dd></>)}
-              {(c?.night ?? 0) > 0 && (<><Dt>Night</Dt><Dd mono>{hhmm(c?.night)}</Dd></>)}
-              {(c?.ifr ?? 0) > 0 && (<><Dt>IFR</Dt><Dd mono>{hhmm(c?.ifr)}</Dd></>)}
-              <Dt>Landings</Dt><Dd>{c?.dayLandings ?? 0} day · {c?.nightLandings ?? 0} night</Dd>
-              {c?.dayNightPattern && (<><Dt>Day/night</Dt><Dd mono>{c.dayNightPattern}</Dd></>)}
+              <KV label="Single-engine" value={hhmm(c?.singleEngine) || "00:00"} />
+              <KV label="Multi-engine" value={hhmm(c?.multiEngine) || "00:00"} />
+              <KV label="PIC" value={hhmm(c?.pic) || "00:00"} />
+              <KV label="Dual / Co-pilot" value={dualCo} />
+              <KV label="Night / IFR" value={nightIfr} />
+              <KV label="Landings" value={`${c?.dayLandings ?? 0} day · ${c?.nightLandings ?? 0} night`} />
             </>
           )}
-        </dl>
+        </div>
       </div>
 
+      {/* Column 2: classification & crew */}
       <div>
-        <h3 className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-          Function &amp; classification
-        </h3>
-        <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1.5 text-[13px]">
+        <h3 className="mb-2 font-dmsans text-[12px] font-semibold text-[#0C1F3F]">Classification &amp; crew</h3>
+        <div>
           {entry.content.function?.primary && (
-            <><Dt>Pilot function</Dt><Dd>{FUNCTION_LABELS[entry.content.function.primary] ?? entry.content.function.primary}</Dd></>
+            <KV label="Pilot function" value={FUNCTION_LABELS[entry.content.function.primary] ?? entry.content.function.primary} />
           )}
-          {c?.operatingRole && (<><Dt>Operating role</Dt><Dd>{OPERATING_ROLE_LABELS[c.operatingRole] ?? c.operatingRole}</Dd></>)}
-          {c?.crewSize && c.crewSize > 0 && (
-            <><Dt>Operating crew</Dt><Dd>{c.crewSize}{c.crewSize > 2 ? " (augmented)" : ""}</Dd></>
+          <KV label="PIC name" value={entry.content.picName || "SELF"} />
+          {c?.operatingRole && <KV label="Operating role" value={OPERATING_ROLE_LABELS[c.operatingRole] ?? c.operatingRole} />}
+          {c?.crewSize !== undefined && c.crewSize > 0 && (
+            <KV label="Operating crew" value={`${c.crewSize}${c.crewSize > 2 ? " (augmented)" : ""}`} />
           )}
-          {c?.category && (<><Dt>Category</Dt><Dd>{CATEGORY_LABELS[c.category] ?? c.category}</Dd></>)}
-          {c?.instructorPosition && (
-            <><Dt>Instructor seat</Dt><Dd>{INSTRUCTOR_POSITION_LABELS[c.instructorPosition] ?? c.instructorPosition}</Dd></>
-          )}
-          {c?.launchMethod && (<><Dt>Launch</Dt><Dd>{LAUNCH_METHOD_LABELS[c.launchMethod] ?? c.launchMethod}</Dd></>)}
-          {c?.balloonFlightType && (
-            <><Dt>Flight type</Dt><Dd>{c.balloonFlightType === "TETHERED" ? "Tethered" : "Free flight"}</Dd></>
-          )}
-          {c?.inflations !== undefined && (<><Dt>Inflations</Dt><Dd mono>{c.inflations}</Dd></>)}
-          {c?.departurePlaceName && (<><Dt>From name</Dt><Dd>{c.departurePlaceName}</Dd></>)}
-          {c?.arrivalPlaceName && (<><Dt>To name</Dt><Dd>{c.arrivalPlaceName}</Dd></>)}
-        </dl>
+          <KV label="Category" value={fstd ? "Synthetic (FSTD)" : CATEGORY_LABELS[c?.category ?? "AEROPLANE"] ?? c?.category ?? "Aeroplane"} />
+          {c?.instructorPosition && <KV label="Instructor seat" value={INSTRUCTOR_POSITION_LABELS[c.instructorPosition] ?? c.instructorPosition} />}
+          {c?.launchMethod && <KV label="Launch" value={LAUNCH_METHOD_LABELS[c.launchMethod] ?? c.launchMethod} />}
+          {entry.import_source && <KV label="Source" value={`Imported (${entry.import_source})`} />}
+        </div>
         {c?.attributes && c.attributes.length > 0 && (
-          <div className="mt-2 flex flex-wrap gap-1.5">
+          <div className="mt-2.5 flex flex-wrap gap-1.5">
             {c.attributes.map((a) => (
-              <span key={a} className="rounded-full bg-slate-200/70 px-2.5 py-0.5 text-[11px] text-slate-700">
+              <span key={a} className="inline-flex items-center rounded-[4px] border border-[#E2E4E9] bg-white px-2 py-0.5 font-mono text-[11px] text-[#5F636A]">
                 {ATTRIBUTE_LABELS[a] ?? a}{attributeChipSuffix(a, c)}
               </span>
             ))}
@@ -991,31 +931,46 @@ function EntryDetailPanel({
         )}
       </div>
 
+      {/* Column 3: remarks & sign-off */}
       <div>
-        <h3 className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-          Remarks &amp; sign-off
-        </h3>
+        <h3 className="mb-2 font-dmsans text-[12px] font-semibold text-[#0C1F3F]">Remarks &amp; sign-off</h3>
         {entry.content.remarks ? (
-          <p className="text-[13px] italic text-slate-700">{entry.content.remarks}</p>
+          <p className="font-dmsans text-[13px] text-[#5F636A]">{entry.content.remarks}</p>
         ) : (
-          <p className="text-[13px] text-slate-400">No remarks.</p>
+          <p className="font-dmsans text-[13px] text-[#9AA0A8]">No remarks.</p>
         )}
-        <p className="mt-2 text-[12.5px] text-slate-600">
-          {entry.locked
-            ? "Countersigned — open the full page for signer details."
-            : c?.signatureRequired
-              ? <span className="text-amber-700">Requires a sign-off before it can be credited.</span>
-              : "No sign-off recorded."}
-        </p>
-        <div className="mt-3 flex gap-2">
-          <Link to={`/entry/${entry.id}`} className="rounded-md border border-slate-300 bg-white px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50">
+        {entry.locked ? (
+          <p className="mt-2 font-dmsans text-[12px] text-[#5F636A]">Countersigned. Open the full page for signer details.</p>
+        ) : c?.signatureRequired ? (
+          <div className="mt-2.5 rounded-[4px] border border-[#F0DFB4] bg-[#FDF8EE] px-3 py-2.5">
+            <p className="whitespace-normal font-dmsans text-[12px] text-[#8A5A00]">
+              Requires instructor or examiner sign-off before flight time can be credited.
+            </p>
+          </div>
+        ) : (
+          <p className="mt-2 font-dmsans text-[12px] text-[#5F636A]">No sign-off recorded.</p>
+        )}
+        <div className="mt-3 flex flex-wrap items-center gap-2.5">
+          {!entry.locked && !entry.voided && (
+            <button
+              type="button"
+              onClick={(ev) => { ev.stopPropagation(); onSignoff(); }}
+              className="inline-flex h-8 items-center rounded-[4px] border border-[#E2E4E9] bg-white px-3 font-dmsans text-[12px] font-medium text-[#0C1F3F] transition hover:border-[#0C1F3F]"
+            >
+              Sign off entry
+            </button>
+          )}
+          <Link
+            to={`/entry/${entry.id}`}
+            className="inline-flex h-8 items-center rounded-[4px] border border-[#E2E4E9] bg-white px-3 font-dmsans text-[12px] font-medium text-[#0C1F3F] transition hover:border-[#0C1F3F]"
+          >
             Open full page
           </Link>
           {!entry.locked && (
             <button
               type="button"
               onClick={(ev) => { ev.stopPropagation(); onEdit(); }}
-              className="rounded-md border border-slate-300 bg-white px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              className="inline-flex h-8 items-center rounded-[4px] border border-[#E2E4E9] bg-white px-3 font-dmsans text-[12px] font-medium text-[#0C1F3F] transition hover:border-[#0C1F3F]"
             >
               Edit
             </button>
@@ -1026,11 +981,14 @@ function EntryDetailPanel({
   );
 }
 
-function Dt({ children }: { children: ReactNode }) {
-  return <dt className="text-slate-500">{children}</dt>;
-}
-function Dd({ children, mono = false }: { children: ReactNode; mono?: boolean }) {
-  return <dd className={`m-0 text-right text-slate-900 ${mono ? "font-mono tabular-nums" : ""}`}>{children}</dd>;
+/** One key/value line in the expanded drawer. */
+function KV({ label, value }: { label: ReactNode; value: ReactNode }) {
+  return (
+    <div className="flex items-baseline justify-between gap-4 border-b border-[#ECEEF2] py-1.5 last:border-0">
+      <span className="font-dmsans text-[13px] text-[#5F636A]">{label}</span>
+      <span className="text-right font-mono text-[13px] tabular-nums text-[#0C1F3F]">{value}</span>
+    </div>
+  );
 }
 
 const CAPACITY_LABELS: Record<string, string> = {
@@ -1104,22 +1062,22 @@ function BulkSignoffDialog({
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center bg-slate-900/40 p-4" onClick={onClose}>
       <div
-        className="w-full max-w-md rounded-xl bg-white p-5 shadow-xl"
+        className="w-full max-w-md rounded-[4px] border border-[#E2E4E9] bg-white p-5 shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
         {result ? (
           <div className="space-y-3 text-sm">
-            <h2 className="text-base font-semibold">
+            <h2 className="font-dmsans text-base font-semibold text-[#0C1F3F]">
               Sign-off requested for {result.entryCount} {result.entryCount === 1 ? "entry" : "entries"}
             </h2>
-            <p className="text-slate-600">
+            <p className="text-[#5F636A]">
               {result.emailed
                 ? "We emailed the signer the one-time link. You can also share it directly:"
                 : result.emailConfigured
                   ? "We could not send the email; share the link directly:"
                   : "Email isn't configured on this server, so share the link directly:"}
             </p>
-            <div className="rounded-md bg-slate-50 p-2 font-mono text-xs break-all">{result.link}</div>
+            <div className="break-all rounded-[4px] bg-[#F6F7F9] p-2 font-mono text-xs">{result.link}</div>
             <div className="flex justify-end gap-2">
               <Button variant="ghost" onClick={() => navigator.clipboard?.writeText(result.link)}>Copy link</Button>
               <Button onClick={onSuccess}>Done</Button>
@@ -1127,16 +1085,16 @@ function BulkSignoffDialog({
           </div>
         ) : (
           <div className="space-y-3">
-            <h2 className="text-base font-semibold">Request sign-off</h2>
-            <p className="text-sm text-slate-600">
+            <h2 className="font-dmsans text-base font-semibold text-[#0C1F3F]">Request sign-off</h2>
+            <p className="text-sm text-[#5F636A]">
               One signer will countersign {entryIds.length} {entryIds.length === 1 ? "entry" : "entries"} with a single
               signature.
             </p>
             {err && <Alert>{err}</Alert>}
             <label className="block text-sm">
-              <span className="mb-1 block font-medium text-slate-700">Capacity</span>
+              <span className="mb-1 block font-medium text-[#0C1F3F]">Capacity</span>
               <select
-                className="block min-h-[2.625rem] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30"
+                className="block min-h-[2.625rem] w-full rounded-[4px] border border-[#E2E4E9] bg-white px-3 py-2 text-base outline-none focus:border-[#0C1F3F] focus:ring-2 focus:ring-[#0C1F3F]/20"
                 value={capacity}
                 onChange={(e) => setCapacity(e.target.value)}
               >
@@ -1150,15 +1108,15 @@ function BulkSignoffDialog({
             {Capacitor.isNativePlatform() && (
               <>
                 <Button onClick={signInPerson} disabled={busy} className="w-full">
-                  {busy ? "Opening..." : "Instructor is here — sign on this device"}
+                  {busy ? "Opening..." : "Instructor is here, sign on this device"}
                 </Button>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-[#5F636A]">
                   Hand your device to the instructor to sign now. No email needed.
                 </p>
                 <div className="flex items-center gap-3">
-                  <span className="h-px flex-1 bg-slate-200" />
-                  <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">or send a link</span>
-                  <span className="h-px flex-1 bg-slate-200" />
+                  <span className="h-px flex-1 bg-[#E2E4E9]" />
+                  <span className="font-dmsans text-[11px] font-medium text-[#9AA0A8]">or send a link</span>
+                  <span className="h-px flex-1 bg-[#E2E4E9]" />
                 </div>
               </>
             )}
