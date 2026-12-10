@@ -89,6 +89,11 @@ export function EntryDetail() {
   const [reqLink, setReqLink] = useState<{ url: string; token: string } | null>(null);
   const [reqErr, setReqErr] = useState<string | null>(null);
   const [reqCopied, setReqCopied] = useState(false);
+  const [reqEmailOpen, setReqEmailOpen] = useState(false);
+  const [reqSignerName, setReqSignerName] = useState("");
+  const [reqSignerEmail, setReqSignerEmail] = useState("");
+  const [reqEmailBusy, setReqEmailBusy] = useState(false);
+  const [reqEmailMsg, setReqEmailMsg] = useState<string | null>(null);
   const [requesting, setRequesting] = useState(false);
 
   // Mint the single-use link up front with no email; the holder then shares it
@@ -119,14 +124,28 @@ export function EntryDetail() {
     }
   }
 
-  function emailSignoffLink() {
-    if (!reqLink) return;
-    const subject = encodeURIComponent("Please countersign my flight log");
-    const body = encodeURIComponent(
-      "Hi,\n\nPlease countersign my flight log entry using this single-use link:\n\n" +
-        `${reqLink.url}\n\nThe link expires in 72 hours.\n\nThank you.`,
-    );
-    window.location.href = `mailto:?subject=${subject}&body=${body}`;
+  async function sendReqEmail() {
+    if (!reqLink || !reqSignerEmail.trim()) return;
+    setReqErr(null);
+    setReqEmailMsg(null);
+    setReqEmailBusy(true);
+    try {
+      const r = await api.emailSignoffLink(reqLink.token, {
+        signerEmail: reqSignerEmail.trim(),
+        ...(reqSignerName.trim() ? { signerName: reqSignerName.trim() } : {}),
+      });
+      setReqEmailMsg(
+        r.emailed
+          ? `Emailed to ${reqSignerEmail.trim()}.`
+          : r.emailConfigured
+            ? "Could not send the email — copy the link and share it instead."
+            : "Email isn't set up on the server — copy the link and share it instead.",
+      );
+    } catch (e) {
+      setReqErr(e instanceof Error ? e.message : "Could not send the email.");
+    } finally {
+      setReqEmailBusy(false);
+    }
   }
 
   function signSignoffHere() {
@@ -439,10 +458,20 @@ export function EntryDetail() {
                   className="w-full rounded-md border bg-slate-50 px-3 py-2 text-xs"
                 />
                 <div className="grid gap-2 sm:grid-cols-3">
-                  <Button onClick={emailSignoffLink}>Share via email</Button>
+                  <Button onClick={() => setReqEmailOpen((v) => !v)}>Share via email</Button>
                   <Button variant="ghost" onClick={copySignoffLink}>{reqCopied ? "Copied!" : "Copy link"}</Button>
                   <Button variant="ghost" onClick={signSignoffHere}>Sign on this device</Button>
                 </div>
+                {reqEmailOpen && (
+                  <div className="space-y-2 rounded-md border bg-slate-50 p-3">
+                    <Field label="Signer email" type="email" value={reqSignerEmail} onChange={(e) => setReqSignerEmail(e.target.value)} />
+                    <Field label="Signer name (optional)" value={reqSignerName} onChange={(e) => setReqSignerName(e.target.value)} />
+                    {reqEmailMsg && <p className="text-xs text-slate-600">{reqEmailMsg}</p>}
+                    <Button onClick={sendReqEmail} disabled={reqEmailBusy || !reqSignerEmail.trim()}>
+                      {reqEmailBusy ? "Sending..." : "Send email"}
+                    </Button>
+                  </div>
+                )}
                 <p className="text-xs text-slate-500">
                   The link covers this entry and expires in 72 hours. "Sign on this device" hands your device to the
                   instructor to sign now.

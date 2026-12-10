@@ -1016,6 +1016,11 @@ function BulkSignoffDialog({
   const [err, setErr] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [link, setLink] = useState<{ url: string; token: string; entryCount: number } | null>(null);
+  const [emailOpen, setEmailOpen] = useState(false);
+  const [signerName, setSignerName] = useState("");
+  const [signerEmail, setSignerEmail] = useState("");
+  const [emailBusy, setEmailBusy] = useState(false);
+  const [emailMsg, setEmailMsg] = useState<string | null>(null);
   const navigate = useNavigate();
 
   // Step 1: mint the single-use link up front, with no email. The same link is
@@ -1048,18 +1053,31 @@ function BulkSignoffDialog({
     }
   }
 
-  // Share by email: open the holder's own mail composer with the link in the
-  // body. This keeps the single link (no second token) and needs no mail server.
-  function emailLink() {
-    if (!link) return;
-    const n = link.entryCount;
-    const subject = encodeURIComponent("Please countersign my flight log");
-    const body = encodeURIComponent(
-      "Hi,\n\nPlease countersign my flight log " +
-        `(${n} ${n === 1 ? "entry" : "entries"}) using this single-use link:\n\n` +
-        `${link.url}\n\nThe link expires in 72 hours.\n\nThank you.`,
-    );
-    window.location.href = `mailto:?subject=${subject}&body=${body}`;
+  // Share by email: the server sends the branded sign-off message for this same
+  // link (no second token). The recipient is recorded so the stored signature
+  // carries their email.
+  async function sendEmail() {
+    if (!link || !signerEmail.trim()) return;
+    setErr(null);
+    setEmailMsg(null);
+    setEmailBusy(true);
+    try {
+      const r = await api.emailSignoffLink(link.token, {
+        signerEmail: signerEmail.trim(),
+        ...(signerName.trim() ? { signerName: signerName.trim() } : {}),
+      });
+      setEmailMsg(
+        r.emailed
+          ? `Emailed to ${signerEmail.trim()}.`
+          : r.emailConfigured
+            ? "Could not send the email — copy the link and share it instead."
+            : "Email isn't set up on the server — copy the link and share it instead.",
+      );
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Could not send the email.");
+    } finally {
+      setEmailBusy(false);
+    }
   }
 
   // Hand the device over: open the signing page here so the instructor signs now.
@@ -1087,7 +1105,17 @@ function BulkSignoffDialog({
             <div className="break-all rounded-[4px] bg-[#F6F7F9] p-2 font-mono text-xs text-[#0C1F3F]">{link.url}</div>
             {err && <Alert>{err}</Alert>}
             <div className="grid gap-2">
-              <Button onClick={emailLink} className="w-full">Share via email</Button>
+              <Button onClick={() => setEmailOpen((v) => !v)} className="w-full">Share via email</Button>
+              {emailOpen && (
+                <div className="space-y-2 rounded-[4px] border border-[#E2E4E9] bg-[#FAFBFC] p-3">
+                  <Field label="Signer email" type="email" value={signerEmail} onChange={(e) => setSignerEmail(e.target.value)} />
+                  <Field label="Signer name (optional)" value={signerName} onChange={(e) => setSignerName(e.target.value)} />
+                  {emailMsg && <p className="text-xs text-[#5F636A]">{emailMsg}</p>}
+                  <Button onClick={sendEmail} disabled={emailBusy || !signerEmail.trim()} className="w-full">
+                    {emailBusy ? "Sending..." : "Send email"}
+                  </Button>
+                </div>
+              )}
               <Button variant="ghost" onClick={copyUrl} className="w-full">{copied ? "Copied!" : "Copy link"}</Button>
               <Button variant="ghost" onClick={signHere} className="w-full">Open now — instructor signs here</Button>
             </div>

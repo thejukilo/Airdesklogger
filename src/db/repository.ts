@@ -516,6 +516,7 @@ export interface SignoffRequest {
   signerName: string;
   signerEmail: string;
   capacity: SignerRole;
+  createdBy: string;
 }
 
 /**
@@ -556,7 +557,7 @@ export async function createSignoffRequest(input: {
 /** Resolve a still-valid request from its token (for the public signing page). */
 export async function getSignoffRequestByToken(token: string): Promise<SignoffRequest | null> {
   const { rows } = await getPool().query(
-    `SELECT id, entry_id, signer_name, signer_email, capacity
+    `SELECT id, entry_id, signer_name, signer_email, capacity, created_by
        FROM signoff_requests
       WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now()`,
     [tokenHash(token)],
@@ -573,7 +574,26 @@ export async function getSignoffRequestByToken(token: string): Promise<SignoffRe
     signerName: rows[0].signer_name,
     signerEmail: rows[0].signer_email,
     capacity: rows[0].capacity,
+    createdBy: rows[0].created_by,
   };
+}
+
+/**
+ * Record who a still-open link was sent to, so the stored signature carries the
+ * signer's email (the signature reads signer_email from the request at sign
+ * time). Used when the holder shares a generated link by email. No-op if the
+ * token is already used or expired.
+ */
+export async function updateSignoffRequestSigner(
+  token: string,
+  signer: { signerName: string; signerEmail: string },
+): Promise<void> {
+  await getPool().query(
+    `UPDATE signoff_requests
+        SET signer_name = $2, signer_email = $3
+      WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now()`,
+    [tokenHash(token), signer.signerName, signer.signerEmail],
+  );
 }
 
 /**
