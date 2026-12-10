@@ -822,6 +822,11 @@ export function NewEntry() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [aircraftMsg, setAircraftMsg] = useState<string | null>(null);
+  // True while a registration lookup is in flight (through the debounce and the
+  // request), so the field can show a spinner and a "looking up" hint. The
+  // lookup can take a few seconds; without this the field sits silent until the
+  // result lands and the pilot can't tell it is working.
+  const [aircraftLookingUp, setAircraftLookingUp] = useState(false);
   // The categories the looked-up registration may be logged under (more than one
   // for a motor-glider, which is an aeroplane or a sailplane).
   const [regAllowed, setRegAllowed] = useState<string[]>([]);
@@ -1041,6 +1046,7 @@ export function NewEntry() {
   const reg = f.registration.trim().toUpperCase();
   useEffect(() => {
     if (reg.length < 2) {
+      setAircraftLookingUp(false);
       setAircraftMsg(null);
       setRegAllowed([]);
       setF((prev) =>
@@ -1051,9 +1057,15 @@ export function NewEntry() {
       autofilledModel.current = null;
       return;
     }
+    // Show the in-progress state right away (through the debounce and the
+    // request), and tear it down if the registration changes mid-lookup so a
+    // stale response can never overwrite a newer one.
+    let cancelled = false;
+    setAircraftLookingUp(true);
     const t = setTimeout(async () => {
       try {
         const { match, subtype, allowedCategories } = await api.lookupAircraft(reg);
+        if (cancelled) return;
         if (match) {
           const known = ["AEROPLANE", "HELICOPTER", "SAILPLANE", "BALLOON"].includes(match.category)
             ? match.category
@@ -1097,11 +1109,14 @@ export function NewEntry() {
           setAircraftMsg("Not found; enter the type manually.");
         }
       } catch {
+        if (cancelled) return;
         setAircraftMsg(null);
         setRegAllowed([]);
+      } finally {
+        if (!cancelled) setAircraftLookingUp(false);
       }
     }, 600);
-    return () => clearTimeout(t);
+    return () => { cancelled = true; clearTimeout(t); };
   }, [reg]);
 
   // A new registration starts in the collapsed (summary) view, not edit mode.
@@ -1581,12 +1596,21 @@ export function NewEntry() {
                   required
                   className={`block min-h-[2.25rem] w-full appearance-none rounded-md border bg-white px-2.5 pr-9 font-mono text-sm tracking-wide outline-none transition placeholder:text-slate-400 focus:ring-2 ${ringCls("registration")}`}
                 />
-                {aircraftFound && (
+                {aircraftLookingUp ? (
+                  <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-slate-400">
+                    <svg className="h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none">
+                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 0 1 8-8v4a4 4 0 0 0-4 4H4z" />
+                    </svg>
+                  </span>
+                ) : aircraftFound ? (
                   <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-3 flex items-center font-semibold text-emerald-600">✓</span>
-                )}
+                ) : null}
               </div>
               {showErr("registration") ? (
                 <p className="mt-1 text-xs text-rose-600">{showErr("registration")}</p>
+              ) : aircraftLookingUp ? (
+                <p className="mt-1 text-xs text-slate-500" role="status">Looking up {reg}…</p>
               ) : (
                 !simulator && !categoryMismatch && aircraftNotFound && (
                   <p className="mt-1 text-xs text-amber-600">{aircraftMsg}</p>
