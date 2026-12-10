@@ -21,7 +21,12 @@ import { StripeNotConfiguredError } from "../../src/billing/stripe.js";
  */
 const SYMBOLS: Record<string, string> = { chf: "CHF", eur: "€", usd: "$", gbp: "£" };
 
-const ALLOWED_ORIGINS = new Set(["https://airdeck.ch", "https://www.airdeck.ch"]);
+const ALLOWED_ORIGINS = new Set([
+  "https://airdeck.ch",
+  "https://www.airdeck.ch",
+  "https://airdeck.aero",
+  "https://www.airdeck.aero",
+]);
 
 function major(minor: number): number {
   return Math.round(minor) / 100;
