@@ -21,6 +21,14 @@
       ]
     }
   ],
+  "redirects": [
+    {
+      "source": "/:path*",
+      "has": [{ "type": "host", "value": "log.airdeck.aero" }],
+      "destination": "https://log.airdeck.ch/:path*",
+      "permanent": true
+    }
+  ],
   "rewrites": [{ "source": "/((?!api/).*)", "destination": "/index.html" }],
   "crons": [
     { "path": "/api/cron/expire-trials", "schedule": "0 3 * * *" },
