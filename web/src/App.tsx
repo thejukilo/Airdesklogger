@@ -42,7 +42,7 @@ function initials(name: string): string {
 
 function PlusIcon() {
   return (
-    <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M12 5v14M5 12h14" />
     </svg>
   );
@@ -55,7 +55,7 @@ function LogFlightButton() {
   return (
     <Link
       to="/new"
-      className="inline-flex items-center gap-1.5 rounded-md bg-brand-600 px-2.5 py-1.5 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-700 sm:px-3"
+      className="inline-flex h-9 items-center gap-1.5 rounded-[4px] bg-[#0066CC] px-3.5 font-dmsans text-[13px] font-semibold text-white transition hover:bg-[#0052A3]"
     >
       <PlusIcon />
       <span className="hidden sm:inline">Log a flight</span>
@@ -84,13 +84,13 @@ function UserMenu() {
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
-        className="flex items-center gap-2 rounded-full border border-slate-200 bg-white py-1 pl-1.5 pr-3 text-slate-700 shadow-sm transition hover:bg-slate-50"
+        className="flex h-9 items-center gap-2 rounded-[4px] border border-[#E2E4E9] bg-white px-3 transition hover:border-[#C8CCD4]"
       >
-        <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-slate-900 text-[11px] font-bold text-white">
+        <span className="flex h-[22px] w-[22px] items-center justify-center rounded-[4px] bg-[#F6F7F9] font-mono text-[11px] text-[#0C1F3F]">
           {initials(user.name)}
         </span>
-        <span className="hidden max-w-[10rem] truncate text-sm sm:block">{user.name}</span>
-        <svg viewBox="0 0 24 24" className="h-4 w-4 text-slate-400" fill="none" stroke="currentColor" strokeWidth="2"><path d="M6 9l6 6 6-6" /></svg>
+        <span className="hidden max-w-[12rem] truncate font-dmsans text-sm text-[#0C1F3F] sm:block">{user.name}</span>
+        <svg viewBox="0 0 24 24" className="h-3.5 w-3.5 text-[#5F636A]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M6 9l6 6 6-6" /></svg>
       </button>
       {open && (
         <div className="absolute right-0 z-30 mt-2 w-56 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-card">
@@ -118,23 +118,20 @@ function NavTabs() {
     { to: "/logbook", label: "Logbook", match: (p) => p === "/logbook" || p.startsWith("/entry") },
   ];
   return (
-    <nav className="hidden items-center gap-1 sm:flex">
+    <nav className="hidden h-full items-stretch gap-8 sm:flex">
       {tabs.map((t) => {
         const active = t.match(location.pathname);
         return (
           <Link
             key={t.to}
             to={t.to}
-            className={`px-3 py-1.5 text-sm font-medium transition ${
-              active ? "text-ink" : "text-slate-500 hover:text-slate-900"
+            className={`flex h-full items-center border-b-2 font-dmsans text-sm transition ${
+              active
+                ? "border-[#0C1F3F] font-semibold text-[#0C1F3F]"
+                : "border-transparent font-medium text-[#5F636A] hover:text-[#0C1F3F]"
             }`}
           >
-            <span className="relative inline-block py-0.5">
-              {t.label}
-              {active && (
-                <span className="absolute inset-x-0 -bottom-0.5 h-0.5 rounded-full bg-brand-600" />
-              )}
-            </span>
+            {t.label}
           </Link>
         );
       })}
@@ -146,16 +143,16 @@ function Shell({ children }: { children: ReactNode }) {
   const isNative = Capacitor.isNativePlatform();
   return (
     <div className="min-h-screen bg-slate-100 text-ink">
-      <header className="safe-top sticky top-0 z-20 border-b border-slate-200/70 bg-white/80 shadow-sm backdrop-blur">
-        <div className="mx-auto flex max-w-screen-2xl items-center justify-between gap-4 px-4 py-2.5">
-          <div className="flex items-center gap-6 min-w-0">
+      <header className="safe-top sticky top-0 z-20 border-b border-[#E2E4E9] bg-white">
+        <div className="mx-auto flex h-[60px] max-w-6xl items-center justify-between px-6">
+          <div className="flex h-full min-w-0 items-center gap-8">
             <Link to="/" className="flex items-center gap-2.5">
-              <Logo markClassName="h-9 w-9" textClassName="text-lg" />
+              <Logo markClassName="h-7 w-7" textClassName="text-lg" />
               <EnvTag />
             </Link>
             <NavTabs />
           </div>
-          <div className="flex items-center gap-2 sm:gap-3">
+          <div className="flex items-center gap-2.5">
             <LogFlightButton />
             <UserMenu />
           </div>
@@ -163,7 +160,7 @@ function Shell({ children }: { children: ReactNode }) {
         <ClockSkewBanner />
         <SubscriptionBanner />
       </header>
-      <main className={`mx-auto max-w-screen-2xl px-4 py-6 ${isNative ? "pb-28" : ""}`}>{children}</main>
+      <main className={`mx-auto max-w-6xl px-6 py-6 ${isNative ? "pb-28" : ""}`}>{children}</main>
       {isNative && <BottomTabBar />}
     </div>
   );
