@@ -98,6 +98,99 @@ export async function expireFinishedTrials(): Promise<number> {
   return rowCount ?? 0;
 }
 
+/** One account the reconcile sweep looked at, for the cron's summary. */
+export interface ReconcileRow {
+  id: string;
+  email: string | null;
+  subscriptionPeriodEnd: string | null;
+}
+
+function reconcileRowFrom(r: {
+  id: string;
+  email: string | null;
+  subscription_period_end: string | null;
+}): ReconcileRow {
+  return {
+    id: r.id,
+    email: r.email ?? null,
+    subscriptionPeriodEnd: r.subscription_period_end
+      ? new Date(r.subscription_period_end).toISOString()
+      : null,
+  };
+}
+
+/**
+ * Dry-run view of the DB backstop below: the `cancelled` accounts whose period
+ * end has passed and which {@link expireEndedCancellations} would flip, without
+ * mutating anything. Lets the reconcile cron report what it would do.
+ */
+export async function findEndedCancellations(): Promise<ReconcileRow[]> {
+  const { rows } = await getPool().query(
+    `SELECT id, email, subscription_period_end
+       FROM pilots
+      WHERE subscription_state = 'cancelled'
+        AND subscription_period_end IS NOT NULL
+        AND subscription_period_end < now()
+      ORDER BY subscription_period_end ASC`,
+  );
+  return rows.map(reconcileRowFrom);
+}
+
+/**
+ * Pure-DB backstop for the reconcile cron (no Stripe call). A subscription
+ * Stripe reports as scheduled to cancel at period end is stored as `cancelled`
+ * with the end date in subscription_period_end; the holder keeps write access
+ * until that date. Once it passes the account should be read_only, but nothing
+ * flips it unless a customer.subscription.updated/deleted webhook arrives (the
+ * Stripe status moves to `canceled`) or the holder presses "Refresh status".
+ * This sweep closes that gap even when Stripe is unreachable or unconfigured:
+ * any `cancelled` row whose period end is in the past becomes read_only.
+ * Returns the rows it flipped so the cron can report them. Idempotent.
+ */
+export async function expireEndedCancellations(): Promise<ReconcileRow[]> {
+  const { rows } = await getPool().query(
+    `UPDATE pilots
+        SET subscription_state = 'read_only'
+      WHERE subscription_state = 'cancelled'
+        AND subscription_period_end IS NOT NULL
+        AND subscription_period_end < now()
+      RETURNING id, email, subscription_period_end`,
+  );
+  return rows.map(reconcileRowFrom);
+}
+
+/** A paid account the Stripe reconcile sweep should re-check against Stripe. */
+export interface ReconcileCandidate {
+  id: string;
+  email: string | null;
+  state: SubscriptionState;
+  stripeCustomerId: string;
+}
+
+/**
+ * Candidates for the Stripe reconcile sweep: every account that currently holds
+ * write access through a paid state (active, past_due or cancelled) and has a
+ * Stripe customer. Trialing accounts are handled by {@link expireFinishedTrials}
+ * and read_only accounts have nothing to revoke, so both are skipped. Returns
+ * the customer id so the cron can ask Stripe for each one's authoritative
+ * status.
+ */
+export async function listSubscriptionsToReconcile(): Promise<ReconcileCandidate[]> {
+  const { rows } = await getPool().query(
+    `SELECT id, email, subscription_state, stripe_customer_id
+       FROM pilots
+      WHERE stripe_customer_id IS NOT NULL
+        AND subscription_state IN ('active', 'past_due', 'cancelled')
+      ORDER BY email ASC NULLS LAST`,
+  );
+  return rows.map((r) => ({
+    id: r.id,
+    email: r.email ?? null,
+    state: r.subscription_state as SubscriptionState,
+    stripeCustomerId: r.stripe_customer_id,
+  }));
+}
+
 /**
  * Admin overview row, one per pilot, joined with a count of flights and the
  * last activity. Sorted by signup date descending so new accounts are at the
