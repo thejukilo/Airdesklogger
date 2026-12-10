@@ -23,9 +23,9 @@
   ],
   "redirects": [
     {
-      "source": "/:path*",
+      "source": "/(.*)",
       "has": [{ "type": "host", "value": "log.airdeck.aero" }],
-      "destination": "https://log.airdeck.ch/:path*",
+      "destination": "https://log.airdeck.ch/$1",
       "permanent": true
     }
   ],
