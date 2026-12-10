@@ -1,8 +1,8 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { requireUser, AuthError } from "../../src/http/auth.js";
 import { getUserById } from "../../src/db/authRepository.js";
-import { applyStripeSubscription } from "../../src/db/subscriptionRepository.js";
-import { getStripe, StripeNotConfiguredError } from "../../src/billing/stripe.js";
+import { reconcileSubscriptionFromStripe } from "../../src/billing/reconcile.js";
+import { StripeNotConfiguredError } from "../../src/billing/stripe.js";
 
 /**
  * Reconcile the signed-in pilot's subscription state directly from Stripe,
@@ -37,28 +37,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       return;
     }
 
-    const stripe = getStripe();
-    const subs = await stripe.subscriptions.list({
-      customer: user.stripeCustomerId,
-      status: "all",
-      limit: 10,
-    });
-
-    // Prefer a subscription that currently governs access over a cancelled or
-    // expired one; otherwise fall back to the most recent (the list is newest
-    // first).
-    const active = ["active", "trialing", "past_due", "unpaid", "incomplete"];
-    const governing = subs.data.find((s) => active.includes(s.status)) ?? subs.data[0];
-    if (!governing) {
+    // Read the customer's subscriptions from Stripe and apply the governing
+    // one. Shared with the reconcile cron so "Refresh status" and the daily
+    // sweep always resolve the same state.
+    const result = await reconcileSubscriptionFromStripe(user.id, user.stripeCustomerId);
+    if (result.newState == null) {
       res.status(200).json({ state: null, synced: false });
       return;
     }
-
-    const state = await applyStripeSubscription(
-      user.id,
-      governing as unknown as Parameters<typeof applyStripeSubscription>[1],
-    );
-    res.status(200).json({ state, synced: true });
+    res.status(200).json({ state: result.newState, synced: true });
   } catch (err) {
     if (err instanceof StripeNotConfiguredError) {
       res.status(err.status).json({ error: err.message });
