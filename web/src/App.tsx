@@ -258,8 +258,9 @@ export function App() {
       <Routes>
         {/* Public, no account: external signers reach the signing page by token. */}
         <Route path="/sign/:token" element={<Sign />} />
-        {/* Registration is a standalone full-screen page (its own logo + layout),
-            so it is not wrapped in the authenticated app shell. */}
+        {/* Sign-in and registration are standalone full-screen pages (their own
+            logo + layout), so they are not wrapped in the authenticated app shell. */}
+        <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
         {/* Public legal pages, reachable signed in or out, served bare. */}
         <Route path="/impressum" element={<Impressum />} />
