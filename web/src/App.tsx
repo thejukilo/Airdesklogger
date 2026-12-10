@@ -32,12 +32,34 @@ function RequireAuth({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
-function UserIcon() {
+/** Initials for the avatar chip, e.g. "Lode Van de Velde" -> "LV". */
+function initials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "?";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}
+
+function PlusIcon() {
   return (
-    <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <circle cx="12" cy="8" r="3.5" />
-      <path d="M5 20a7 7 0 0 1 14 0" />
+    <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 5v14M5 12h14" />
     </svg>
+  );
+}
+
+/** Primary CTA in the header: full label on desktop, a compact + on mobile. */
+function LogFlightButton() {
+  const { user } = useAuth();
+  if (!user) return null;
+  return (
+    <Link
+      to="/new"
+      className="inline-flex items-center gap-1.5 rounded-md bg-brand-600 px-2.5 py-1.5 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-700 sm:px-3"
+    >
+      <PlusIcon />
+      <span className="hidden sm:inline">Log a flight</span>
+    </Link>
   );
 }
 
@@ -64,8 +86,8 @@ function UserMenu() {
         onClick={() => setOpen((o) => !o)}
         className="flex items-center gap-2 rounded-full border border-slate-200 bg-white py-1 pl-1.5 pr-3 text-slate-700 shadow-sm transition hover:bg-slate-50"
       >
-        <span className="flex h-7 w-7 items-center justify-center rounded-full bg-brand-100 text-brand-700">
-          <UserIcon />
+        <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-slate-900 text-[11px] font-bold text-white">
+          {initials(user.name)}
         </span>
         <span className="hidden max-w-[10rem] truncate text-sm sm:block">{user.name}</span>
         <svg viewBox="0 0 24 24" className="h-4 w-4 text-slate-400" fill="none" stroke="currentColor" strokeWidth="2"><path d="M6 9l6 6 6-6" /></svg>
@@ -92,9 +114,8 @@ function NavTabs() {
   const location = useLocation();
   if (!user) return null;
   const tabs: Array<{ to: string; label: string; match: (p: string) => boolean }> = [
-    { to: "/", label: "Dashboard", match: (p) => p === "/" },
+    { to: "/", label: "Overview", match: (p) => p === "/" },
     { to: "/logbook", label: "Logbook", match: (p) => p === "/logbook" || p.startsWith("/entry") },
-    { to: "/new", label: "Log a flight", match: (p) => p === "/new" },
   ];
   return (
     <nav className="hidden items-center gap-1 sm:flex">
@@ -104,11 +125,16 @@ function NavTabs() {
           <Link
             key={t.to}
             to={t.to}
-            className={`rounded-md px-3 py-1.5 text-sm font-medium transition ${
-              active ? "bg-brand-100 text-brand-800" : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+            className={`px-3 py-1.5 text-sm font-medium transition ${
+              active ? "text-ink" : "text-slate-500 hover:text-slate-900"
             }`}
           >
-            {t.label}
+            <span className="relative inline-block py-0.5">
+              {t.label}
+              {active && (
+                <span className="absolute inset-x-0 -bottom-0.5 h-0.5 rounded-full bg-brand-600" />
+              )}
+            </span>
           </Link>
         );
       })}
@@ -129,7 +155,10 @@ function Shell({ children }: { children: ReactNode }) {
             </Link>
             <NavTabs />
           </div>
-          <UserMenu />
+          <div className="flex items-center gap-2 sm:gap-3">
+            <LogFlightButton />
+            <UserMenu />
+          </div>
         </div>
         <ClockSkewBanner />
         <SubscriptionBanner />
