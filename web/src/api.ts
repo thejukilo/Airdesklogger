@@ -484,6 +484,16 @@ export function getProfile(): Promise<Profile> {
   return request("/account", { method: "GET" });
 }
 
+/**
+ * Permanently close the signed-in account. The password is required again as a
+ * confirmation. The server anonymises the account and cancels billing; the
+ * caller then drops the local session and any on-device biometric enrolment.
+ * Irreversible.
+ */
+export function deleteAccount(password: string): Promise<{ deleted: boolean }> {
+  return request("/account/delete", { method: "POST", body: JSON.stringify({ password }) });
+}
+
 export function updateProfile(input: {
   firstName?: string;
   lastName?: string;

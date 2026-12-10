@@ -288,7 +288,7 @@ async function biometricRefresh(req: VercelRequest, res: VercelResponse): Promis
   }
 
   const user = await getUserById(sub);
-  if (!user || !user.emailVerified) {
+  if (!user || user.deletedAt || !user.emailVerified) {
     res.status(401).json({ error: "This device needs to sign in again." });
     return;
   }

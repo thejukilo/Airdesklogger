@@ -5,6 +5,7 @@ import * as api from "../api";
 import { Alert } from "../components/ui";
 import { StreetAutocomplete } from "../components/AddressAutocomplete";
 import { getBiometry, runBiometric } from "../lib/biometric";
+import { Capacitor } from "@capacitor/core";
 
 // User-facing documentation destinations for the Import API. Point these at the
 // published docs once a public docs URL exists.
@@ -30,6 +31,8 @@ const PRIMARY_BTN =
   "inline-flex h-9 items-center justify-center rounded-[4px] bg-[#0066CC] px-4 font-dmsans text-[13px] font-semibold text-white transition hover:bg-[#0052A3] disabled:opacity-50";
 const SECONDARY_BTN =
   "inline-flex h-[34px] items-center justify-center rounded-[4px] border border-[#E2E4E9] bg-white px-3.5 font-dmsans text-[13px] font-medium text-[#0C1F3F] transition hover:border-[#0C1F3F] disabled:opacity-60 disabled:hover:border-[#E2E4E9]";
+const DANGER_BTN =
+  "inline-flex h-9 items-center justify-center rounded-[4px] bg-[#B42318] px-4 font-dmsans text-[13px] font-semibold text-white transition hover:bg-[#8F1D14] disabled:opacity-50";
 const LINK_BTN =
   "font-dmsans text-[13px] font-medium text-[#0066CC] transition hover:underline disabled:opacity-60";
 const INPUT_EDIT =
@@ -400,6 +403,8 @@ export function Account() {
             </form>
           )}
         </Section>
+
+        <DeleteAccountCard />
       </div>
     </div>
   );
@@ -736,6 +741,13 @@ function SubscriptionCard() {
   const [busy, setBusy] = useState<"checkout" | "portal" | "sync" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [plan, setPlan] = useState<"monthly" | "annual">("monthly");
+  // Native app (App Store): no in-app purchase of the subscription and no
+  // steering link to an external purchase page. We hide the plan picker, the
+  // checkout button and the Stripe billing-portal link on native, and show a
+  // plain-text note (no link) that subscriptions are managed on the web. The
+  // "Refresh status" button stays so a user who subscribed on the web can pull
+  // the active state onto the phone.
+  const isNative = Capacitor.isNativePlatform();
 
   if (!sub) return null;
 
@@ -815,7 +827,7 @@ function SubscriptionCard() {
         </dl>
       ) : null}
 
-      {(sub.state === "trialing" || sub.state === "read_only" || sub.state === "cancelled") && (
+      {!isNative && (sub.state === "trialing" || sub.state === "read_only" || sub.state === "cancelled") && (
         <div className="mt-4 inline-flex rounded-[4px] border border-[#E2E4E9] bg-[#F6F7F9] p-0.5 font-dmsans text-[12px] font-medium">
           <button
             type="button"
@@ -836,7 +848,15 @@ function SubscriptionCard() {
       )}
 
       <div className="mt-4 flex flex-wrap items-center gap-3">
-        {(sub.state === "trialing" || sub.state === "read_only" || sub.state === "cancelled" || sub.state === "past_due") && (
+        {isNative && sub.state !== "active" && (
+          <p className="w-full max-w-md font-dmsans text-[13px] leading-relaxed text-[#5F636A]">
+            {sub.state === "read_only" && "Your subscription is inactive. You can still view your logbook, but logging flights and exporting need an active plan. "}
+            {sub.state === "past_due" && "A payment failed, so your subscription is at risk. "}
+            {sub.state === "cancelled" && "Your subscription will end on the date shown above. "}
+            Subscriptions are managed on the Airdeck website.
+          </p>
+        )}
+        {!isNative && (sub.state === "trialing" || sub.state === "read_only" || sub.state === "cancelled" || sub.state === "past_due") && (
           <button type="button" className={PRIMARY_BTN} onClick={() => openCheckout(sub.state === "past_due" ? "monthly" : plan)} disabled={busy !== null}>
             {busy === "checkout"
               ? "Opening checkout..."
@@ -844,7 +864,7 @@ function SubscriptionCard() {
               : `${sub.state === "cancelled" ? "Resume" : "Subscribe"} · ${plan === "annual" ? "CHF 59 / yr" : "CHF 5.99 / mo"}`}
           </button>
         )}
-        {(sub.state === "active" || sub.state === "past_due" || sub.state === "cancelled") && (
+        {!isNative && (sub.state === "active" || sub.state === "past_due" || sub.state === "cancelled") && (
           <button type="button" className={SECONDARY_BTN} onClick={openPortal} disabled={busy !== null}>
             {busy === "portal" ? "Opening portal..." : "Manage payment / cancel"}
           </button>
@@ -853,6 +873,103 @@ function SubscriptionCard() {
           {busy === "sync" ? "Refreshing..." : "Refresh status"}
         </button>
       </div>
+    </Section>
+  );
+}
+
+/* ---- Delete account (danger zone) ---- */
+
+function DeleteAccountCard() {
+  const { user, deleteAccount } = useAuth();
+  const [open, setOpen] = useState(false);
+  const [password, setPassword] = useState("");
+  const [confirmText, setConfirmText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  if (!user) return null;
+
+  const canSubmit = password.length > 0 && confirmText.trim().toUpperCase() === "DELETE" && !busy;
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setErr(null);
+    setBusy(true);
+    try {
+      await deleteAccount(password);
+      // On success the auth context has cleared the session; the app redirects
+      // to the sign-in screen on the next render. Nothing more to do here.
+    } catch (e2) {
+      setErr(e2 instanceof Error ? e2.message : "Could not delete the account.");
+      setBusy(false);
+    }
+  }
+
+  function cancel() {
+    setOpen(false);
+    setErr(null);
+    setPassword("");
+    setConfirmText("");
+  }
+
+  return (
+    <Section>
+      <H2>Delete account</H2>
+      <div className="mt-1">
+        <Desc>
+          Permanently closes your account. Your personal details — name, email, licence
+          number, address and date of birth — are erased and you will not be able to sign
+          in again. For audit integrity your signed logbook records are kept in anonymised
+          form, and any sign-offs you made on other pilots' logbooks stay valid. Any active
+          subscription is cancelled. This cannot be undone.
+        </Desc>
+      </div>
+      <p className="mt-3 rounded-[4px] border border-[#F0DFB4] bg-[#FDF8EE] px-3 py-2 font-dmsans text-[12px] leading-relaxed text-[#8A5A00]">
+        Export your logbook to PDF first if you want to keep a copy — you won't be able to afterwards.
+      </p>
+
+      {!open ? (
+        <button type="button" className={`${DANGER_BTN} mt-4`} onClick={() => setOpen(true)}>
+          Delete account
+        </button>
+      ) : (
+        <form onSubmit={submit} className="mt-4 max-w-sm space-y-3">
+          {err && <Alert>{err}</Alert>}
+          <div>
+            <FieldLabel>Confirm your password</FieldLabel>
+            <input
+              type="password"
+              autoComplete="current-password"
+              className={`${INPUT_EDIT} mt-1`}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              disabled={busy}
+            />
+          </div>
+          <div>
+            <FieldLabel>Type DELETE to confirm</FieldLabel>
+            <input
+              type="text"
+              className={`${INPUT_EDIT} mt-1`}
+              value={confirmText}
+              onChange={(e) => setConfirmText(e.target.value)}
+              disabled={busy}
+              placeholder="DELETE"
+              autoCapitalize="characters"
+              autoCorrect="off"
+              spellCheck={false}
+            />
+          </div>
+          <div className="flex items-center gap-3">
+            <button type="submit" className={DANGER_BTN} disabled={!canSubmit}>
+              {busy ? "Deleting..." : "Permanently delete account"}
+            </button>
+            <button type="button" className={LINK_BTN} onClick={cancel} disabled={busy}>
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
     </Section>
   );
 }

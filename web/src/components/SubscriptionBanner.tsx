@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Capacitor } from "@capacitor/core";
 import * as api from "../api";
 import { useAuth } from "../auth";
 
@@ -8,7 +9,20 @@ import { useAuth } from "../auth";
  * above the page content) so the trial countdown and the post-trial nudge are
  * always visible. Hidden on `active` accounts so there's no noise when nothing
  * needs attention.
+ *
+ * Native app (App Store): Apple forbids selling a digital subscription through
+ * any channel other than in-app purchase, and forbids buttons or links that
+ * steer the user to an external purchase page. Airdeck subscribes through
+ * Stripe on the web, so on the native app we never render the checkout CTA and
+ * never show a link; the banner just states the situation and notes, in plain
+ * text with no link, that subscriptions are managed on the Airdeck website. A
+ * user who subscribes on the web presses "Refresh status" on the Account page
+ * to have the phone pick up the active subscription. The web keeps the full
+ * checkout flow unchanged.
  */
+const isNative = Capacitor.isNativePlatform();
+const SITE_NOTE = "Subscriptions are managed on the Airdeck website.";
+
 function useCheckout() {
   const [busy, setBusy] = useState(false);
   return {
@@ -65,9 +79,11 @@ export function SubscriptionBanner() {
         <div className="mx-auto flex max-w-screen-2xl flex-wrap items-center justify-between gap-3 px-4 py-2 text-sm">
           <span className="text-amber-900">
             <span className="font-semibold">{label}.</span>{" "}
-            <span className="text-amber-800">Add a card to keep your logbook live after the trial ends.</span>
+            <span className="text-amber-800">
+              {isNative ? SITE_NOTE : "Add a card to keep your logbook live after the trial ends."}
+            </span>
           </span>
-          <CTA label="Subscribe — CHF 5.99 / mo" color="amber" />
+          {!isNative && <CTA label="Subscribe — CHF 5.99 / mo" color="amber" />}
         </div>
       </div>
     );
@@ -79,9 +95,11 @@ export function SubscriptionBanner() {
         <div className="mx-auto flex max-w-screen-2xl flex-wrap items-center justify-between gap-3 px-4 py-2 text-sm">
           <span className="text-amber-900">
             <span className="font-semibold">Payment failed.</span>{" "}
-            <span className="text-amber-800">Update your card to avoid losing access.</span>
+            <span className="text-amber-800">
+              {isNative ? SITE_NOTE : "Update your card to avoid losing access."}
+            </span>
           </span>
-          <CTA label="Update payment" color="amber" />
+          {!isNative && <CTA label="Update payment" color="amber" />}
         </div>
       </div>
     );
@@ -97,9 +115,10 @@ export function SubscriptionBanner() {
               {sub.subscriptionPeriodEnd
                 ? `Access until ${sub.subscriptionPeriodEnd.slice(0, 10)}.`
                 : "Read-only after this period ends."}
+              {isNative ? ` ${SITE_NOTE}` : ""}
             </span>
           </span>
-          <CTA label="Resume" color="brand" />
+          {!isNative && <CTA label="Resume" color="brand" />}
         </div>
       </div>
     );
@@ -111,9 +130,13 @@ export function SubscriptionBanner() {
         <div className="mx-auto flex max-w-screen-2xl flex-wrap items-center justify-between gap-3 px-4 py-2 text-sm">
           <span className="text-rose-900">
             <span className="font-semibold">Read-only mode.</span>{" "}
-            <span className="text-rose-800">Subscribe to log new flights and to export your logbook.</span>
+            <span className="text-rose-800">
+              {isNative
+                ? `You can view your logbook, but logging and export need an active plan. ${SITE_NOTE}`
+                : "Subscribe to log new flights and to export your logbook."}
+            </span>
           </span>
-          <CTA label="Subscribe — CHF 5.99 / mo" color="rose" />
+          {!isNative && <CTA label="Subscribe — CHF 5.99 / mo" color="rose" />}
         </div>
       </div>
     );

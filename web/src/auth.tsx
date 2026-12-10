@@ -18,6 +18,12 @@ interface AuthState {
   biometricEnabled: boolean;
   login: (email: string, password: string, code?: string) => Promise<{ mfaRequired: boolean }>;
   logout: () => void;
+  /**
+   * Permanently close the account (requires the password again). On success the
+   * server has anonymised the account; this clears the local session and any
+   * on-device biometric enrolment. Throws on failure (e.g. wrong password).
+   */
+  deleteAccount: (password: string) => Promise<void>;
   setMfaEnabled: (enabled: boolean) => void;
   /**
    * Enrol this device for biometric sign-in: asks the API for a device token
@@ -122,6 +128,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return { mfaRequired: false };
       },
       logout() {
+        api.setToken(null);
+        localStorage.removeItem(USER_KEY);
+        localStorage.removeItem(MFA_KEY);
+        setUser(null);
+        setProfile(null);
+        setMfaEnabled(false);
+        setSessionExpired(false);
+        setLocked(false);
+      },
+      async deleteAccount(password: string) {
+        await api.deleteAccount(password);
+        // The account is gone: forget the on-device biometric enrolment (its
+        // device token no longer resolves to an account) and sign out fully.
+        try {
+          await secureRemove(DEVICE_TOKEN_KEY);
+        } catch {
+          /* ignore */
+        }
+        localStorage.removeItem(BIO_KEY);
+        setBiometricEnabledState(false);
         api.setToken(null);
         localStorage.removeItem(USER_KEY);
         localStorage.removeItem(MFA_KEY);

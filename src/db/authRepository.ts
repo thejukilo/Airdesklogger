@@ -7,7 +7,7 @@
  */
 
 import { randomBytes } from "node:crypto";
-import { getPool } from "./pool.js";
+import { getPool, withTransaction } from "./pool.js";
 import type { Role } from "../auth/roles.js";
 
 export interface UserRow {
@@ -37,6 +37,8 @@ export interface UserRow {
   stripeCustomerId: string | null;
   stripeSubscriptionId: string | null;
   stripePriceId: string | null;
+  /** Set once the account has been closed and anonymised; sign-in is refused. */
+  deletedAt: string | null;
 }
 
 /** A date column may arrive as a JS Date (node-postgres) or a string; either way return yyyy-mm-dd. */
@@ -73,11 +75,16 @@ function mapUser(r: Record<string, unknown>): UserRow {
     stripeCustomerId: (r.stripe_customer_id as string) ?? null,
     stripeSubscriptionId: (r.stripe_subscription_id as string) ?? null,
     stripePriceId: (r.stripe_price_id as string) ?? null,
+    deletedAt: r.deleted_at
+      ? r.deleted_at instanceof Date
+        ? r.deleted_at.toISOString()
+        : String(r.deleted_at)
+      : null,
   };
 }
 
 const USER_COLUMNS =
-  "id, email, name, first_name, last_name, date_of_birth, license_number, address, address_street, address_zip, address_country, instructor_certificate, examiner_certificate, export_paper_size, email_verified, roles, password_hash, mfa_secret_wrapped, mfa_enabled, mfa_required_for_login, signing_public_key, signing_key_wrapped, stripe_customer_id, stripe_subscription_id, stripe_price_id";
+  "id, email, name, first_name, last_name, date_of_birth, license_number, address, address_street, address_zip, address_country, instructor_certificate, examiner_certificate, export_paper_size, email_verified, roles, password_hash, mfa_secret_wrapped, mfa_enabled, mfa_required_for_login, signing_public_key, signing_key_wrapped, stripe_customer_id, stripe_subscription_id, stripe_price_id, deleted_at";
 
 /** One-line address composed from its parts, for the export and display. */
 function composeAddress(street?: string | null, zip?: string | null, country?: string | null): string | null {
@@ -384,7 +391,8 @@ export type AccountEventType =
   | "MFA_ACTIVATED"
   | "SIGN_STEP_UP"
   | "SIGN_STEP_UP_FAILED"
-  | "PASSWORD_RESET_REQUEST";
+  | "PASSWORD_RESET_REQUEST"
+  | "ACCOUNT_DELETED";
 
 export async function logAccountEvent(e: {
   userId?: string;
@@ -397,4 +405,65 @@ export async function logAccountEvent(e: {
     "INSERT INTO account_events (user_id, email, event_type, detail, ip) VALUES ($1,$2,$3,$4,$5)",
     [e.userId ?? null, e.email ?? null, e.eventType, e.detail ?? null, e.ip ?? null],
   );
+}
+
+/**
+ * Permanently close an account (App Store Guideline 5.1.1(v); GDPR/Swiss-FADP
+ * erasure). The account row is NOT deleted - the logbook is an append-only,
+ * globally hash-chained audit ledger and the person may have countersigned
+ * other pilots' entries, so the row and the ledger must survive. Instead we
+ * anonymise in place: every personal column is cleared, the account is marked
+ * deleted_at and dropped to read_only, and sign-in is refused afterwards
+ * (email and password_hash are null, so password login finds nothing and
+ * biometric refresh fails its email_verified check).
+ *
+ * The public signing key is deliberately retained - it is verification
+ * material, not personal data, needed to re-check this person's signatures.
+ * Import tokens are revoked (not deleted: entry_imports references them and is
+ * append-only). All of this runs in one transaction with the closure event, so
+ * the account is never left half-scrubbed.
+ */
+export async function deleteAccount(userId: string, opts: { ip?: string } = {}): Promise<void> {
+  await withTransaction(async (client) => {
+    await client.query(
+      `UPDATE pilots SET
+         name = 'Deleted pilot',
+         email = NULL,
+         first_name = NULL,
+         last_name = NULL,
+         date_of_birth = NULL,
+         license_number = NULL,
+         address = NULL,
+         address_street = NULL,
+         address_zip = NULL,
+         address_country = NULL,
+         instructor_certificate = NULL,
+         examiner_certificate = NULL,
+         password_hash = NULL,
+         mfa_secret_wrapped = NULL,
+         mfa_enabled = false,
+         mfa_required_for_login = false,
+         signing_key_wrapped = NULL,
+         email_verified = false,
+         email_verification_token = NULL,
+         password_reset_token_hash = NULL,
+         password_reset_expires_at = NULL,
+         stripe_customer_id = NULL,
+         stripe_subscription_id = NULL,
+         stripe_price_id = NULL,
+         subscription_state = 'read_only',
+         deleted_at = now(),
+         updated_at = now()
+       WHERE id = $1`,
+      [userId],
+    );
+    await client.query(
+      `UPDATE import_tokens SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL`,
+      [userId],
+    );
+    await client.query(
+      `INSERT INTO account_events (user_id, event_type, ip) VALUES ($1, 'ACCOUNT_DELETED', $2)`,
+      [userId, opts.ip ?? null],
+    );
+  });
 }

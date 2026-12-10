@@ -210,6 +210,15 @@ ALTER TABLE pilots ADD COLUMN IF NOT EXISTS password_reset_expires_at  timestamp
 -- Preferred paper size for the PDF export ('A4' or 'LETTER').
 ALTER TABLE pilots ADD COLUMN IF NOT EXISTS export_paper_size  text NOT NULL DEFAULT 'A4';
 ALTER TABLE pilots ADD COLUMN IF NOT EXISTS updated_at         timestamptz NOT NULL DEFAULT now();
+-- Account deletion (App Store Guideline 5.1.1(v) / GDPR-FADP erasure). A deleted
+-- account is anonymised in place, never row-deleted: the append-only flight
+-- ledger is a single global hash-chain and any countersignatures this person
+-- made on other pilots' logbooks must stay intact and verifiable forever. On
+-- deletion every personal column is cleared, the account is marked with
+-- deleted_at, and sign-in (password and biometric) is refused from then on. The
+-- public signing key is deliberately kept - it is verification material, not
+-- personal data, and is needed to re-check signatures this person made.
+ALTER TABLE pilots ADD COLUMN IF NOT EXISTS deleted_at         timestamptz;
 
 -- One account per email address, case-insensitively.
 CREATE UNIQUE INDEX IF NOT EXISTS uq_pilots_email ON pilots (lower(email)) WHERE email IS NOT NULL;
@@ -223,7 +232,7 @@ CREATE TABLE IF NOT EXISTS account_events (
   user_id     uuid REFERENCES pilots(id),
   email       text,
   event_type  text NOT NULL CHECK (event_type IN
-                ('REGISTER','LOGIN_SUCCESS','LOGIN_FAILED','MFA_SETUP','MFA_ACTIVATED','SIGN_STEP_UP','SIGN_STEP_UP_FAILED','PASSWORD_RESET_REQUEST')),
+                ('REGISTER','LOGIN_SUCCESS','LOGIN_FAILED','MFA_SETUP','MFA_ACTIVATED','SIGN_STEP_UP','SIGN_STEP_UP_FAILED','PASSWORD_RESET_REQUEST','ACCOUNT_DELETED')),
   detail      jsonb,
   ip          text,
   created_at  timestamptz NOT NULL DEFAULT now()
@@ -232,7 +241,7 @@ CREATE TABLE IF NOT EXISTS account_events (
 -- Keep the allowed event types in sync on a database that predates a new one.
 ALTER TABLE account_events DROP CONSTRAINT IF EXISTS account_events_event_type_check;
 ALTER TABLE account_events ADD CONSTRAINT account_events_event_type_check CHECK (event_type IN
-  ('REGISTER','LOGIN_SUCCESS','LOGIN_FAILED','MFA_SETUP','MFA_ACTIVATED','SIGN_STEP_UP','SIGN_STEP_UP_FAILED','PASSWORD_RESET_REQUEST'));
+  ('REGISTER','LOGIN_SUCCESS','LOGIN_FAILED','MFA_SETUP','MFA_ACTIVATED','SIGN_STEP_UP','SIGN_STEP_UP_FAILED','PASSWORD_RESET_REQUEST','ACCOUNT_DELETED'));
 
 CREATE INDEX IF NOT EXISTS idx_account_events_user ON account_events(user_id);
 
