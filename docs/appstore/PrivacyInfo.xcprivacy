@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Privacy manifest for the Airdeck Log app target (ch.airdeck.logger).
+
+  Add this file to the Xcode "App" target (File > Add Files to "App",
+  check "App" under Target Membership). It declares that the app does NOT
+  track users and documents the app's own use of "required reason" APIs.
+
+  Notes:
+  - Airdeck Log does not use the Advertising Identifier (IDFA) and performs
+    no cross-app/website tracking, so NSPrivacyTracking is false and the
+    tracking-domains list is empty.
+  - The two API categories below cover Capacitor's own storage/filesystem
+    usage. Most modern Capacitor plugins ship their OWN PrivacyInfo.xcprivacy
+    inside the pod, so you usually do not re-declare their APIs here.
+  - If App Store Connect emails an ITMS-91053 "Missing API declaration"
+    warning after upload, it names the exact API category + a reason code to
+    add to NSPrivacyAccessedAPITypes below.
+-->
+<plist version="1.0">
+<dict>
+    <key>NSPrivacyTracking</key>
+    <false/>
+    <key>NSPrivacyTrackingDomains</key>
+    <array/>
+    <key>NSPrivacyCollectedDataTypes</key>
+    <array/>
+    <key>NSPrivacyAccessedAPITypes</key>
+    <array>
+        <dict>
+            <key>NSPrivacyAccessedAPIType</key>
+            <string>NSPrivacyAccessedAPICategoryUserDefaults</string>
+            <key>NSPrivacyAccessedAPITypeReasons</key>
+            <array>
+                <string>CA92.1</string>
+            </array>
+        </dict>
+        <dict>
+            <key>NSPrivacyAccessedAPIType</key>
+            <string>NSPrivacyAccessedAPICategoryFileTimestamp</string>
+            <key>NSPrivacyAccessedAPITypeReasons</key>
+            <array>
+                <string>C617.1</string>
+            </array>
+        </dict>
+    </array>
+</dict>
+</plist>
