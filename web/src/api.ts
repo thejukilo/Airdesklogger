@@ -470,6 +470,27 @@ export function openBillingPortal(): Promise<{ url: string }> {
   return request("/billing/portal", { method: "POST" });
 }
 
+export interface PublicPrices {
+  /** Lower-case ISO 4217, e.g. "chf" or "eur". */
+  currency: string;
+  /** Display symbol, e.g. "CHF" or "€". */
+  symbol: string;
+  /** Major-unit amounts, e.g. 5.99 and 59. Null when not configured. */
+  monthly: number | null;
+  annual: number | null;
+  /** Currencies offered for every cadence. */
+  currencies: string[];
+}
+
+/**
+ * Public shelf prices in the visitor's currency. No `currency` param is sent, so
+ * the API picks it from the caller's country (euro across the EU/EEA, Swiss franc
+ * otherwise) — matching what checkout will charge. No auth required.
+ */
+export function getPrices(): Promise<PublicPrices> {
+  return request("/billing/prices");
+}
+
 /**
  * Reconcile the subscription state directly from Stripe, independent of the
  * webhook. Returns the state Stripe reports (null when the account has no

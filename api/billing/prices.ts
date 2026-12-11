@@ -3,6 +3,7 @@ import {
   getPublicPrices,
   offeredCurrencies,
   resolveCurrency,
+  currencyForCountry,
 } from "../../src/billing/prices.js";
 import { StripeNotConfiguredError } from "../../src/billing/stripe.js";
 
@@ -50,13 +51,26 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
   try {
     const prices = await getPublicPrices();
     const requested = Array.isArray(req.query.currency) ? req.query.currency[0] : req.query.currency;
-    const currency = resolveCurrency(prices, requested ?? null);
+    // An explicit ?currency= is the same for every caller and cacheable per URL
+    // on the CDN (the marketing site uses this). With no currency we pick one
+    // from the visitor's country, so the response varies per visitor and must
+    // not be shared by a public cache — the in-app SPA uses this path.
+    const geoDetected = requested == null;
+    const currency = geoDetected
+      ? currencyForCountry(prices, req.headers["x-vercel-ip-country"] as string | undefined)
+      : resolveCurrency(prices, requested);
     const monthly = prices.monthly.amounts[currency];
     const annual = prices.annual ? prices.annual.amounts[currency] ?? null : null;
 
-    // Prices change rarely; let the CDN hold the response and refresh in the
-    // background. The in-process cache above bounds how stale Stripe reads get.
-    res.setHeader("Cache-Control", "public, max-age=300, s-maxage=900, stale-while-revalidate=86400");
+    // Prices change rarely. The explicit-currency response is identical for
+    // everyone, so let the CDN hold it and refresh in the background; the
+    // geo-detected one differs per visitor, so keep it to the browser only.
+    res.setHeader(
+      "Cache-Control",
+      geoDetected
+        ? "private, max-age=300"
+        : "public, max-age=300, s-maxage=900, stale-while-revalidate=86400",
+    );
     res.status(200).json({
       currency,
       symbol: SYMBOLS[currency] ?? currency.toUpperCase(),
