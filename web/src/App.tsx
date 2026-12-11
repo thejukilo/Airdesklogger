@@ -9,7 +9,6 @@ import { EnvTag } from "./components/EnvTag";
 import { Logo } from "./components/Logo";
 import { Login } from "./pages/Login";
 import { Register } from "./pages/Register";
-import { Landing } from "./pages/Landing";
 import { Impressum, Privacy, Terms } from "./pages/Legal";
 import { Dashboard } from "./pages/Dashboard";
 import { Logbook } from "./pages/Logbook";
@@ -428,27 +427,44 @@ function LockScreen() {
   );
 }
 
+/** The canonical marketing landing lives on the marketing site, not in this
+ *  app. The old in-app landing (web/src/pages/Landing.tsx) has been retired:
+ *  signed-out web visitors are sent here instead. */
+const MARKETING_LANDING_URL = "https://airdeck.ch/log";
+
+/** Full-page redirect to an external URL. Used to retire the in-app landing;
+ *  a React-Router <Navigate> can't leave this origin, so we replace the
+ *  location (no history entry, so Back doesn't trap the visitor here). */
+function ExternalRedirect({ to }: { to: string }) {
+  useEffect(() => {
+    window.location.replace(to);
+  }, [to]);
+  return null;
+}
+
 /**
- * On "/" with no session, render the public landing page bare (it brings its
- * own header and full-bleed sections). Everywhere else falls through to the
- * usual AppShell so the authenticated SPA chrome wraps the page.
+ * Decides what a visitor at "/" (or the legacy "/landing") sees. Signed-in
+ * visitors get the authenticated AppShell (their dashboard). Signed-out web
+ * visitors no longer see an in-app landing — they are redirected to the
+ * canonical marketing page at airdeck.ch/log. The native app is a tool, not a
+ * marketing surface, so it goes straight to sign-in instead.
  */
 function MaybeLandingOrShell() {
   const { user, loading } = useAuth();
   const location = useLocation();
-  // The native app is a tool, not a marketing surface: it never shows the
-  // landing page, and an unauthenticated launch goes straight to sign-in. This
-  // holds even after the landing is promoted to "/" on the web.
+  // The native app never shows a marketing page: an unauthenticated launch
+  // goes straight to sign-in, and the legacy "/landing" route maps to "/".
   if (Capacitor.isNativePlatform()) {
     if (location.pathname === "/landing") return <Navigate to="/" replace />;
     if (location.pathname === "/" && !user && !loading) return <Navigate to="/login" replace />;
     return <AppShell />;
   }
-  // Public marketing page: the landing is the homepage for signed-out visitors
-  // on the web, and is also reachable at /landing. Signed-in visitors fall
-  // through to the authenticated app shell.
-  if (location.pathname === "/landing") return <Landing />;
-  if (location.pathname === "/" && !user && !loading) return <Landing />;
+  // Web: signed-out visitors at the root (or the legacy "/landing") are sent to
+  // the canonical marketing landing. Signed-in visitors fall through to the
+  // authenticated app shell. While auth is still loading we fall through too,
+  // so a signed-in reload is never bounced out to marketing.
+  if (location.pathname === "/landing") return <ExternalRedirect to={MARKETING_LANDING_URL} />;
+  if (location.pathname === "/" && !user && !loading) return <ExternalRedirect to={MARKETING_LANDING_URL} />;
   return <AppShell />;
 }
 
