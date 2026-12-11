@@ -102,7 +102,14 @@ function UserMenu() {
             <Link to="/admin" onClick={() => setOpen(false)} className={item}>Admin</Link>
           )}
           <Link to="/account" onClick={() => setOpen(false)} className={item}>Profile</Link>
-          <button type="button" onClick={() => { setOpen(false); logout(); }} className={item}>Sign out</button>
+          <a
+            href="mailto:info@airdeck.ch?subject=Airdeck%20Log%20support"
+            onClick={() => setOpen(false)}
+            className={item}
+          >
+            Contact support
+          </a>
+          <button type="button" onClick={() => { setOpen(false); logout(); }} className={`${item} border-t border-slate-100`}>Sign out</button>
         </div>
       )}
     </div>
