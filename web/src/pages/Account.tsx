@@ -742,9 +742,9 @@ function SubscriptionCard() {
   const [error, setError] = useState<string | null>(null);
   const [plan, setPlan] = useState<"monthly" | "annual">("monthly");
   // Native app (App Store): no in-app purchase of the subscription and no
-  // steering link to an external purchase page. We hide the plan picker, the
+  // steering to an external purchase page. We hide the plan picker, the
   // checkout button and the Stripe billing-portal link on native, and show a
-  // plain-text note (no link) that subscriptions are managed on the web. The
+  // plain-text status note that does not reference where to subscribe. The
   // "Refresh status" button stays so a user who subscribed on the web can pull
   // the active state onto the phone.
   const isNative = Capacitor.isNativePlatform();
@@ -848,12 +848,11 @@ function SubscriptionCard() {
       )}
 
       <div className="mt-4 flex flex-wrap items-center gap-3">
-        {isNative && sub.state !== "active" && (
+        {isNative && (sub.state === "read_only" || sub.state === "past_due" || sub.state === "cancelled") && (
           <p className="w-full max-w-md font-dmsans text-[13px] leading-relaxed text-[#5F636A]">
-            {sub.state === "read_only" && "Your subscription is inactive. You can still view your logbook, but logging flights and exporting need an active plan. "}
-            {sub.state === "past_due" && "A payment failed, so your subscription is at risk. "}
-            {sub.state === "cancelled" && "Your subscription will end on the date shown above. "}
-            Subscriptions are managed on the Airdeck website.
+            {sub.state === "read_only" && "Your subscription is inactive. You can still view your logbook, but logging flights and exporting need an active plan."}
+            {sub.state === "past_due" && "A payment failed, so your subscription is at risk."}
+            {sub.state === "cancelled" && "Your subscription will end on the date shown above."}
           </p>
         )}
         {!isNative && (sub.state === "trialing" || sub.state === "read_only" || sub.state === "cancelled" || sub.state === "past_due") && (

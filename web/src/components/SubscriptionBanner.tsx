@@ -11,17 +11,16 @@ import { useAuth } from "../auth";
  * needs attention.
  *
  * Native app (App Store): Apple forbids selling a digital subscription through
- * any channel other than in-app purchase, and forbids buttons or links that
- * steer the user to an external purchase page. Airdeck subscribes through
- * Stripe on the web, so on the native app we never render the checkout CTA and
- * never show a link; the banner just states the situation and notes, in plain
- * text with no link, that subscriptions are managed on the Airdeck website. A
- * user who subscribes on the web presses "Refresh status" on the Account page
- * to have the phone pick up the active subscription. The web keeps the full
- * checkout flow unchanged.
+ * any channel other than in-app purchase, and (outside the US storefront)
+ * forbids buttons, links, or copy that steer the user to an external purchase
+ * page. Airdeck subscribes through Stripe on the web, so on the native app we
+ * never render the checkout CTA, never show a link, and never reference where
+ * to subscribe; the banner only states the account's current status. A user who
+ * subscribed on the web presses "Refresh status" on the Account page to pull
+ * the active subscription onto the phone. The web keeps the full checkout flow
+ * unchanged.
  */
 const isNative = Capacitor.isNativePlatform();
-const SITE_NOTE = "Subscriptions are managed on the Airdeck website.";
 
 function useCheckout() {
   const [busy, setBusy] = useState(false);
@@ -80,7 +79,7 @@ export function SubscriptionBanner() {
           <span className="text-amber-900">
             <span className="font-semibold">{label}.</span>{" "}
             <span className="text-amber-800">
-              {isNative ? SITE_NOTE : "Add a card to keep your logbook live after the trial ends."}
+              {isNative ? "You have full access while your trial is active." : "Add a card to keep your logbook live after the trial ends."}
             </span>
           </span>
           {!isNative && <CTA label="Subscribe — CHF 5.99 / mo" color="amber" />}
@@ -96,7 +95,7 @@ export function SubscriptionBanner() {
           <span className="text-amber-900">
             <span className="font-semibold">Payment failed.</span>{" "}
             <span className="text-amber-800">
-              {isNative ? SITE_NOTE : "Update your card to avoid losing access."}
+              {isNative ? "There's a problem with your latest payment." : "Update your card to avoid losing access."}
             </span>
           </span>
           {!isNative && <CTA label="Update payment" color="amber" />}
@@ -115,7 +114,6 @@ export function SubscriptionBanner() {
               {sub.subscriptionPeriodEnd
                 ? `Access until ${sub.subscriptionPeriodEnd.slice(0, 10)}.`
                 : "Read-only after this period ends."}
-              {isNative ? ` ${SITE_NOTE}` : ""}
             </span>
           </span>
           {!isNative && <CTA label="Resume" color="brand" />}
@@ -132,7 +130,7 @@ export function SubscriptionBanner() {
             <span className="font-semibold">Read-only mode.</span>{" "}
             <span className="text-rose-800">
               {isNative
-                ? `You can view your logbook, but logging and export need an active plan. ${SITE_NOTE}`
+                ? "You can view your logbook, but logging and export need an active plan."
                 : "Subscribe to log new flights and to export your logbook."}
             </span>
           </span>
