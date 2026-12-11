@@ -82,7 +82,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       // payment_method_types is intentionally omitted so Stripe shows every
       // method enabled on the account (cards, TWINT if available, PayPal, ...).
       billing_address_collection: "auto",
-      automatic_tax: { enabled: false },
+      // Stripe Tax computes VAT from the customer's location: Swiss VAT, and EU
+      // VAT via the Non-Union OSS registration. customer_update lets Checkout
+      // persist the collected address on the Customer so tax is also calculated
+      // correctly on automatic renewals. Prices must carry a tax_behavior
+      // (inclusive) for this to succeed.
+      automatic_tax: { enabled: true },
+      customer_update: { address: "auto" },
       metadata: { pilotId: user.id },
       ...(currency ? { currency } : {}),
     };
