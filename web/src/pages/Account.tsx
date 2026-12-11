@@ -5,6 +5,7 @@ import * as api from "../api";
 import { Alert } from "../components/ui";
 import { StreetAutocomplete } from "../components/AddressAutocomplete";
 import { getBiometry, runBiometric } from "../lib/biometric";
+import { usePrices, formatPrice } from "../lib/prices";
 import { Capacitor } from "@capacitor/core";
 
 // User-facing documentation destinations for the Import API. Point these at the
@@ -748,6 +749,9 @@ function SubscriptionCard() {
   // "Refresh status" button stays so a user who subscribed on the web can pull
   // the active state onto the phone.
   const isNative = Capacitor.isNativePlatform();
+  const prices = usePrices();
+  const monthlyLabel = formatPrice(prices.symbol, prices.monthly);
+  const annualLabel = formatPrice(prices.symbol, prices.annual);
 
   if (!sub) return null;
 
@@ -803,7 +807,7 @@ function SubscriptionCard() {
       <div className="flex items-center justify-between gap-4">
         <div>
           <H2>Subscription</H2>
-          <p className="mt-0.5 font-dmsans text-[13px] text-[#5F636A]">CHF 5.99 / month or CHF 59 / year · Cancel anytime</p>
+          <p className="mt-0.5 font-dmsans text-[13px] text-[#5F636A]">{monthlyLabel} / month or {annualLabel} / year · Cancel anytime</p>
         </div>
         <span className={`inline-flex flex-none items-center rounded-[4px] border px-2 py-0.5 font-mono text-[11px] font-medium ${b.cls}`}>{b.title}</span>
       </div>
@@ -834,14 +838,14 @@ function SubscriptionCard() {
             onClick={() => setPlan("monthly")}
             className={`rounded-[4px] px-3 py-1 ${plan === "monthly" ? "bg-white text-[#0C1F3F]" : "text-[#5F636A] hover:text-[#0C1F3F]"}`}
           >
-            Monthly · CHF 5.99
+            Monthly · {monthlyLabel}
           </button>
           <button
             type="button"
             onClick={() => setPlan("annual")}
             className={`flex items-center gap-1.5 rounded-[4px] px-3 py-1 ${plan === "annual" ? "bg-white text-[#0C1F3F]" : "text-[#5F636A] hover:text-[#0C1F3F]"}`}
           >
-            Yearly · CHF 59
+            Yearly · {annualLabel}
             <span className="rounded-[4px] border border-[#BCE3D6] bg-[#EFF8F5] px-1.5 py-0.5 text-[10px] font-semibold text-[#0E7C5B]">2 months free</span>
           </button>
         </div>
@@ -860,7 +864,7 @@ function SubscriptionCard() {
             {busy === "checkout"
               ? "Opening checkout..."
               : sub.state === "past_due" ? "Update payment"
-              : `${sub.state === "cancelled" ? "Resume" : "Subscribe"} · ${plan === "annual" ? "CHF 59 / yr" : "CHF 5.99 / mo"}`}
+              : `${sub.state === "cancelled" ? "Resume" : "Subscribe"} · ${plan === "annual" ? `${annualLabel} / yr` : `${monthlyLabel} / mo`}`}
           </button>
         )}
         {!isNative && (sub.state === "active" || sub.state === "past_due" || sub.state === "cancelled") && (

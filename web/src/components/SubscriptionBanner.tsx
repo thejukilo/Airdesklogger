@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Capacitor } from "@capacitor/core";
 import * as api from "../api";
 import { useAuth } from "../auth";
+import { usePrices, formatPrice } from "../lib/prices";
 
 /**
  * Inline banner that surfaces the holder's subscription state across the SPA.
@@ -60,6 +61,8 @@ function CTA({ label, color }: { label: string; color: "amber" | "brand" | "rose
 
 export function SubscriptionBanner() {
   const { profile } = useAuth();
+  const prices = usePrices();
+  const monthlyLabel = `Subscribe — ${formatPrice(prices.symbol, prices.monthly)} / mo`;
   const sub = profile?.subscription;
   if (!sub) return null;
 
@@ -82,7 +85,7 @@ export function SubscriptionBanner() {
               {isNative ? "You have full access while your trial is active." : "Add a card to keep your logbook live after the trial ends."}
             </span>
           </span>
-          {!isNative && <CTA label="Subscribe — CHF 5.99 / mo" color="amber" />}
+          {!isNative && <CTA label={monthlyLabel} color="amber" />}
         </div>
       </div>
     );
@@ -134,7 +137,7 @@ export function SubscriptionBanner() {
                 : "Subscribe to log new flights and to export your logbook."}
             </span>
           </span>
-          {!isNative && <CTA label="Subscribe — CHF 5.99 / mo" color="rose" />}
+          {!isNative && <CTA label={monthlyLabel} color="rose" />}
         </div>
       </div>
     );
