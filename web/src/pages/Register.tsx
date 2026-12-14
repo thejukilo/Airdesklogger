@@ -146,14 +146,16 @@ export function Register() {
 
   // ── Registration form: two-column split ──
   return (
-    <div className="safe-top flex min-h-screen w-full bg-white text-slate-900">
-      {/* Left: the form */}
-      <div className="relative flex flex-1 flex-col justify-center overflow-y-auto bg-white px-6 py-12 sm:px-16 lg:px-24">
+    <div className="safe-top flex min-h-dvh w-full bg-white text-slate-900">
+      {/* Left: the form. Top-aligned on phone/tablet so it sits under the logo
+          without a huge gap; vertically centred only on the large two-panel
+          layout, where it shares the screen with the dark panel. */}
+      <div className="relative flex flex-1 flex-col justify-start overflow-y-auto bg-white px-6 py-12 sm:px-16 lg:justify-center lg:px-24">
         <Link to="/" className="absolute left-6 top-6 sm:left-8 sm:top-8">
           <Wordmark />
         </Link>
 
-        <div className="mx-auto mt-12 w-full max-w-sm sm:mt-0">
+        <div className="mx-auto mt-10 w-full max-w-sm lg:mt-0">
           <h1 className="mb-2 text-3xl font-bold tracking-tight text-slate-900">Create your account</h1>
           <p className="mb-8 text-sm text-slate-500">Start your 14-day free trial. No credit card required.</p>
 
