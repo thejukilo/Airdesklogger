@@ -29,31 +29,31 @@ const emptyProfile = {
 /* ---- Shared surface + control primitives for the new design system ---- */
 
 const PRIMARY_BTN =
-  "inline-flex h-9 items-center justify-center rounded-[4px] bg-[#0066CC] px-4 font-dmsans text-[13px] font-semibold text-white transition hover:bg-[#0052A3] disabled:opacity-50";
+  "inline-flex h-9 items-center justify-center rounded-[4px] bg-ink px-4 text-[13px] font-semibold text-white transition hover:bg-slate-800 disabled:opacity-50";
 const SECONDARY_BTN =
-  "inline-flex h-[34px] items-center justify-center rounded-[4px] border border-[#E2E4E9] bg-white px-3.5 font-dmsans text-[13px] font-medium text-[#0C1F3F] transition hover:border-[#0C1F3F] disabled:opacity-60 disabled:hover:border-[#E2E4E9]";
+  "inline-flex h-[34px] items-center justify-center rounded-[4px] border border-rule bg-surface px-3.5 text-[13px] font-medium text-ink transition hover:border-ink disabled:opacity-60 disabled:hover:border-rule";
 const DANGER_BTN =
-  "inline-flex h-9 items-center justify-center rounded-[4px] bg-[#B42318] px-4 font-dmsans text-[13px] font-semibold text-white transition hover:bg-[#8F1D14] disabled:opacity-50";
+  "inline-flex h-9 items-center justify-center rounded-[4px] bg-red-600 px-4 text-[13px] font-semibold text-white transition hover:bg-red-800 disabled:opacity-50";
 const LINK_BTN =
-  "font-dmsans text-[13px] font-medium text-[#0066CC] transition hover:underline disabled:opacity-60";
+  "text-[13px] font-medium text-accent transition hover:underline disabled:opacity-60";
 const INPUT_EDIT =
-  "block h-[38px] w-full rounded-[4px] border border-[#E2E4E9] bg-white px-3 font-dmsans text-sm text-[#0C1F3F] outline-none transition placeholder:text-[#9AA0A8] focus:border-[#0066CC] focus:ring-2 focus:ring-[#0066CC]/15";
+  "block h-[38px] w-full rounded-[4px] border border-rule bg-surface px-3 text-sm text-ink outline-none transition placeholder:text-ink-3 focus:border-accent focus:ring-2 focus:ring-accent/15";
 const INPUT_LOCKED =
-  "block h-[38px] w-full rounded-[4px] border border-[#E2E4E9] bg-[#FAFAFB] px-3 font-dmsans text-sm text-[#5F636A] outline-none";
+  "block h-[38px] w-full rounded-[4px] border border-rule bg-paper-2 px-3 text-sm text-ink-2 outline-none";
 const INPUT_LOCKED_MONO =
-  "block h-[38px] w-full rounded-[4px] border border-[#E2E4E9] bg-[#FAFAFB] px-3 font-mono text-[13px] text-[#5F636A] outline-none";
+  "block h-[38px] w-full rounded-[4px] border border-rule bg-paper-2 px-3 font-mono text-[13px] text-ink-2 outline-none";
 
 function Section({ children }: { children: ReactNode }) {
-  return <div className="rounded-[4px] border border-[#E2E4E9] bg-white p-6">{children}</div>;
+  return <div className="rounded-[4px] border border-rule bg-surface p-6">{children}</div>;
 }
 function H2({ children }: { children: ReactNode }) {
-  return <h2 className="font-dmsans text-base font-semibold text-[#0C1F3F]">{children}</h2>;
+  return <h2 className="text-base font-semibold text-ink">{children}</h2>;
 }
 function Desc({ children }: { children: ReactNode }) {
-  return <p className="font-dmsans text-[13px] leading-relaxed text-[#5F636A]">{children}</p>;
+  return <p className="text-[13px] leading-relaxed text-ink-2">{children}</p>;
 }
 function FieldLabel({ children }: { children: ReactNode }) {
-  return <span className="mb-1.5 block font-dmsans text-[13px] font-medium text-[#0C1F3F]">{children}</span>;
+  return <span className="mb-1.5 block text-[13px] font-medium text-ink">{children}</span>;
 }
 
 function TextField({
@@ -101,11 +101,11 @@ function SelectField({
           value={value}
           onChange={onChange}
           disabled={disabled}
-          className="block h-[38px] w-full appearance-none rounded-[4px] border border-[#E2E4E9] bg-white pl-3 pr-9 font-dmsans text-sm text-[#0C1F3F] outline-none transition focus:border-[#0066CC] disabled:opacity-60"
+          className="block h-[38px] w-full appearance-none rounded-[4px] border border-rule bg-surface pl-3 pr-9 text-sm text-ink outline-none transition focus:border-accent disabled:opacity-60"
         >
           {children}
         </select>
-        <svg viewBox="0 0 20 20" className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#5F636A]" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+        <svg viewBox="0 0 20 20" className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-2" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
           <path d="M6 8l4 4 4-4" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
       </div>
@@ -280,8 +280,8 @@ export function Account() {
     <div className="mx-auto max-w-3xl">
       {/* Title row */}
       <div className="mb-6 flex items-baseline justify-between gap-4">
-        <h1 className="font-archivo text-2xl font-bold tracking-[-0.02em] text-[#0C1F3F]">Account</h1>
-        <span className="flex-none font-mono text-[12px] text-[#5F636A]">
+        <h1 className="text-2xl font-medium tracking-[-0.02em] text-ink">Account</h1>
+        <span className="flex-none font-mono text-[12px] text-ink-2">
           {user?.email} · {rolesLabel(user?.roles)}
         </span>
       </div>
@@ -293,26 +293,26 @@ export function Account() {
         <Section>
           <div className="mb-4 flex items-center justify-between gap-4">
             <H2>Profile</H2>
-            <span className="flex-none font-mono text-[12px] text-[#5F636A]">
+            <span className="flex-none font-mono text-[12px] text-ink-2">
               {user?.email} · {rolesLabel(user?.roles)}
             </span>
           </div>
           <form onSubmit={saveProfile}>
             {identityLocked ? (
-              <div className="mb-5 rounded-[4px] border border-[#F0DFB4] bg-[#FDF8EE] px-4 py-3">
-                <p className="font-dmsans text-[13px] font-semibold text-[#8A5A00]">Identity locked</p>
-                <p className="mt-0.5 font-dmsans text-[12px] leading-relaxed text-[#8A5A00]">
+              <div className="mb-5 rounded-[4px] border border-amber-200 bg-amber-50 px-4 py-3">
+                <p className="text-[13px] font-semibold text-amber-600">Identity locked</p>
+                <p className="mt-0.5 text-[12px] leading-relaxed text-amber-600">
                   First name, last name, and date of birth can no longer be changed because flights have
                   been logged under this account. This protects the regulatory chain that ties every
                   signed entry to a single physical person.
                 </p>
               </div>
             ) : (
-              <div className="mb-5 rounded-[4px] border border-[#E2E4E9] bg-[#F6F7F9] px-4 py-3">
-                <p className="font-dmsans text-[13px] font-semibold text-[#0C1F3F]">
+              <div className="mb-5 rounded-[4px] border border-rule bg-paper px-4 py-3">
+                <p className="text-[13px] font-semibold text-ink">
                   Your identity locks after the first flight
                 </p>
-                <p className="mt-0.5 font-dmsans text-[12px] leading-relaxed text-[#5F636A]">
+                <p className="mt-0.5 text-[12px] leading-relaxed text-ink-2">
                   EASA logbook records must stay tied to one physical person. As soon as your first flight
                   is logged, first name, last name, and date of birth become permanent. Double-check them
                   now.
@@ -331,7 +331,7 @@ export function Account() {
               </div>
               <StreetAutocomplete
                 label="Street and house number"
-                labelClassName="mb-1.5 block font-dmsans text-[13px] font-medium text-[#0C1F3F]"
+                labelClassName="mb-1.5 block text-[13px] font-medium text-ink"
                 inputClassName={INPUT_EDIT}
                 value={profile.addressStreet}
                 onChange={setP("addressStreet")}
@@ -351,8 +351,8 @@ export function Account() {
             </div>
 
             {/* Countersignature credentials */}
-            <div className="mt-5 rounded-[4px] border border-[#E2E4E9] bg-[#FAFAFB] p-4">
-              <p className="mb-3 font-dmsans text-[12px] leading-relaxed text-[#5F636A]">
+            <div className="mt-5 rounded-[4px] border border-rule bg-paper-2 p-4">
+              <p className="mb-3 text-[12px] leading-relaxed text-ink-2">
                 Enter a certificate number to countersign entries in that capacity. The number is recorded
                 on every sign-off you make.
               </p>
@@ -366,7 +366,7 @@ export function Account() {
               <button type="submit" className={PRIMARY_BTN} disabled={savingProfile}>
                 {savingProfile ? "Saving..." : "Save profile"}
               </button>
-              {profileMsg && <span className="font-dmsans text-[13px] text-[#5F636A]">{profileMsg}</span>}
+              {profileMsg && <span className="text-[13px] text-ink-2">{profileMsg}</span>}
             </div>
           </form>
         </Section>
@@ -388,7 +388,7 @@ export function Account() {
               <option value="LETTER">US Letter (landscape)</option>
             </SelectField>
           </div>
-          {paperMsg && <p className="mt-2 font-dmsans text-[13px] text-[#5F636A]">{paperMsg}</p>}
+          {paperMsg && <p className="mt-2 text-[13px] text-ink-2">{paperMsg}</p>}
         </Section>
 
         <OpeningTotalsCard />
@@ -407,12 +407,12 @@ export function Account() {
 
           {secret ? (
             <form onSubmit={activate} className="mt-3.5 space-y-3">
-              {qr && <img src={qr} alt="Authenticator QR code" className="rounded-[4px] border border-[#E2E4E9]" />}
-              <p className="font-dmsans text-[12px] text-[#5F636A]">
-                Or enter this key manually: <code className="break-all font-mono text-[#0C1F3F]">{secret}</code>
+              {qr && <img src={qr} alt="Authenticator QR code" className="rounded-[4px] border border-rule" />}
+              <p className="text-[12px] text-ink-2">
+                Or enter this key manually: <code className="break-all font-mono text-ink">{secret}</code>
               </p>
               {mfaEnabled && (
-                <p className="font-dmsans text-[12px] text-[#5F636A]">
+                <p className="text-[12px] text-ink-2">
                   Your current authenticator keeps working until you confirm the new one.
                 </p>
               )}
@@ -450,7 +450,7 @@ export function Account() {
                 </button>
                 <button
                   type="button"
-                  className="font-dmsans text-[13px] text-[#5F636A] underline"
+                  className="text-[13px] text-ink-2 underline"
                   onClick={() => {
                     setSetupOpen(false);
                     setSetupPassword("");
@@ -463,11 +463,11 @@ export function Account() {
             </form>
           ) : mfaEnabled ? (
             <div className="mt-3.5 space-y-3">
-              <p className="font-mono text-[12px] text-[#0E7C5B]">Two-factor authentication is enabled.</p>
-              <label className="flex items-center gap-2 font-dmsans text-[13px] text-[#0C1F3F]">
+              <p className="font-mono text-[12px] text-green-600">Two-factor authentication is enabled.</p>
+              <label className="flex items-center gap-2 text-[13px] text-ink">
                 <input
                   type="checkbox"
-                  className="h-[15px] w-[15px] rounded-[4px] border border-[#C8CCD4] accent-[#0C1F3F]"
+                  className="h-[15px] w-[15px] rounded-[4px] border border-line-strong accent-ink"
                   checked={mfaLogin}
                   disabled={savingMfaLogin}
                   onChange={(e) => toggleMfaLogin(e.target.checked)}
@@ -495,7 +495,7 @@ export function Account() {
                   </button>
                   <button
                     type="button"
-                    className="font-dmsans text-[13px] text-[#5F636A] underline"
+                    className="text-[13px] text-ink-2 underline"
                     onClick={() => {
                       setMfaOffPrompt(false);
                       setMfaOffCode("");
@@ -505,7 +505,7 @@ export function Account() {
                   </button>
                 </form>
               )}
-              <button type="button" className="font-dmsans text-[13px] text-[#0C1F3F] underline" onClick={() => setSetupOpen(true)}>
+              <button type="button" className="text-[13px] text-ink underline" onClick={() => setSetupOpen(true)}>
                 Move to a new authenticator app
               </button>
             </div>
@@ -516,11 +516,11 @@ export function Account() {
               </button>
             </div>
           )}
-          <div className="mt-5 border-t border-[#E2E4E9] pt-4">
+          <div className="mt-5 border-t border-rule pt-4">
             <Desc>Lost a device, or signed in somewhere you no longer trust? Sign out of every device and browser.</Desc>
             <button
               type="button"
-              className="mt-2 font-dmsans text-[13px] font-medium text-[#B42318] underline"
+              className="mt-2 text-[13px] font-medium text-red-600 underline"
               onClick={signOutEverywhere}
               disabled={signingOutAll}
             >
@@ -557,9 +557,9 @@ function RadioFieldset({
   legend, children,
 }: { legend: string; children: ReactNode }) {
   return (
-    <fieldset className="rounded-[4px] border border-[#E2E4E9] p-3">
-      <legend className="px-1 font-dmsans text-[12px] font-medium text-[#5F636A]">{legend}</legend>
-      <div className="space-y-1 font-dmsans text-sm text-[#0C1F3F]">{children}</div>
+    <fieldset className="rounded-[4px] border border-rule p-3">
+      <legend className="px-1 text-[12px] font-medium text-ink-2">{legend}</legend>
+      <div className="space-y-1 text-sm text-ink">{children}</div>
     </fieldset>
   );
 }
@@ -569,7 +569,7 @@ function RadioRow({
 }: { checked: boolean; onChange: () => void; disabled?: boolean; children: ReactNode }) {
   return (
     <label className="flex items-start gap-2">
-      <input type="radio" className="mt-1 accent-[#0066CC]" checked={checked} onChange={onChange} disabled={disabled} />
+      <input type="radio" className="mt-1 accent-accent" checked={checked} onChange={onChange} disabled={disabled} />
       <span>{children}</span>
     </label>
   );
@@ -685,16 +685,16 @@ function ImportTokensCard() {
       {error && <div className="mt-3"><Alert>{error}</Alert></div>}
 
       {newSecret && (
-        <div className="mt-3.5 rounded-[4px] border border-[#BCE3D6] bg-[#EFF8F5] p-3">
-          <p className="font-dmsans text-[13px] font-semibold text-[#0E7C5B]">Token created. Copy it now.</p>
-          <p className="mt-0.5 font-dmsans text-[12px] text-[#0E7C5B]">
+        <div className="mt-3.5 rounded-[4px] border border-green-200 bg-green-50 p-3">
+          <p className="text-[13px] font-semibold text-green-600">Token created. Copy it now.</p>
+          <p className="mt-0.5 text-[12px] text-green-600">
             This is the only time the full secret is shown. Paste it into <strong>{newSecret.name}</strong>'s
             settings before closing this notice.
           </p>
-          <code className="mt-2 block break-all rounded-[4px] bg-white px-2 py-1 font-mono text-xs text-[#0C1F3F]">{newSecret.token}</code>
+          <code className="mt-2 block break-all rounded-[4px] bg-surface px-2 py-1 font-mono text-xs text-ink">{newSecret.token}</code>
           <button
             type="button"
-            className="mt-2 font-dmsans text-[12px] font-medium text-[#0E7C5B] underline"
+            className="mt-2 text-[12px] font-medium text-green-600 underline"
             onClick={() => setNewSecret(null)}
           >
             I have copied it, hide this
@@ -709,15 +709,15 @@ function ImportTokensCard() {
           </button>
         </div>
       ) : (
-        <form onSubmit={create} className="mt-3.5 space-y-3 rounded-[4px] border border-[#E2E4E9] p-3">
+        <form onSubmit={create} className="mt-3.5 space-y-3 rounded-[4px] border border-rule p-3">
           <div className="flex max-w-xl flex-wrap items-end gap-3">
             <div className="min-w-[14rem] flex-1">
               <TextField label="Token name" placeholder="e.g. Aero-Club logbook" value={name} onChange={(e) => setName(e.target.value)} />
             </div>
-            <label className="block font-dmsans text-[13px] text-[#0C1F3F]">
+            <label className="block text-[13px] text-ink">
               <span className="mb-1 block font-medium">Expires after</span>
               <select
-                className="min-h-[2.25rem] rounded-[4px] border border-[#E2E4E9] bg-white px-2 text-sm"
+                className="min-h-[2.25rem] rounded-[4px] border border-rule bg-surface px-2 text-sm"
                 value={expiresInDays}
                 onChange={(e) => setExpiresInDays(Number(e.target.value))}
                 disabled={creating}
@@ -734,23 +734,23 @@ function ImportTokensCard() {
             <RadioFieldset legend="Source time format">
               <RadioRow checked={prefs.sourceTimeZone === "UTC"} onChange={() => setPrefs((p) => ({ ...p, sourceTimeZone: "UTC" }))} disabled={creating}>UTC</RadioRow>
               <RadioRow checked={prefs.sourceTimeZone === "LOCAL"} onChange={() => setPrefs((p) => ({ ...p, sourceTimeZone: "LOCAL" }))} disabled={creating}>Local time</RadioRow>
-              <p className="mt-2 font-dmsans text-[12px] text-[#5F636A]">What the external system sends. Most modern school systems send UTC.</p>
+              <p className="mt-2 text-[12px] text-ink-2">What the external system sends. Most modern school systems send UTC.</p>
             </RadioFieldset>
             <RadioFieldset legend="Store as">
               <RadioRow checked={prefs.storeTimeZone === "UTC"} onChange={() => setPrefs((p) => ({ ...p, storeTimeZone: "UTC" }))} disabled={creating}>UTC</RadioRow>
               <RadioRow checked={prefs.storeTimeZone === "LOCAL"} onChange={() => setPrefs((p) => ({ ...p, storeTimeZone: "LOCAL" }))} disabled={creating}>Local time</RadioRow>
-              <p className="mt-2 font-dmsans text-[12px] text-[#5F636A]">What appears in your logbook. UTC is the regulatory norm; local time is common at gliding clubs.</p>
+              <p className="mt-2 text-[12px] text-ink-2">What appears in your logbook. UTC is the regulatory norm; local time is common at gliding clubs.</p>
             </RadioFieldset>
             <RadioFieldset legend="TMG aircraft">
               <RadioRow checked={prefs.tmgCategory === "AEROPLANE"} onChange={() => setPrefs((p) => ({ ...p, tmgCategory: "AEROPLANE" }))} disabled={creating}>Log under Aeroplane</RadioRow>
               <RadioRow checked={prefs.tmgCategory === "SAILPLANE"} onChange={() => setPrefs((p) => ({ ...p, tmgCategory: "SAILPLANE" }))} disabled={creating}>Log under Sailplane</RadioRow>
-              <p className="mt-2 font-dmsans text-[12px] text-[#5F636A]">Touring motor gliders. Match how you log your other TMG flights so totals line up.</p>
+              <p className="mt-2 text-[12px] text-ink-2">Touring motor gliders. Match how you log your other TMG flights so totals line up.</p>
             </RadioFieldset>
           </div>
           <div className="flex items-center justify-end gap-3">
             <button
               type="button"
-              className="font-dmsans text-[13px] font-medium text-[#5F636A] hover:underline"
+              className="text-[13px] font-medium text-ink-2 hover:underline"
               onClick={() => { setCreatorOpen(false); setName(""); setPrefs(DEFAULT_PREFS); }}
               disabled={creating}
             >
@@ -760,21 +760,21 @@ function ImportTokensCard() {
               {creating ? "Generating..." : "Generate token"}
             </button>
           </div>
-          <p className="font-dmsans text-[12px] text-[#5F636A]">
-            Scope is fixed to <code className="font-mono text-[#0C1F3F]">entries:append</code>. Tokens cannot sign, read, or edit anything else.
+          <p className="text-[12px] text-ink-2">
+            Scope is fixed to <code className="font-mono text-ink">entries:append</code>. Tokens cannot sign, read, or edit anything else.
           </p>
         </form>
       )}
 
       {loading ? (
-        <p className="mt-3.5 font-dmsans text-[13px] text-[#5F636A]">Loading...</p>
+        <p className="mt-3.5 text-[13px] text-ink-2">Loading...</p>
       ) : active.length === 0 && revoked.length === 0 ? (
-        <p className="mt-3.5 font-dmsans text-[13px] text-[#5F636A]">No active import tokens.</p>
+        <p className="mt-3.5 text-[13px] text-ink-2">No active import tokens.</p>
       ) : (
-        <div className="mt-3.5 overflow-x-auto rounded-[4px] border border-[#E2E4E9]">
+        <div className="mt-3.5 overflow-x-auto rounded-[4px] border border-rule">
           <table className="w-full min-w-[720px] text-sm">
-            <thead className="bg-[#FAFAFB]">
-              <tr className="border-b border-[#E2E4E9] text-left font-dmsans text-[12px] font-medium text-[#5F636A]">
+            <thead className="bg-paper-2">
+              <tr className="border-b border-rule text-left text-[12px] font-medium text-ink-2">
                 <th className="px-3 py-2.5">Name</th>
                 <th className="px-3 py-2.5">Token</th>
                 <th className="px-3 py-2.5">Settings</th>
@@ -788,32 +788,32 @@ function ImportTokensCard() {
                 const editing = editingId === t.id && editDraft;
                 return (
                   <Fragment key={t.id}>
-                    <tr className="border-t border-[#E2E4E9]">
-                      <td className="px-3 py-2.5 font-dmsans font-medium text-[#0C1F3F]">{t.name}</td>
-                      <td className="px-3 py-2.5"><code className="font-mono text-xs text-[#5F636A]">{t.tokenPrefix}...</code></td>
+                    <tr className="border-t border-rule">
+                      <td className="px-3 py-2.5 font-medium text-ink">{t.name}</td>
+                      <td className="px-3 py-2.5"><code className="font-mono text-xs text-ink-2">{t.tokenPrefix}...</code></td>
                       <td className="px-3 py-2.5">
                         <div className="flex flex-wrap gap-1">
                           {prefChips(t).map((chip) => (
-                            <span key={chip} className="inline-flex items-center rounded-[4px] border border-[#E2E4E9] bg-[#F6F7F9] px-2 py-0.5 font-mono text-[11px] text-[#5F636A]">{chip}</span>
+                            <span key={chip} className="inline-flex items-center rounded-[4px] border border-rule bg-paper px-2 py-0.5 font-mono text-[11px] text-ink-2">{chip}</span>
                           ))}
                         </div>
                       </td>
-                      <td className="px-3 py-2.5 font-dmsans text-[#5F636A]">
+                      <td className="px-3 py-2.5 text-ink-2">
                         {t.lastUsedAt ? new Date(t.lastUsedAt).toLocaleString() : "never"}
                       </td>
-                      <td className={`px-3 py-2.5 font-dmsans ${t.expired ? "text-[#B42318]" : "text-[#5F636A]"}`}>
+                      <td className={`px-3 py-2.5 ${t.expired ? "text-red-600" : "text-ink-2"}`}>
                         {t.expired ? "Expired " : ""}{new Date(t.expiresAt).toLocaleDateString()}
                       </td>
                       <td className="px-3 py-2.5 text-right">
                         {t.revokedAt ? (
-                          <span className="font-mono text-[11px] text-[#9AA0A8]">Revoked</span>
+                          <span className="font-mono text-[11px] text-ink-3">Revoked</span>
                         ) : t.expired ? (
-                          <span className="font-mono text-[11px] text-[#B42318]">Expired</span>
+                          <span className="font-mono text-[11px] text-red-600">Expired</span>
                         ) : (
                           <div className="flex justify-end gap-3">
                             <button
                               type="button"
-                              className="font-dmsans text-[12px] font-medium text-[#0066CC] hover:underline disabled:opacity-50"
+                              className="text-[12px] font-medium text-accent hover:underline disabled:opacity-50"
                               onClick={() => beginEdit(t)}
                               disabled={editingId === t.id}
                             >
@@ -821,7 +821,7 @@ function ImportTokensCard() {
                             </button>
                             <button
                               type="button"
-                              className="font-dmsans text-[12px] font-medium text-[#B42318] hover:underline disabled:opacity-50"
+                              className="text-[12px] font-medium text-red-600 hover:underline disabled:opacity-50"
                               onClick={() => revoke(t.id, t.name)}
                               disabled={revokingId === t.id}
                             >
@@ -832,7 +832,7 @@ function ImportTokensCard() {
                       </td>
                     </tr>
                     {editing && (
-                      <tr className="border-t border-[#E2E4E9] bg-[#FAFAFB]">
+                      <tr className="border-t border-rule bg-paper-2">
                         <td colSpan={6} className="px-3 py-3">
                           <div className="grid gap-3 md:grid-cols-3">
                             <RadioFieldset legend="Source time format">
@@ -851,7 +851,7 @@ function ImportTokensCard() {
                           <div className="mt-3 flex items-center justify-end gap-3">
                             <button
                               type="button"
-                              className="font-dmsans text-[13px] font-medium text-[#5F636A] hover:underline"
+                              className="text-[13px] font-medium text-ink-2 hover:underline"
                               onClick={() => { setEditingId(null); setEditDraft(null); }}
                               disabled={savingEdit}
                             >
@@ -861,7 +861,7 @@ function ImportTokensCard() {
                               {savingEdit ? "Saving..." : "Save"}
                             </button>
                           </div>
-                          <p className="mt-2 font-dmsans text-[12px] text-[#5F636A]">
+                          <p className="mt-2 text-[12px] text-ink-2">
                             Changes apply to future imports through this token. Entries already in your logbook are not modified.
                           </p>
                         </td>
@@ -875,10 +875,10 @@ function ImportTokensCard() {
         </div>
       )}
 
-      <p className="mt-3 font-dmsans text-[12px] text-[#5F636A]">
+      <p className="mt-3 text-[12px] text-ink-2">
         For payload format and field mapping, view the{" "}
-        <a href={IMPORT_GUIDE_URL} target="_blank" rel="noreferrer" className="text-[#0066CC] hover:underline">API import guide</a>{" "}
-        or <a href={OPENAPI_URL} target="_blank" rel="noreferrer" className="text-[#0066CC] hover:underline">OpenAPI specification</a>.
+        <a href={IMPORT_GUIDE_URL} target="_blank" rel="noreferrer" className="text-accent hover:underline">API import guide</a>{" "}
+        or <a href={OPENAPI_URL} target="_blank" rel="noreferrer" className="text-accent hover:underline">OpenAPI specification</a>.
       </p>
     </Section>
   );
@@ -944,11 +944,11 @@ function SubscriptionCard() {
   }
 
   const badges: Record<api.SubscriptionState, { title: string; cls: string }> = {
-    trialing:  { title: "Trial",          cls: "border-[#F0DFB4] bg-[#FDF8EE] text-[#8A5A00]" },
-    active:    { title: "Active",         cls: "border-[#BCE3D6] bg-[#EFF8F5] text-[#0E7C5B]" },
-    past_due:  { title: "Payment failed", cls: "border-[#F0DFB4] bg-[#FDF8EE] text-[#8A5A00]" },
-    cancelled: { title: "Cancelled",      cls: "border-[#E2E4E9] bg-[#F6F7F9] text-[#5F636A]" },
-    read_only: { title: "Read-only",      cls: "border-[#FECDCA] bg-[#FEF3F2] text-[#B42318]" },
+    trialing:  { title: "Trial",          cls: "border-amber-200 bg-amber-50 text-amber-600" },
+    active:    { title: "Active",         cls: "border-green-200 bg-green-50 text-green-600" },
+    past_due:  { title: "Payment failed", cls: "border-amber-200 bg-amber-50 text-amber-600" },
+    cancelled: { title: "Cancelled",      cls: "border-rule bg-paper text-ink-2" },
+    read_only: { title: "Read-only",      cls: "border-red-200 bg-red-50 text-red-600" },
   };
   const b = badges[sub.state];
 
@@ -957,7 +957,7 @@ function SubscriptionCard() {
       <div className="flex items-center justify-between gap-4">
         <div>
           <H2>Subscription</H2>
-          <p className="mt-0.5 font-dmsans text-[13px] text-[#5F636A]">{monthlyLabel} / month or {annualLabel} / year · Cancel anytime</p>
+          <p className="mt-0.5 text-[13px] text-ink-2">{monthlyLabel} / month or {annualLabel} / year · Cancel anytime</p>
         </div>
         <span className={`inline-flex flex-none items-center rounded-[4px] border px-2 py-0.5 font-mono text-[11px] font-medium ${b.cls}`}>{b.title}</span>
       </div>
@@ -965,45 +965,45 @@ function SubscriptionCard() {
       {error && <div className="mt-3"><Alert>{error}</Alert></div>}
 
       {(sub.state === "trialing" && sub.trialEndsAt) || (sub.subscriptionPeriodEnd && (sub.state === "active" || sub.state === "cancelled" || sub.state === "past_due")) ? (
-        <dl className="mt-4 grid max-w-xs grid-cols-2 gap-y-2 font-dmsans text-[13px]">
+        <dl className="mt-4 grid max-w-xs grid-cols-2 gap-y-2 text-[13px]">
           {sub.state === "trialing" && sub.trialEndsAt && (
             <>
-              <dt className="text-[#5F636A]">Trial ends</dt>
-              <dd className="text-right font-mono tabular-nums text-[#0C1F3F]">{sub.trialEndsAt.slice(0, 10)}</dd>
+              <dt className="text-ink-2">Trial ends</dt>
+              <dd className="text-right font-mono tabular-nums text-ink">{sub.trialEndsAt.slice(0, 10)}</dd>
             </>
           )}
           {sub.subscriptionPeriodEnd && (sub.state === "active" || sub.state === "cancelled" || sub.state === "past_due") && (
             <>
-              <dt className="text-[#5F636A]">{sub.state === "cancelled" ? "Access until" : "Next charge"}</dt>
-              <dd className="text-right font-mono tabular-nums text-[#0C1F3F]">{sub.subscriptionPeriodEnd.slice(0, 10)}</dd>
+              <dt className="text-ink-2">{sub.state === "cancelled" ? "Access until" : "Next charge"}</dt>
+              <dd className="text-right font-mono tabular-nums text-ink">{sub.subscriptionPeriodEnd.slice(0, 10)}</dd>
             </>
           )}
         </dl>
       ) : null}
 
       {!isNative && (sub.state === "trialing" || sub.state === "read_only" || sub.state === "cancelled") && (
-        <div className="mt-4 inline-flex rounded-[4px] border border-[#E2E4E9] bg-[#F6F7F9] p-0.5 font-dmsans text-[12px] font-medium">
+        <div className="mt-4 inline-flex rounded-[4px] border border-rule bg-paper p-0.5 text-[12px] font-medium">
           <button
             type="button"
             onClick={() => setPlan("monthly")}
-            className={`rounded-[4px] px-3 py-1 ${plan === "monthly" ? "bg-white text-[#0C1F3F]" : "text-[#5F636A] hover:text-[#0C1F3F]"}`}
+            className={`rounded-[4px] px-3 py-1 ${plan === "monthly" ? "bg-surface text-ink" : "text-ink-2 hover:text-ink"}`}
           >
             Monthly · {monthlyLabel}
           </button>
           <button
             type="button"
             onClick={() => setPlan("annual")}
-            className={`flex items-center gap-1.5 rounded-[4px] px-3 py-1 ${plan === "annual" ? "bg-white text-[#0C1F3F]" : "text-[#5F636A] hover:text-[#0C1F3F]"}`}
+            className={`flex items-center gap-1.5 rounded-[4px] px-3 py-1 ${plan === "annual" ? "bg-surface text-ink" : "text-ink-2 hover:text-ink"}`}
           >
             Yearly · {annualLabel}
-            <span className="rounded-[4px] border border-[#BCE3D6] bg-[#EFF8F5] px-1.5 py-0.5 text-[10px] font-semibold text-[#0E7C5B]">2 months free</span>
+            <span className="rounded-[4px] border border-green-200 bg-green-50 px-1.5 py-0.5 text-[10px] font-semibold text-green-600">2 months free</span>
           </button>
         </div>
       )}
 
       <div className="mt-4 flex flex-wrap items-center gap-3">
         {isNative && (sub.state === "read_only" || sub.state === "past_due" || sub.state === "cancelled") && (
-          <p className="w-full max-w-md font-dmsans text-[13px] leading-relaxed text-[#5F636A]">
+          <p className="w-full max-w-md text-[13px] leading-relaxed text-ink-2">
             {sub.state === "read_only" && "Your subscription is inactive. You can still view your logbook, but logging flights and exporting need an active plan."}
             {sub.state === "past_due" && "A payment failed, so your subscription is at risk."}
             {sub.state === "cancelled" && "Your subscription will end on the date shown above."}
@@ -1077,7 +1077,7 @@ function DeleteAccountCard() {
           subscription is cancelled. This cannot be undone.
         </Desc>
       </div>
-      <p className="mt-3 rounded-[4px] border border-[#F0DFB4] bg-[#FDF8EE] px-3 py-2 font-dmsans text-[12px] leading-relaxed text-[#8A5A00]">
+      <p className="mt-3 rounded-[4px] border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] leading-relaxed text-amber-600">
         Export your logbook to PDF first if you want to keep a copy — you won't be able to afterwards.
       </p>
 
@@ -1173,10 +1173,10 @@ function BiometricCard() {
         </Desc>
       </div>
       {err && <div className="mt-3"><Alert>{err}</Alert></div>}
-      <label className="mt-3.5 flex items-center gap-2 font-dmsans text-[13px] text-[#0C1F3F]">
+      <label className="mt-3.5 flex items-center gap-2 text-[13px] text-ink">
         <input
           type="checkbox"
-          className="h-[15px] w-[15px] rounded-[4px] border border-[#C8CCD4] accent-[#0C1F3F]"
+          className="h-[15px] w-[15px] rounded-[4px] border border-line-strong accent-ink"
           checked={biometricEnabled}
           disabled={busy}
           onChange={(e) => void toggle(e.target.checked)}
@@ -1317,15 +1317,15 @@ function OpeningTotalsCard() {
         </Desc>
       </div>
       {error && <div className="mt-3"><Alert>{error}</Alert></div>}
-      {saved && <p className="mt-3 font-dmsans text-[13px] text-[#0E7C5B]">{saved}</p>}
+      {saved && <p className="mt-3 text-[13px] text-green-600">{saved}</p>}
 
       {data && data.current.length > 0 && (
         <ul className="mt-3.5 space-y-1">
           {data.current.map((r) => (
-            <li key={r.id} className="font-dmsans text-[13px] text-[#0C1F3F]">
+            <li key={r.id} className="text-[13px] text-ink">
               <span className="font-semibold">{OPENING_CATEGORY_LABELS[r.category]}</span>{" "}
               v{r.version}: {r.category === "FSTD" ? fmtMinutes(r.totals.fstdTotal) : fmtMinutes(r.totals.total)} - {r.source}
-              <span className="text-[#5F636A]"> (recorded {r.createdAt.slice(0, 10)})</span>
+              <span className="text-ink-2"> (recorded {r.createdAt.slice(0, 10)})</span>
             </li>
           ))}
         </ul>

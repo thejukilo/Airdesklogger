@@ -6,20 +6,29 @@ import type {
 } from "react";
 
 export function Card({ children }: { children: ReactNode }) {
-  return <div className="rounded-lg border border-slate-200 bg-white p-5 shadow-card">{children}</div>;
+  return <div className="rounded-md border border-rule bg-surface p-5">{children}</div>;
 }
 
 export function Button({
   children,
   variant = "primary",
   ...props
-}: { children: ReactNode; variant?: "primary" | "ghost" } & ButtonHTMLAttributes<HTMLButtonElement>) {
+}: {
+  children: ReactNode;
+  /** primary: ink (default action). ghost: outlined secondary. signal: the one
+   *  main action on a screen (orange, as in Manager): use at most once. */
+  variant?: "primary" | "ghost" | "signal" | "danger";
+} & ButtonHTMLAttributes<HTMLButtonElement>) {
   const base =
-    "inline-flex items-center justify-center gap-1.5 rounded-md px-3.5 py-1.5 text-sm font-semibold transition-colors disabled:opacity-50";
+    "inline-flex min-h-[2.25rem] items-center justify-center gap-1.5 rounded-md px-3.5 py-1.5 text-[13px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50";
   const styles =
     variant === "primary"
-      ? "bg-brand-600 text-white shadow-sm hover:bg-brand-700"
-      : "border border-slate-300 bg-white text-slate-700 hover:bg-slate-50";
+      ? "bg-ink text-paper hover:bg-slate-800"
+      : variant === "signal"
+        ? "bg-signal text-white hover:bg-signal-strong"
+        : variant === "danger"
+          ? "border border-red-600 bg-surface text-red-600 hover:bg-red-50"
+          : "border border-line bg-surface font-medium text-ink-2 hover:border-line-strong hover:text-ink";
   return (
     <button {...props} className={`${base} ${styles} ${props.className ?? ""}`}>
       {children}
@@ -38,15 +47,15 @@ export function Field({
 }: { label: string; hint?: string; mono?: boolean; error?: string } & InputHTMLAttributes<HTMLInputElement>) {
   return (
     <label className="block">
-      <span className={`mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-500 ${mono ? "font-mono" : ""}`}>{label}</span>
+      <span className={`mb-1 block text-[11px] font-semibold uppercase tracking-wider text-ink-2`}>{label}</span>
       <input
         {...props}
         aria-invalid={error ? true : undefined}
         // min-height keeps empty native date/time inputs from collapsing on iOS.
-        className={`block min-h-[2.25rem] w-full appearance-none rounded-md border bg-white px-2.5 text-sm outline-none transition placeholder:text-slate-400 focus:ring-2 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500 ${
+        className={`block min-h-[2.25rem] w-full appearance-none rounded-md border bg-surface px-2.5 text-sm text-ink outline-none transition placeholder:text-ink-3 focus:ring-2 disabled:cursor-not-allowed disabled:bg-paper-2 disabled:text-ink-3 ${
           error
-            ? "border-rose-400 focus:border-rose-500 focus:ring-rose-500/30"
-            : "border-slate-200 focus:border-brand-500 focus:ring-brand-500/20"
+            ? "border-red-600 focus:border-red-600 focus:ring-red-600/20"
+            : "border-line focus:border-accent focus:ring-accent/20"
         } ${mono ? "font-mono tracking-wide" : ""}`}
       />
       {error ? (
@@ -66,11 +75,11 @@ export function Select({
 }: { label: string; children: ReactNode; mono?: boolean } & SelectHTMLAttributes<HTMLSelectElement>) {
   return (
     <label className="block">
-      <span className={`mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-500 ${mono ? "font-mono" : ""}`}>{label}</span>
+      <span className={`mb-1 block text-[11px] font-semibold uppercase tracking-wider text-ink-2`}>{label}</span>
       <div className="relative">
         <select
           {...props}
-          className={`min-h-[2.25rem] w-full appearance-none rounded-md border border-slate-200 bg-white pl-2.5 pr-8 text-sm outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 ${
+          className={`min-h-[2.25rem] w-full appearance-none rounded-md border border-line bg-surface pl-2.5 pr-8 text-sm text-ink outline-none transition focus:border-accent focus:ring-2 focus:ring-accent/20 disabled:cursor-not-allowed disabled:bg-paper-2 disabled:text-ink-3 ${
             mono ? "font-mono" : ""
           }`}
         >
@@ -86,7 +95,7 @@ export function Select({
 
 export function Alert({ children }: { children: ReactNode }) {
   return (
-    <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+    <div role="alert" className="rounded-[3px] border border-red-600 bg-red-100 px-3 py-2 text-sm text-red-700">
       {children}
     </div>
   );
@@ -96,13 +105,13 @@ export function Alert({ children }: { children: ReactNode }) {
  * then a flush body. Used for the record, endorsements and recent entries. */
 export function Panel({ title, badge, right, children }: { title: string; badge?: ReactNode; right?: ReactNode; children: ReactNode }) {
   return (
-    <div className="overflow-hidden rounded-md border border-slate-200 bg-white">
-      <div className="flex min-h-[2.5rem] flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-slate-200 bg-slate-50 px-4 py-2">
+    <div className="overflow-hidden rounded-md border border-rule bg-surface">
+      <div className="flex min-h-[2.5rem] flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-rule bg-paper-2 px-4 py-2">
         <div className="flex items-center gap-2">
           <span className="text-[12px] font-semibold uppercase tracking-wider text-slate-600">{title}</span>
           {badge}
         </div>
-        {right != null && <span className="text-[11px] text-slate-400">{right}</span>}
+        {right != null && <span className="text-[11px] text-ink-3">{right}</span>}
       </div>
       {children}
     </div>
@@ -113,7 +122,7 @@ export function Panel({ title, badge, right, children }: { title: string; badge?
 export function SubHead({ children, right }: { children: ReactNode; right?: ReactNode }) {
   return (
     <div className="mb-3 flex items-center justify-between gap-3">
-      <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">{children}</span>
+      <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-3">{children}</span>
       {right}
     </div>
   );
@@ -122,11 +131,11 @@ export function SubHead({ children, right }: { children: ReactNode; right?: Reac
 /** Small pill badge, e.g. the green "Matched in fleet" / "Cross-country" markers. */
 export function Pill({ children, tone = "slate" }: { children: ReactNode; tone?: "slate" | "green" | "blue" }) {
   const styles =
-    tone === "green" ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-    : tone === "blue" ? "border-brand-200 bg-brand-50 text-brand-700"
-    : "border-slate-200 bg-slate-100 text-slate-600";
+    tone === "green" ? "border-green-200 bg-green-100 text-green-700"
+    : tone === "blue" ? "border-blue-200 bg-blue-100 text-blue-700"
+    : "border-rule bg-paper-2 text-ink-2";
   return (
-    <span className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] font-medium uppercase tracking-wide ${styles}`}>
+    <span className={`inline-flex items-center gap-1 rounded-[3px] border px-2 py-0.5 text-[11px] font-medium uppercase tracking-wide ${styles}`}>
       {children}
     </span>
   );
@@ -137,8 +146,8 @@ export function NumberStepperField({ label, value, onChange }: { label: string; 
   return (
     <label className="block">
       {label && <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-500">{label}</span>}
-      <span className="inline-flex h-11 items-stretch overflow-hidden rounded-md border border-slate-200 bg-white">
-        <button type="button" aria-label={`${label}: decrease`} onClick={() => onChange(Math.max(0, value - 1))} disabled={value <= 0} className="w-11 border-r border-slate-200 bg-slate-50 text-lg font-semibold leading-none text-slate-600 hover:bg-slate-100 disabled:cursor-not-allowed disabled:text-slate-300 disabled:hover:bg-slate-50">−</button>
+      <span className="inline-flex h-11 items-stretch overflow-hidden rounded-md border border-line bg-surface">
+        <button type="button" aria-label={`${label}: decrease`} onClick={() => onChange(Math.max(0, value - 1))} disabled={value <= 0} className="w-11 border-r border-line bg-paper-2 text-lg font-semibold leading-none text-slate-600 hover:bg-slate-100 disabled:cursor-not-allowed disabled:text-slate-300 disabled:hover:bg-slate-50">−</button>
         <input
           type="number"
           min={0}
@@ -147,7 +156,7 @@ export function NumberStepperField({ label, value, onChange }: { label: string; 
           onChange={(e) => onChange(Math.max(0, Number(e.target.value) || 0))}
           className="w-12 border-0 bg-transparent text-center font-mono text-sm font-semibold tabular-nums outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
         />
-        <button type="button" aria-label={`${label}: increase`} onClick={() => onChange(value + 1)} className="w-11 border-l border-slate-200 bg-slate-50 text-lg font-semibold leading-none text-slate-600 hover:bg-slate-100">+</button>
+        <button type="button" aria-label={`${label}: increase`} onClick={() => onChange(value + 1)} className="w-11 border-l border-line bg-paper-2 text-lg font-semibold leading-none text-slate-600 hover:bg-slate-100">+</button>
       </span>
     </label>
   );

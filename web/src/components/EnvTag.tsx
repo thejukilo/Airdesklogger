@@ -9,10 +9,10 @@ import { deployEnv } from "../lib/environment";
 export function EnvTag() {
   const env = deployEnv();
   if (env === "production") return null;
-  const label = env === "development" ? ".local" : ".staging";
+  const label = env === "development" ? "local" : "staging";
   return (
     <span
-      className="select-none font-mono text-sm font-semibold text-red-600"
+      className="select-none rounded-[3px] border border-signal/60 px-1.5 py-px font-mono text-[11px] font-semibold uppercase tracking-wider text-[#f19a78]"
       title="Non-production environment — test data, not the live logbook"
     >
       {label}

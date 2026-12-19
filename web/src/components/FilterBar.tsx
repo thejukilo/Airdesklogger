@@ -20,7 +20,7 @@ import {
  */
 
 const selectCls =
-  "rounded-md border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800 outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500/30";
+  "rounded-md border border-slate-300 bg-surface px-2 py-1 text-sm text-slate-800 outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500/30";
 const inputCls = `${selectCls} w-36`;
 
 function emptyValueFor(field: FieldDef, op: Operator): Condition["value"] {
@@ -185,7 +185,7 @@ export function FilterBar({
   }
 
   return (
-    <div className="rounded-lg border border-slate-200 bg-white">
+    <div className="rounded-lg border border-slate-200 bg-surface">
       <div className="flex items-center justify-between px-3 py-2">
         <button
           type="button"
@@ -227,7 +227,7 @@ export function FilterBar({
             <button
               type="button"
               onClick={() => setConditions([...spec.conditions, newCondition()])}
-              className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-sm text-slate-700 hover:bg-slate-50"
+              className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-surface px-2.5 py-1 text-sm text-slate-700 hover:bg-slate-50"
             >
               <span className="text-base leading-none">+</span> Add filter
             </button>

@@ -45,7 +45,7 @@ Other operational notes:
   signature image and signing evidence (IP, device, approximate location, method,
   time). Account signers use their own key; others a platform attestation key —
   no more throwaway keys. Verification never trusts a key stored with the signature.
-- Same-party suspicion (holder's network, email or domain) is flagged on the entry and PDF.
+- Same-party suspicion (holder's network, email or domain) is recorded with the sealed signing evidence (`same_party_suspected`) for disputes and admin review. It is not shown to the pilot or printed in the PDF (owner decision: alarming for normal users).
 - Signed entries cannot be deleted; amending a signed entry is always logged and
   marks the signature superseded; after 48 h time may only be reduced (§2.3.5).
 - Database: triggers enforce append-only versions/signatures/ledger and valid

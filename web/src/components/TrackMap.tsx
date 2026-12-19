@@ -61,12 +61,12 @@ export function TrackMap({ track, height = 280 }: TrackProps) {
           maxZoom: 18,
           attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
         }).addTo(map);
-        L.polyline(latlngs, { color: "#0369a1", weight: 3, opacity: 0.9, lineJoin: "round" }).addTo(map);
+        L.polyline(latlngs, { color: "#24548f", weight: 3, opacity: 0.9, lineJoin: "round" }).addTo(map);
         L.circleMarker(latlngs[0]!, {
-          radius: 6, color: "#fff", weight: 2, fillColor: "#10b981", fillOpacity: 1,
+          radius: 6, color: "#fff", weight: 2, fillColor: "#1f7a4d", fillOpacity: 1,
         }).addTo(map);
         L.circleMarker(latlngs[latlngs.length - 1]!, {
-          radius: 6, color: "#fff", weight: 2, fillColor: "#ef4444", fillOpacity: 1,
+          radius: 6, color: "#fff", weight: 2, fillColor: "#b4232c", fillOpacity: 1,
         }).addTo(map);
         map.fitBounds(L.latLngBounds(latlngs).pad(0.1));
       })
@@ -127,9 +127,9 @@ function SvgPolylineFallback({
   return (
     <div className="overflow-hidden rounded border border-slate-200 bg-slate-50" style={{ height }}>
       <svg viewBox={`0 0 ${vbWidth} ${vbHeight}`} preserveAspectRatio="xMidYMid meet" className="h-full w-full" role="img" aria-label="Flight track">
-        <path d={path} fill="none" stroke="#0369a1" strokeWidth={Math.max(vbWidth, vbHeight) * 0.004} strokeLinejoin="round" strokeLinecap="round" />
-        <circle cx={sx(start.x)} cy={sy(start.y)} r={Math.max(vbWidth, vbHeight) * 0.012} fill="#10b981" stroke="#fff" strokeWidth={Math.max(vbWidth, vbHeight) * 0.004} />
-        <circle cx={sx(end.x)} cy={sy(end.y)} r={Math.max(vbWidth, vbHeight) * 0.012} fill="#ef4444" stroke="#fff" strokeWidth={Math.max(vbWidth, vbHeight) * 0.004} />
+        <path d={path} fill="none" stroke="#24548f" strokeWidth={Math.max(vbWidth, vbHeight) * 0.004} strokeLinejoin="round" strokeLinecap="round" />
+        <circle cx={sx(start.x)} cy={sy(start.y)} r={Math.max(vbWidth, vbHeight) * 0.012} fill="#1f7a4d" stroke="#fff" strokeWidth={Math.max(vbWidth, vbHeight) * 0.004} />
+        <circle cx={sx(end.x)} cy={sy(end.y)} r={Math.max(vbWidth, vbHeight) * 0.012} fill="#b4232c" stroke="#fff" strokeWidth={Math.max(vbWidth, vbHeight) * 0.004} />
       </svg>
     </div>
   );

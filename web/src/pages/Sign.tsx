@@ -107,19 +107,34 @@ export function Sign() {
 
   const count = signable.length;
   return (
-    <div className="min-h-screen bg-slate-50 px-4 py-8 text-ink">
-      <div className="mx-auto max-w-2xl space-y-4">
-        <div className="flex items-center gap-3">
-          <Logo markClassName="h-8 w-8" textClassName="text-base" />
-          <span className="text-sm font-medium text-slate-400">Sign-off</span>
+    <div className="min-h-screen bg-paper text-ink">
+      {/* Same night strip as the app header, so a signer opening the link from
+          an email sees the product, not a bare form. */}
+      <header className="ak-night safe-top bg-night">
+        <div className="mx-auto flex h-14 max-w-2xl items-center justify-between gap-3 px-4">
+          <Logo tone="dark" markClassName="h-7 w-7" textClassName="text-lg" />
+          <span className="text-[13px] text-[#c3cbd8]">Countersignature</span>
         </div>
+      </header>
+      <main className="mx-auto max-w-2xl space-y-4 px-4 pb-16 pt-6 sm:pt-8">
+        {data && !done && (
+          <div className="pb-1">
+            <h1 className="text-2xl font-medium tracking-[-0.02em] text-ink">
+              Countersign {data.entries.length === 1 ? "a flight" : `${data.entries.length} flights`}
+            </h1>
+            <p className="mt-1 text-[13px] text-ink-2">
+              Requested by {data.holderName || "a pilot"} · as {CAPACITY_LABELS[data.capacity] ?? data.capacity}
+            </p>
+          </div>
+        )}
 
-        {loading && <p className="text-sm text-slate-500">Loading...</p>}
+        {loading && <p className="text-sm text-ink-2">Loading…</p>}
         {error && <Alert>{error}</Alert>}
 
         {done ? (
           <Card>
-            <p className="text-sm text-emerald-700">
+            <h1 className="mb-2 text-xl font-medium tracking-[-0.02em] text-ink">Signed</h1>
+            <p className="text-sm text-ink-2">
               Thank you. {count > 1 ? `All ${count} entries have been signed` : "The entry has been signed"} and locked.{" "}
               {data?.inPerson ? "Please hand the device back to the pilot." : "You can close this page."}
             </p>
@@ -132,19 +147,17 @@ export function Sign() {
         ) : (
           data && (
             <>
-              <Card>
-                <p className="text-sm text-slate-600">
-                  {data.holderName || "A pilot"} asks you to countersign{" "}
-                  {data.entries.length === 1 ? "this flight" : <strong>{data.entries.length} flights</strong>} as{" "}
-                  <strong>{CAPACITY_LABELS[data.capacity] ?? data.capacity}</strong>. Please review every detail below.
-                  One signature applies to {count === 1 ? "the entry" : "all open entries"} exactly as shown.
-                </p>
-              </Card>
+              <p className="text-sm text-ink-2">
+                Please review every detail below. One signature applies to{" "}
+                {count === 1 ? "the entry" : "all open entries"} exactly as shown.
+              </p>
 
               {data.entries.map((e) => (
                 <Card key={e.id}>
                   {e.stale && <Alert>This entry was changed after the sign-off was requested and can no longer be signed here.</Alert>}
-                  {(e.signed || e.locked) && <p className="mb-2 text-xs font-medium text-emerald-700">Already signed.</p>}
+                  {(e.signed || e.locked) && (
+                    <p className="mb-2"><span className="rounded-[3px] border border-green-200 bg-green-100 px-1.5 py-px font-mono text-[11px] text-green-700">Already signed</span></p>
+                  )}
                   <EntryContentSummary content={e.content} />
                 </Card>
               ))}
@@ -153,9 +166,9 @@ export function Sign() {
                 <Card>
                   <div className="space-y-3">
                     {signError && <Alert>{signError}</Alert>}
-                    <label className="flex items-start gap-2 text-sm text-slate-700">
+                    <label className="flex items-start gap-2 text-sm text-ink">
                       <input type="checkbox" className="mt-1" checked={reviewed} onChange={(e) => setReviewed(e.target.checked)} />
-                      <span>I have reviewed the {count === 1 ? "entry" : `${count} entries`} above and confirm them as {CAPACITY_LABELS[data.capacity] ?? data.capacity}.</span>
+                      <span>I have reviewed the {count === 1 ? "entry" : `${count} entries`} above and confirm {count === 1 ? "it" : "them"} as {CAPACITY_LABELS[data.capacity] ?? data.capacity}.</span>
                     </label>
                     <Field label="Your full name" value={name} onChange={(e) => setName(e.target.value)} required />
                     <Field
@@ -167,8 +180,8 @@ export function Sign() {
                     />
                     <Field label="Place" value={place} onChange={(e) => setPlace(e.target.value)} hint="Where you are signing (e.g. LSGG, the aerodrome or city)." required />
                     {data.otpRequired && (
-                      <div className="space-y-2 rounded-md border bg-slate-50 p-3">
-                        <p className="text-xs text-slate-600">
+                      <div className="space-y-2 rounded-md border border-rule bg-paper-2 p-3">
+                        <p className="text-xs text-ink-2">
                           Enter the email address the pilot requested the sign-off from. A 6-digit code will be sent there.
                         </p>
                         <Field label="Your email" type="email" value={codeEmail} onChange={(e) => setCodeEmail(e.target.value)} />
@@ -188,10 +201,10 @@ export function Sign() {
                     )}
                     <div>
                       <div className="mb-1 flex items-center justify-between text-sm">
-                        <span className="font-medium text-slate-700">Signature <span className="text-red-500">*</span></span>
+                        <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-2">Signature <span className="text-red-600" aria-hidden="true">*</span></span>
                         <button
                           type="button"
-                          className="text-xs text-slate-500 underline"
+                          className="text-xs font-medium text-accent hover:underline"
                           onClick={() => { pad.current?.clear(); setHasSignature(false); }}
                         >
                           Clear
@@ -199,12 +212,12 @@ export function Sign() {
                       </div>
                       <SignaturePad ref={pad} onChange={setHasSignature} />
                     </div>
-                    <p className="text-xs text-slate-500">
+                    <p className="text-xs leading-relaxed text-ink-2">
                       Signing permanently locks {count === 1 ? "the entry" : `all ${count} entries`}. Your name, licence,
                       place, drawn signature and the time, network address and approximate location of this signing are
-                      recorded and sealed by Airdeck Log (a platform-attested{data.inPerson ? "" : ", email-confirmed"} signature).
+                      recorded and sealed by Airdeck Log, so the signed entry cannot be changed afterwards.
                     </p>
-                    <Button onClick={submit} disabled={!canSubmit}>
+                    <Button variant="signal" onClick={submit} disabled={!canSubmit} className="w-full sm:w-auto">
                       {signing ? "Signing..." : count === 1 ? "Sign and lock" : `Sign and lock all ${count}`}
                     </Button>
                   </div>
@@ -213,7 +226,7 @@ export function Sign() {
             </>
           )
         )}
-      </div>
+      </main>
     </div>
   );
 }

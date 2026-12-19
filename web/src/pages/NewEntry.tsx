@@ -16,14 +16,13 @@ const ENTRY_CATEGORIES = ["AEROPLANE", "HELICOPTER", "SAILPLANE", "BALLOON"] as 
 // The flight form is presented as a step wizard (left rail + one section at a
 // time). The same fields as before, just grouped into these ordered steps.
 const WIZARD_STEPS = ["Aircraft", "Route & times", "Crew & rules", "Endorsements", "Remarks"] as const;
-const INTER = "'Inter', system-ui, -apple-system, sans-serif";
 
 /** A clean, spaced card that groups related fields. The whole form is a short
  * stack of these, so it reads well on a phone: a title bar (with an optional
  * right-aligned badge) above a padded body. */
 function FormCard({ title, right, children }: { title: string; right?: ReactNode; children: ReactNode }) {
   return (
-    <section className="rounded-md border border-slate-200 bg-white p-4 shadow-sm">
+    <section className="rounded-md border border-rule bg-surface p-4">
       <div className="mb-3 flex items-center justify-between gap-2">
         <h2 className="text-sm font-semibold text-slate-800">{title}</h2>
         {right}
@@ -39,7 +38,7 @@ function TimeField({ label, value, onChange, action, error, onBlur, suffix }: { 
   return (
     <div>
       <div className="mb-1 flex h-4 items-center justify-between gap-2">
-        <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-slate-500">{label}</span>
+        <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-2">{label}</span>
         {action}
       </div>
       <div className="relative">
@@ -56,7 +55,7 @@ function TimeField({ label, value, onChange, action, error, onBlur, suffix }: { 
             if (c.length === 4 && !c.includes(":")) c = `${c.slice(0, 2)}:${c.slice(2)}`;
             onChange(c);
           }}
-          className={`block min-h-[2.25rem] w-full rounded-md border bg-white px-2.5 text-left text-sm font-mono tabular-nums tracking-wider outline-none transition placeholder:text-slate-400 focus:ring-2 ${suffix ? "pr-14" : ""} ${
+          className={`block min-h-[2.25rem] w-full rounded-md border bg-surface px-2.5 text-left text-sm font-mono tabular-nums tracking-wider outline-none transition placeholder:text-slate-400 focus:ring-2 ${suffix ? "pr-14" : ""} ${
             error ? "border-rose-400 focus:border-rose-500 focus:ring-rose-500/30" : "border-slate-200 focus:border-brand-500 focus:ring-brand-500/20"
           }`}
         />
@@ -102,7 +101,7 @@ function DateField({ value, max, onChange, error, onBlur }: { value: string; max
   return (
     <div>
       <div className="mb-1 flex h-4 items-center justify-between gap-2">
-        <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-slate-500">Date of flight</span>
+        <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-2">Date of flight</span>
         {value !== "" && !isToday && (
           <button
             type="button"
@@ -126,7 +125,7 @@ function DateField({ value, max, onChange, error, onBlur }: { value: string; max
           className="peer absolute inset-0 h-full w-full cursor-pointer opacity-0"
         />
         <div
-          className={`pointer-events-none flex min-h-[2.25rem] items-center justify-between rounded-md border bg-white px-2.5 text-sm transition peer-focus:ring-2 ${
+          className={`pointer-events-none flex min-h-[2.25rem] items-center justify-between rounded-md border bg-surface px-2.5 text-sm transition peer-focus:ring-2 ${
             error ? "border-rose-400 peer-focus:border-rose-500 peer-focus:ring-rose-500/30" : "border-slate-200 peer-focus:border-brand-500 peer-focus:ring-brand-500/20"
           }`}
         >
@@ -165,7 +164,7 @@ function CategoryTab({
           ? "cursor-not-allowed text-slate-400"
           : active
             ? "bg-brand-600 text-white shadow-sm"
-            : "text-slate-600 hover:bg-white hover:text-slate-900"
+            : "text-slate-600 hover:bg-surface hover:text-slate-900"
       }`}
     >
       {label}
@@ -201,7 +200,7 @@ function AttrSeg<T extends string>({ value, onChange, options }: { value: T | un
             type="button"
             onClick={() => onChange(opt.value as T)}
             aria-pressed={active}
-            className={`px-3 py-1.5 transition ${i > 0 ? "border-l border-slate-300" : ""} ${active ? "bg-brand-600 text-white" : "bg-white text-slate-700 hover:bg-slate-50"}`}
+            className={`px-3 py-1.5 transition ${i > 0 ? "border-l border-slate-300" : ""} ${active ? "bg-brand-600 text-white" : "bg-surface text-slate-700 hover:bg-slate-50"}`}
           >
             {opt.label}
           </button>
@@ -219,7 +218,7 @@ function AttrTimeInput({ value, onChange, placeholder = "HH:MM" }: { value: stri
       value={value}
       onChange={(e) => onChange(autoFormatHHMM(e.target.value))}
       placeholder={placeholder}
-      className="block min-h-[2.25rem] w-32 rounded-md border border-slate-200 bg-white px-2.5 text-left text-sm font-mono tabular-nums tracking-wider outline-none transition placeholder:text-slate-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
+      className="block min-h-[2.25rem] w-32 rounded-md border border-slate-200 bg-surface px-2.5 text-left text-sm font-mono tabular-nums tracking-wider outline-none transition placeholder:text-slate-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
     />
   );
 }
@@ -231,7 +230,7 @@ function AttrTextInput({ value, onChange, placeholder }: { value: string; onChan
       value={value}
       onChange={(e) => onChange(e.target.value)}
       placeholder={placeholder}
-      className="block min-h-[2.25rem] w-full rounded-md border border-slate-200 bg-white px-2.5 text-sm outline-none transition placeholder:text-slate-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
+      className="block min-h-[2.25rem] w-full rounded-md border border-slate-200 bg-surface px-2.5 text-sm outline-none transition placeholder:text-slate-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
     />
   );
 }
@@ -347,7 +346,7 @@ function AttributesSection(p: AttributesSectionProps) {
         <button
           type="button"
           onClick={() => p.onOpenChange(true)}
-          className="inline-flex items-center gap-1.5 rounded-md border border-dashed border-brand-300 bg-white px-3 py-2 text-sm font-medium text-brand-700 hover:bg-brand-50"
+          className="inline-flex items-center gap-1.5 rounded-md border border-dashed border-brand-300 bg-surface px-3 py-2 text-sm font-medium text-brand-700 hover:bg-brand-50"
         >
           <span aria-hidden="true" className="text-base leading-none">+</span>
           Add endorsement / tag
@@ -357,7 +356,7 @@ function AttributesSection(p: AttributesSectionProps) {
       {p.open && createPortal(
         <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center" role="dialog" aria-modal="true" aria-label="Add endorsements & tags">
           <button type="button" aria-label="Close" onClick={() => p.onOpenChange(false)} className="absolute inset-0 bg-slate-900/40" />
-          <div className="relative z-10 flex max-h-[85vh] w-full flex-col overflow-hidden rounded-t-2xl bg-white shadow-xl sm:max-w-md sm:rounded-2xl">
+          <div className="relative z-10 flex max-h-[85vh] w-full flex-col overflow-hidden rounded-t-2xl bg-surface shadow-xl sm:max-w-md sm:rounded-2xl">
             <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
               <span className="text-sm font-semibold text-slate-800">Add endorsements &amp; tags</span>
               <button type="button" onClick={() => p.onOpenChange(false)} aria-label="Close" className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600">
@@ -381,7 +380,7 @@ function AttributesSection(p: AttributesSectionProps) {
                           className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors ${
                             on
                               ? "border-brand-600 bg-brand-600 text-white"
-                              : "border-slate-200 bg-white text-slate-600 hover:border-brand-300 hover:bg-brand-50"
+                              : "border-slate-200 bg-surface text-slate-600 hover:border-brand-300 hover:bg-brand-50"
                           }`}
                         >
                           <span aria-hidden="true" className={on ? "text-white/80" : "text-slate-400"}>{on ? "✓" : "+"}</span>
@@ -780,7 +779,7 @@ function BottomSheetSelect({
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="flex min-h-[2.25rem] w-full items-center justify-between gap-2 rounded-md border border-slate-200 bg-white px-2.5 text-left text-sm outline-none transition placeholder:text-slate-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
+        className="flex min-h-[2.25rem] w-full items-center justify-between gap-2 rounded-md border border-slate-200 bg-surface px-2.5 text-left text-sm outline-none transition placeholder:text-slate-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
       >
         <span className="truncate text-slate-800">{current?.label ?? "Select…"}</span>
         <svg viewBox="0 0 20 20" className="h-4 w-4 shrink-0 text-slate-500" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
@@ -790,7 +789,7 @@ function BottomSheetSelect({
       {open && createPortal(
         <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center" role="dialog" aria-modal="true" aria-label={label}>
           <button type="button" aria-label="Close" onClick={() => setOpen(false)} className="absolute inset-0 bg-slate-900/40" />
-          <div className="relative z-10 flex max-h-[80vh] w-full flex-col overflow-hidden rounded-t-2xl bg-white shadow-xl sm:max-w-sm sm:rounded-2xl">
+          <div className="relative z-10 flex max-h-[80vh] w-full flex-col overflow-hidden rounded-t-2xl bg-surface shadow-xl sm:max-w-sm sm:rounded-2xl">
             <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
               <span className="text-sm font-semibold text-slate-800">{label}</span>
               <button type="button" onClick={() => setOpen(false)} className="rounded px-2 py-1 text-sm font-medium text-slate-500 hover:bg-slate-100">Close</button>
@@ -1423,9 +1422,9 @@ export function NewEntry() {
   }
 
   return (
-    <div className="mx-auto max-w-4xl space-y-4" style={{ fontFamily: INTER }}>
+    <div className="mx-auto max-w-4xl space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <h1 className="text-xl font-semibold">
+        <h1 className="text-2xl font-medium tracking-[-0.02em] text-ink">
           {editing ? "Edit flight entry" : simulator ? "New simulator session" : "New entry"}
         </h1>
       </div>
@@ -1444,7 +1443,7 @@ export function NewEntry() {
                 setSimulator(false);
                 set("category", v);
               }}
-              className="block w-full appearance-none rounded-md border border-slate-300 bg-white py-2 pl-3 pr-9 text-base font-medium text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
+              className="block w-full appearance-none rounded-md border border-slate-300 bg-surface py-2 pl-3 pr-9 text-base font-medium text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
             >
               {ENTRY_CATEGORIES.map((c) => (
                 <option key={c} value={c} disabled={regAllowed.length > 0 && !regAllowed.includes(c)}>
@@ -1524,7 +1523,7 @@ export function NewEntry() {
         <SimulatorSession />
       ) : (
       <form id="entry-form" onSubmit={onSubmit}>
-        <div className="overflow-hidden rounded-md border border-slate-200 bg-white md:flex">
+        <div className="overflow-hidden rounded-md border border-slate-200 bg-surface md:flex">
           {/* Mobile: a compact progress strip. */}
           <div className="border-b border-slate-200 bg-slate-100 px-4 py-3 md:hidden">
             <div className="flex items-center gap-1.5">
@@ -1586,7 +1585,7 @@ export function NewEntry() {
         <FormCard title="Aircraft">
           <div className="space-y-4">
             <div>
-              <label className="mb-1 block font-mono text-[11px] font-semibold uppercase tracking-wider text-slate-500">Aircraft registration</label>
+              <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-ink-2">Aircraft registration</label>
               <div className="relative">
                 <input
                   aria-label="Aircraft registration"
@@ -1599,7 +1598,7 @@ export function NewEntry() {
                   spellCheck={false}
                   placeholder="e.g. HB-SGZ"
                   required
-                  className={`block min-h-[2.25rem] w-full appearance-none rounded-md border bg-white px-2.5 pr-9 font-mono text-sm tracking-wide outline-none transition placeholder:text-slate-400 focus:ring-2 ${ringCls("registration")}`}
+                  className={`block min-h-[2.25rem] w-full appearance-none rounded-md border bg-surface px-2.5 pr-9 font-mono text-sm tracking-wide outline-none transition placeholder:text-slate-400 focus:ring-2 ${ringCls("registration")}`}
                 />
                 {aircraftLookingUp ? (
                   <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-slate-400">
@@ -1654,7 +1653,7 @@ export function NewEntry() {
                     onBlur={() => markTouched("makeModelVariant")}
                     required
                     placeholder="Auto-filled from the registration"
-                    className={`block min-h-[2.25rem] w-full appearance-none rounded-md border bg-white px-2.5 text-sm outline-none transition placeholder:text-slate-400 focus:ring-2 ${ringCls("makeModelVariant")}`}
+                    className={`block min-h-[2.25rem] w-full appearance-none rounded-md border bg-surface px-2.5 text-sm outline-none transition placeholder:text-slate-400 focus:ring-2 ${ringCls("makeModelVariant")}`}
                   />
                   {showErr("makeModelVariant") && <p className="mt-1 text-xs text-rose-600">{showErr("makeModelVariant")}</p>}
                 </div>
@@ -1732,7 +1731,7 @@ export function NewEntry() {
                 type="button"
                 onClick={() => setTimeMode("utc")}
                 aria-pressed={timeMode === "utc"}
-                className={`px-2.5 py-1 transition ${timeMode === "utc" ? "bg-brand-600 text-white" : "bg-white text-slate-600 hover:bg-slate-50"}`}
+                className={`px-2.5 py-1 transition ${timeMode === "utc" ? "bg-brand-600 text-white" : "bg-surface text-slate-600 hover:bg-slate-50"}`}
               >
                 UTC
               </button>
@@ -1741,7 +1740,7 @@ export function NewEntry() {
                   type="button"
                   onClick={() => setTimeMode("local")}
                   aria-pressed={timeMode === "local"}
-                  className={`border-l border-slate-300 px-2.5 py-1 transition ${timeMode === "local" ? "bg-brand-600 text-white" : "bg-white text-slate-600 hover:bg-slate-50"}`}
+                  className={`border-l border-slate-300 px-2.5 py-1 transition ${timeMode === "local" ? "bg-brand-600 text-white" : "bg-surface text-slate-600 hover:bg-slate-50"}`}
                 >
                   Local
                 </button>
@@ -1765,7 +1764,7 @@ export function NewEntry() {
                       onBlur={() => markTouched("departurePlace")}
                       placeholder="e.g. Hausen"
                       required
-                      className={`block min-h-[2.25rem] w-full appearance-none rounded-md border bg-white px-2.5 text-sm outline-none transition placeholder:text-slate-400 focus:ring-2 ${ringCls("departurePlace")}`}
+                      className={`block min-h-[2.25rem] w-full appearance-none rounded-md border bg-surface px-2.5 text-sm outline-none transition placeholder:text-slate-400 focus:ring-2 ${ringCls("departurePlace")}`}
                     />
                     {showErr("departurePlace") && <p className="mt-1 text-xs text-rose-600">{showErr("departurePlace")}</p>}
                   </>
@@ -1783,7 +1782,7 @@ export function NewEntry() {
                       autoCorrect="off"
                       spellCheck={false}
                       required
-                      className={`block min-h-[2.25rem] w-full appearance-none rounded-md border bg-white px-2.5 text-sm font-mono uppercase tabular-nums tracking-wide outline-none transition placeholder:text-slate-400 focus:ring-2 ${ringCls("departurePlace")}`}
+                      className={`block min-h-[2.25rem] w-full appearance-none rounded-md border bg-surface px-2.5 text-sm font-mono uppercase tabular-nums tracking-wide outline-none transition placeholder:text-slate-400 focus:ring-2 ${ringCls("departurePlace")}`}
                     />
                     {showErr("departurePlace") ? (
                       <p className="mt-1 min-h-[20px] text-xs text-rose-600">{showErr("departurePlace")}</p>
@@ -1805,7 +1804,7 @@ export function NewEntry() {
                     onClick={swapPlaces}
                     aria-label="Swap departure and arrival"
                     title="Swap departure and arrival"
-                    className="flex h-9 w-9 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-500 hover:bg-slate-50"
+                    className="flex h-9 w-9 items-center justify-center rounded-md border border-slate-200 bg-surface text-slate-500 hover:bg-slate-50"
                   >
                     ⇄
                 </button>
@@ -1822,7 +1821,7 @@ export function NewEntry() {
                       onBlur={() => markTouched("arrivalPlace")}
                       placeholder="e.g. Hausen"
                       required
-                      className={`block min-h-[2.25rem] w-full appearance-none rounded-md border bg-white px-2.5 text-sm outline-none transition placeholder:text-slate-400 focus:ring-2 ${ringCls("arrivalPlace")}`}
+                      className={`block min-h-[2.25rem] w-full appearance-none rounded-md border bg-surface px-2.5 text-sm outline-none transition placeholder:text-slate-400 focus:ring-2 ${ringCls("arrivalPlace")}`}
                     />
                     {showErr("arrivalPlace") && <p className="mt-1 text-xs text-rose-600">{showErr("arrivalPlace")}</p>}
                   </>
@@ -1840,7 +1839,7 @@ export function NewEntry() {
                       autoCorrect="off"
                       spellCheck={false}
                       required
-                      className={`block min-h-[2.25rem] w-full appearance-none rounded-md border bg-white px-2.5 text-sm font-mono uppercase tabular-nums tracking-wide outline-none transition placeholder:text-slate-400 focus:ring-2 ${ringCls("arrivalPlace")}`}
+                      className={`block min-h-[2.25rem] w-full appearance-none rounded-md border bg-surface px-2.5 text-sm font-mono uppercase tabular-nums tracking-wide outline-none transition placeholder:text-slate-400 focus:ring-2 ${ringCls("arrivalPlace")}`}
                     />
                     {showErr("arrivalPlace") ? (
                       <p className="mt-1 min-h-[20px] text-xs text-rose-600">{showErr("arrivalPlace")}</p>
@@ -2024,7 +2023,7 @@ export function NewEntry() {
                   placeholder="HH:MM"
                   value={f.ifrTime}
                   onChange={(e) => set("ifrTime", autoFormatHHMM(e.target.value))}
-                  className="block min-h-[2.25rem] w-32 rounded-md border border-slate-200 bg-white px-2.5 text-left text-sm font-mono tabular-nums tracking-wider outline-none transition placeholder:text-slate-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
+                  className="block min-h-[2.25rem] w-32 rounded-md border border-slate-200 bg-surface px-2.5 text-left text-sm font-mono tabular-nums tracking-wider outline-none transition placeholder:text-slate-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
                 />
                 <p className={`mt-1.5 text-xs ${parseHHMM(f.ifrTime) > computedBlock ? "text-rose-600" : "text-slate-500"}`}>
                   {parseHHMM(f.ifrTime) > computedBlock
@@ -2088,7 +2087,7 @@ export function NewEntry() {
             onChange={(e) => set("remarks", e.target.value)}
             rows={3}
             placeholder="Any note for this entry — it appears in the logbook export."
-            className="block w-full resize-y rounded-md border border-slate-200 bg-white px-2.5 py-2 text-sm outline-none transition placeholder:text-slate-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
+            className="block w-full resize-y rounded-md border border-slate-200 bg-surface px-2.5 py-2 text-sm outline-none transition placeholder:text-slate-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
           />
         </FormCard>
                 </>

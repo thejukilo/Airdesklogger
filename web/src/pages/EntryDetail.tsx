@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { EntryStatus } from "../components/EntryStatus";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "../auth";
 import * as api from "../api";
@@ -46,12 +47,21 @@ const ROLE_LABELS: Record<string, string> = {
   OTHER: "Other",
 };
 
-const METHOD_LABELS: Record<string, string> = {
-  account_mfa: "signed with the signer's own account key (two-factor verified)",
-  email_link: "platform-attested, email-confirmed signature (emailed link)",
-  email_otp: "platform-attested, email-confirmed signature (in person, emailed code)",
-  in_person: "platform-attested signature (signed in person on the pilot's device)",
-};
+/** How the signature was given, in plain words for the pilot. */
+function methodLabel(method: string, email?: string | null): string {
+  switch (method) {
+    case "account_mfa":
+      return "Signed in Airdeck with the instructor's own account (two-factor)";
+    case "email_link":
+      return email ? `Signed via a link emailed to ${email}` : "Signed via an emailed link";
+    case "email_otp":
+      return email ? `Signed in person, confirmed with a code emailed to ${email}` : "Signed in person, confirmed with an emailed code";
+    case "in_person":
+      return "Signed in person on your device";
+    default:
+      return method;
+  }
+}
 
 export function EntryDetail() {
   const { id = "" } = useParams();
@@ -91,7 +101,7 @@ export function EntryDetail() {
   }
   useEffect(load, [id]);
 
-  if (loading) return <p className="text-sm text-slate-500">Loading...</p>;
+  if (loading) return <p className="text-sm text-ink-2">Loading...</p>;
   if (error) return <Alert>{error}</Alert>;
   if (!entry?.current) return <Alert>Entry not found.</Alert>;
 
@@ -144,8 +154,13 @@ export function EntryDetail() {
 
   return (
     <div className="mx-auto max-w-2xl space-y-4">
+      {/* Back link above the title, as Manager's <BackLink>. It returns to the
+          logbook (it used to point at "/", the overview). */}
+      <Link to="/logbook" className="inline-flex items-center gap-1 text-[13px] text-ink-2 hover:text-ink">
+        <span aria-hidden="true">←</span> Logbook
+      </Link>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-semibold">Flight entry</h1>
+        <h1 className="text-2xl font-medium tracking-[-0.02em] text-ink">Flight entry</h1>
         <div className="flex items-center gap-4 text-sm">
           {isOwner && !cols?.fstd && (
             <button
@@ -154,7 +169,7 @@ export function EntryDetail() {
                 if (locked && !window.confirm("This entry is signed. Editing it supersedes the sign-off (the change is always logged) and the instructor is asked to sign again. Continue?")) return;
                 navigate(`/entry/${id}/edit`);
               }}
-              className="font-medium text-brand-700 hover:underline"
+              className="font-medium text-accent hover:underline"
             >
               Edit
             </button>
@@ -164,23 +179,16 @@ export function EntryDetail() {
               {deleting ? "Deleting..." : "Delete"}
             </button>
           )}
-          <Link to="/" className="text-slate-600 hover:text-ink">Back to logbook</Link>
         </div>
       </div>
 
       <Card>
         <div className="mb-3 flex items-center justify-between">
           <div>
-            <div className="text-lg font-semibold">{String(cols?.date ?? "")}</div>
-            <div className="text-sm text-slate-500">{cols?.timesLocal ? "Times in local time (L)" : "All times in UTC (Z = Zulu)"}</div>
+            <div className="text-lg font-semibold tabular-nums">{String(cols?.date ?? "")}</div>
+            <div className="text-[13px] text-ink-2">{cols?.timesLocal ? "Times in local time (L)" : "All times in UTC (Z = Zulu)"}</div>
           </div>
-          {locked ? (
-            <span className="rounded bg-emerald-50 px-2 py-1 text-xs font-medium text-emerald-700">
-              Locked (signed)
-            </span>
-          ) : (
-            <span className="rounded bg-slate-100 px-2 py-1 text-xs font-medium text-slate-600">Open</span>
-          )}
+          <EntryStatus entry={{ locked, content: c }} />
         </div>
         <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3">
           <Detail
@@ -194,10 +202,12 @@ export function EntryDetail() {
           <Detail label="Category" value={CATEGORY_LABELS[cols?.category ?? ""] ?? cols?.category} />
           <Detail label="Name PIC" value={c.picName} />
           <Detail
+            mono
             label="From"
             value={cols?.departurePlaceName ? `${cols.departurePlace} (${cols.departurePlaceName})` : cols?.departurePlace}
           />
           <Detail
+            mono
             label="To"
             value={cols?.arrivalPlaceName ? `${cols.arrivalPlace} (${cols.arrivalPlaceName})` : cols?.arrivalPlace}
           />
@@ -213,15 +223,15 @@ export function EntryDetail() {
           {cols?.isMultiFlight ? <Detail label="Flight type" value="Series of flights" /> : null}
         </dl>
         {c.remarks && (
-          <p className="mt-4 break-words border-t pt-3 text-sm text-slate-600">
-            <span className="font-medium text-slate-700">Remarks:</span> {c.remarks}
+          <p className="mt-4 break-words border-t border-rule pt-3 text-sm text-ink">
+            <span className="font-medium">Remarks:</span> {c.remarks}
           </p>
         )}
       </Card>
 
       <Card>
-        <h2 className="mb-3 font-medium">Time breakdown</h2>
-        <dl className="grid grid-cols-3 gap-x-6 gap-y-3 sm:grid-cols-4">
+        <h2 className="mb-3 text-[15px] font-medium text-ink">Time breakdown</h2>
+        <dl className="grid grid-cols-2 gap-x-6 gap-y-3 min-[420px]:grid-cols-3 sm:grid-cols-4">
           <Detail label="Single-engine" value={hhmm(cols?.singleEngine)} />
           <Detail label="Multi-engine" value={hhmm(cols?.multiEngine)} />
           <Detail label="Multi-pilot" value={hhmm(cols?.multiPilot)} />
@@ -240,9 +250,9 @@ export function EntryDetail() {
 
       {cols?.track && cols.track.coordinates.length >= 2 ? (
         <Card>
-          <h2 className="mb-3 font-medium">Flight track</h2>
+          <h2 className="mb-3 text-[15px] font-medium text-ink">Flight track</h2>
           <TrackMap track={cols.track} />
-          <p className="mt-2 text-xs text-slate-500">
+          <p className="mt-2 text-xs text-ink-2">
             {cols.track.coordinates.length} points captured by the source system. Not part of the
             PDF export.
           </p>
@@ -250,7 +260,7 @@ export function EntryDetail() {
       ) : null}
 
       <Card>
-        <h2 className="mb-3 font-medium">Function and classification</h2>
+        <h2 className="mb-3 text-[15px] font-medium text-ink">Function and classification</h2>
         <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3">
           <Detail label="Pilot function" value={FUNCTION_LABELS[c.function?.primary ?? ""] ?? c.function?.primary} />
           <Detail label="Operating role" value={OPERATING_ROLE_LABELS[cols?.operatingRole ?? ""]} />
@@ -271,65 +281,68 @@ export function EntryDetail() {
           {cols?.attributeDetails?.lowVisibilityLandingType ? <Detail label="Low-visibility landing" value={cols.attributeDetails.lowVisibilityLandingType} /> : null}
         </dl>
         {cols?.attributes && cols.attributes.length > 0 && (
-          <div className="mt-4 border-t pt-3">
-            <div className="mb-2 text-xs uppercase tracking-wide text-slate-400">Attributes</div>
+          <div className="mt-4 border-t border-rule pt-3">
+            <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-ink-3">Attributes</div>
             <div className="flex flex-wrap gap-2">
               {cols.attributes.map((a) => (
-                <span key={a} className="rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-700">
+                <span key={a} className="rounded-[3px] border border-rule bg-paper-2 px-1.5 py-px text-xs text-ink-2">
                   {ATTRIBUTE_LABELS[a] ?? a}{attributeChipSuffix(a, cols)}
                 </span>
               ))}
             </div>
           </div>
         )}
-        {cols?.signatureRequired && (
-          <p className="mt-3 rounded bg-amber-50 px-3 py-2 text-sm text-amber-800">
+        {cols?.signatureRequired && !locked && (
+          <p className="mt-3 rounded-[3px] border border-amber-200 bg-amber-100 px-3 py-2 text-sm text-amber-800">
             This entry records a check or test and is not creditable until it is countersigned.
           </p>
         )}
       </Card>
 
       <Card>
-        <h2 className="mb-2 font-medium">Sign-offs</h2>
+        <h2 className="mb-2 text-[15px] font-medium text-ink">Sign-offs</h2>
         {entry.signatures.length === 0 ? (
-          <p className="text-sm text-slate-500">No sign-offs yet.</p>
+          <p className="text-sm text-ink-2">No sign-offs yet.</p>
         ) : (
           <ul className="space-y-3">
             {entry.signatures.map((s, i) => (
-              <li key={i} className={`flex items-center justify-between gap-4 border-b pb-3 last:border-0 ${s.status === "SUPERSEDED" ? "opacity-60" : ""}`}>
+              <li key={i} className={`flex items-center justify-between gap-4 border-b border-rule pb-3 last:border-0 ${s.status === "SUPERSEDED" ? "opacity-60" : ""}`}>
                 <div className="min-w-0 break-words text-sm">
                   <div className="font-medium">
                     {ROLE_LABELS[s.signerRole] ?? s.signerRole}
                     {s.status === "SUPERSEDED" && (
-                      <span className="ml-2 rounded bg-slate-200 px-1.5 py-0.5 text-xs font-medium text-slate-700">
+                      <span className="ml-2 rounded-[3px] border border-rule bg-paper-2 px-1.5 py-px text-xs font-medium text-ink-2">
                         Superseded by a later amendment (v{s.versionNo})
                       </span>
                     )}
                     {s.valid === false && (
-                      <span className="ml-2 rounded bg-red-100 px-1.5 py-0.5 text-xs font-medium text-red-800">Signature does not verify</span>
+                      <span className="ml-2 rounded-[3px] border border-red-200 bg-red-100 px-1.5 py-px text-xs font-medium text-red-700">Signature does not verify</span>
                     )}
                   </div>
-                  <div className="text-slate-500">
+                  <div className="text-ink-2">
                     {s.signerName}
                     {s.signerLicense ? ` (${s.signerLicense})` : ""}
                     {s.signedPlace ? ` · at ${s.signedPlace}` : ""}
                     {" · "}
-                    {s.signedAt}
+                    <span className="tabular-nums">{fmtStamp(s.signedAt)}</span>
                   </div>
                   {s.verificationMethod && (
-                    <div className="text-xs text-slate-500">
-                      {METHOD_LABELS[s.verificationMethod] ?? s.verificationMethod}
-                      {s.signerEmail ? ` · ${s.signerEmail}` : ""}
-                      {s.attestation !== "SIGNER_KEY" && (s.signerVerified ? " · verified signer" : " · not a verified signer account")}
-                    </div>
-                  )}
-                  {s.samePartySuspected && (
-                    <div className="mt-1 rounded bg-amber-50 px-2 py-1 text-xs text-amber-800">
-                      Flagged: signed from a network the pilot also uses, or with the pilot's own email or domain.
+                    <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-2">
+                      <span>{methodLabel(s.verificationMethod, s.signerEmail)}</span>
+                      {/* Only the positive case is shown: an account-less signer is
+                          the normal case and not a defect, so it gets no label. */}
+                      {s.signerVerified && (
+                        <span
+                          className="rounded-[3px] border border-green-200 bg-green-100 px-1.5 py-px text-[11px] text-green-700"
+                          title="An Airdeck administrator has checked this person's instructor or examiner certificate."
+                        >
+                          {s.signerRole === "EXAMINER" ? "Verified examiner" : "Verified instructor"}
+                        </span>
+                      )}
                     </div>
                   )}
                 </div>
-                {s.signatureImage && <img src={s.signatureImage} alt="signature" className="h-12 max-w-full flex-none rounded border bg-white" />}
+                {s.signatureImage && <img src={s.signatureImage} alt={`Signature of ${s.signerName}`} className="h-12 max-w-full flex-none rounded-[3px] border border-rule bg-white" />}
               </li>
             ))}
           </ul>
@@ -338,19 +351,19 @@ export function EntryDetail() {
 
       {canSign && (
         <Card>
-          <h2 className="mb-2 font-medium">Countersign this entry</h2>
+          <h2 className="mb-2 text-[15px] font-medium text-ink">Countersign this entry</h2>
           {!mfaEnabled ? (
-            <p className="text-sm text-slate-600">
+            <p className="text-sm text-ink-2">
               You must enable two-factor authentication before signing.{" "}
               <Link to="/account" className="font-medium text-ink underline">Set it up</Link>.
             </p>
           ) : (
             <div className="space-y-3">
               {signError && <Alert>{signError}</Alert>}
-              <p className="rounded-md bg-slate-50 px-3 py-2 text-sm text-slate-700">
+              <p className="rounded-[3px] border border-rule bg-paper-2 px-3 py-2 text-sm text-ink">
                 Signing as <strong>{user?.name}</strong>
               </p>
-              <p className="text-sm text-slate-600">
+              <p className="text-sm text-ink-2">
                 Requested capacity: <strong>{ROLE_LABELS[pending?.capacity ?? ""] ?? pending?.capacity}</strong>
               </p>
               <Field
@@ -362,10 +375,10 @@ export function EntryDetail() {
               />
               <div>
                 <div className="mb-1 flex items-center justify-between text-sm">
-                  <span className="font-medium text-slate-700">Signature <span className="text-red-500">*</span></span>
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-2">Signature <span className="text-red-600" aria-hidden="true">*</span></span>
                   <button
                     type="button"
-                    className="text-xs text-slate-500 underline"
+                    className="text-xs font-medium text-accent hover:underline"
                     onClick={() => { pad.current?.clear(); setHasSignature(false); }}
                   >
                     Clear
@@ -394,8 +407,8 @@ export function EntryDetail() {
 
       {canRequest && (
         <Card>
-          <h2 className="mb-2 font-medium">Request a sign-off</h2>
-          <p className="mb-3 text-sm text-slate-500">
+          <h2 className="mb-2 text-[15px] font-medium text-ink">Request a sign-off</h2>
+          <p className="mb-3 text-sm text-ink-2">
             Ask your instructor or examiner to countersign: send a single-use link to their email, or let them sign
             in person on this device.
           </p>
@@ -404,11 +417,11 @@ export function EntryDetail() {
       )}
 
       <Card>
-        <h2 className="mb-2 font-medium">Change history</h2>
-        <ul className="space-y-1 text-sm text-slate-600">
+        <h2 className="mb-2 text-[15px] font-medium text-ink">Change history</h2>
+        <ul className="space-y-1 text-sm text-ink-2">
           {entry.history.map((h) => (
             <li key={h.version_no} className="break-words">
-              v{h.version_no} &middot; {h.created_at}
+              <span className="tabular-nums">v{h.version_no} · {fmtStamp(h.created_at)}</span>
               {h.change_reason ? `: ${h.change_reason}` : ""}
             </li>
           ))}
@@ -418,12 +431,18 @@ export function EntryDetail() {
   );
 }
 
-function Detail({ label, value }: { label: string; value: ReactNode }) {
+function Detail({ label, value, mono }: { label: string; value: ReactNode; mono?: boolean }) {
   if (value === null || value === undefined || value === "") return null;
   return (
     <div className="min-w-0">
-      <dt className="text-xs uppercase tracking-wide text-slate-400">{label}</dt>
-      <dd className="mt-0.5 break-words text-sm text-slate-800">{value}</dd>
+      <dt className="text-[11px] font-semibold uppercase tracking-wider text-ink-3">{label}</dt>
+      <dd className={`mt-0.5 break-words text-ink ${mono ? "font-mono text-[13px]" : "text-sm tabular-nums"}`}>{value}</dd>
     </div>
   );
+}
+
+/** "2026-12-19T19:20:12.345Z" -> "2026-12-19 19:20Z" (UTC, as everywhere in the logbook). */
+function fmtStamp(iso: unknown): string {
+  const s = typeof iso === "string" ? iso : "";
+  return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(s) ? `${s.slice(0, 10)} ${s.slice(11, 16)}Z` : s;
 }

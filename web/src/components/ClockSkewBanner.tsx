@@ -40,11 +40,11 @@ export function ClockSkewBanner() {
       aria-live="polite"
       className={`${
         severe
-          ? "border-b border-red-300 bg-red-50 text-red-900"
-          : "border-b border-amber-300 bg-amber-50 text-amber-900"
-      } px-4 py-2 text-sm`}
+          ? "border-b border-red-200 bg-red-100 text-red-900"
+          : "border-b border-amber-200 bg-amber-100 text-amber-900"
+      } py-2 text-sm`}
     >
-      <div className="mx-auto flex max-w-screen-2xl items-start gap-2">
+      <div className="mx-auto flex max-w-6xl items-start gap-2 px-6">
         <svg
           className={`mt-0.5 h-4 w-4 flex-none ${severe ? "text-red-600" : "text-amber-600"}`}
           viewBox="0 0 24 24"

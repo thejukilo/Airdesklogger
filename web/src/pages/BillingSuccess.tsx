@@ -50,7 +50,7 @@ export function BillingSuccess() {
               <path d="M5 12l4 4L19 7" />
             </svg>
           </div>
-          <h1 className="text-2xl font-semibold tracking-tight">You're all set</h1>
+          <h1 className="text-2xl font-medium tracking-[-0.02em] text-ink">You're all set</h1>
           <p className="text-sm text-slate-600">
             {isActive
               ? "Your subscription is active. Welcome back to a full logbook."

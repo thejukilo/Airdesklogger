@@ -4,6 +4,17 @@ import { BrowserRouter } from "react-router-dom";
 import { Capacitor } from "@capacitor/core";
 import { AuthProvider } from "./auth";
 import { App } from "./App";
+// Fonts are bundled with the app (no Google Fonts request): keeps visitor IPs
+// away from a third party and works offline inside the native app.
+import "@fontsource/ibm-plex-sans/400.css";
+import "@fontsource/ibm-plex-sans/500.css";
+import "@fontsource/ibm-plex-sans/600.css";
+import "@fontsource/ibm-plex-sans/700.css";
+import "@fontsource/ibm-plex-mono/400.css";
+import "@fontsource/ibm-plex-mono/500.css";
+import "@fontsource/ibm-plex-mono/600.css";
+import "@fontsource/archivo/400.css";
+import "@fontsource/archivo/800.css";
 import "./index.css";
 
 // Native-only setup: mark the document so CSS can add safe-area insets, and let
@@ -13,7 +24,7 @@ if (Capacitor.isNativePlatform()) {
   document.documentElement.classList.add("native");
   void import("@capacitor/status-bar").then(({ StatusBar, Style }) => {
     StatusBar.setOverlaysWebView({ overlay: true }).catch(() => {});
-    StatusBar.setStyle({ style: Style.Dark }).catch(() => {}); // dark icons on the light header
+    StatusBar.setStyle({ style: Style.Dark }).catch(() => {}); // Style.Dark = light status-bar text, for the night header
   }).catch(() => {});
 }
 

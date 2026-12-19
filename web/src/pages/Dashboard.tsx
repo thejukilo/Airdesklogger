@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { EntryStatus } from "../components/EntryStatus";
 import { Link, useNavigate } from "react-router-dom";
 import * as api from "../api";
 import { Alert } from "../components/ui";
@@ -39,10 +40,14 @@ export function Dashboard() {
     }
   }
 
+  // Plain facts under the title (Manager's page-subtitle pattern), no badges.
+  const lastDate = entries[0]?.content.columns?.date;
   const status =
     stats.totalFlights > 0
-      ? `FCL.050 Verified · ${stats.totalFlights} ${stats.totalFlights === 1 ? "entry" : "entries"}`
-      : "FCL.050";
+      ? `${stats.totalFlights} ${stats.totalFlights === 1 ? "entry" : "entries"}${lastDate ? ` · last flight ${formatDMY(lastDate)}` : ""}`
+      : loading
+        ? ""
+        : "No entries yet";
 
   const cells = [
     {
@@ -70,9 +75,9 @@ export function Dashboard() {
   return (
     <div>
       {/* Page header */}
-      <div className="mb-6 flex items-baseline justify-between gap-4">
-        <h1 className="font-archivo text-2xl font-bold tracking-[-0.02em] text-[#0C1F3F]">Overview</h1>
-        <span className="flex-none font-mono text-[12px] text-[#5F636A]">{status}</span>
+      <div className="mb-4 sm:mb-6">
+        <h1 className="text-2xl font-medium tracking-[-0.02em] text-ink">Overview</h1>
+        <p className="mt-1 min-h-[1.25rem] text-[13px] text-ink-2">{status}</p>
       </div>
 
       {error && (
@@ -83,62 +88,65 @@ export function Dashboard() {
 
       {/* Four-column telemetry strip. The grey container plus 1px grid gaps draw
           clean internal hairlines across every responsive layout. */}
-      <div className="overflow-hidden rounded-[4px] border border-[#E2E4E9] bg-[#E2E4E9]">
-        <div className="grid grid-cols-1 gap-px sm:grid-cols-2 lg:grid-cols-4">
+      <div className="overflow-hidden rounded-[4px] border border-rule bg-rule">
+        <div className="grid grid-cols-2 gap-px lg:grid-cols-4">
           {cells.map((c) => (
-            <div key={c.label} className="bg-white px-6 py-5">
-              <div className="font-dmsans text-[13px] font-medium text-[#5F636A]">{c.label}</div>
-              <div className="mt-1.5 font-mono text-[28px] font-semibold leading-none tabular-nums text-[#0C1F3F]">
+            <div key={c.label} className="min-w-0 bg-surface px-4 py-3.5 sm:px-6 sm:py-5">
+              <div className="truncate text-[12px] font-medium text-ink-2 sm:text-[13px]">{c.label}</div>
+              <div className="mt-1 font-mono text-[22px] font-semibold leading-none tabular-nums text-ink sm:mt-1.5 sm:text-[28px]">
                 {c.value}
               </div>
-              <div className="mt-1.5 font-dmsans text-[12px] text-[#5F636A]">{c.sub}</div>
+              <div className="mt-1 text-[11px] leading-snug text-ink-2 sm:mt-1.5 sm:text-[12px]">{c.sub}</div>
             </div>
           ))}
         </div>
       </div>
 
       {/* Quick actions */}
-      <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-2">
+      <div className="mt-4 grid grid-cols-1 gap-3 sm:mt-5 sm:gap-4 md:grid-cols-2">
+        {/* "Open logbook" duplicates the Logbook tab on phones. */}
+        <div className="hidden sm:block">
         <ActionCard
           icon={<TableIcon />}
           title="Open logbook"
           subtitle="Search, filter, sign off, and edit entries"
           onClick={() => navigate("/logbook")}
         />
+        </div>
         <ActionCard
           icon={<DocumentIcon />}
           title={exporting ? "Generating…" : "Generate logbook PDF"}
-          subtitle="FCL.050-compliant export with audit digest"
+          subtitle="AMC1 FCL.050 columns, with signatures and audit digest"
           onClick={exportPdf}
           disabled={exporting || loading}
         />
       </div>
 
       {/* Recent flights ledger */}
-      <section className="mt-8">
+      <section className="mt-6 sm:mt-8">
         <div className="mb-3 flex items-center justify-between">
-          <h2 className="font-dmsans text-sm font-semibold text-[#0C1F3F]">Recent flights</h2>
+          <h2 className="text-sm font-semibold text-ink">Recent flights</h2>
           {!loading && recent.length > 0 && (
-            <Link to="/logbook" className="font-dmsans text-[13px] font-medium text-[#0066CC] hover:underline">
+            <Link to="/logbook" className="text-[13px] font-medium text-accent hover:underline">
               View all →
             </Link>
           )}
         </div>
 
         {loading ? (
-          <div className="rounded-[4px] border border-[#E2E4E9] bg-white px-5 py-6 font-dmsans text-sm text-[#5F636A]">
+          <div className="rounded-[4px] border border-rule bg-surface px-5 py-6 text-sm text-ink-2">
             Loading…
           </div>
         ) : recent.length === 0 ? (
-          <div className="rounded-[4px] border border-[#E2E4E9] bg-white px-5 py-10 text-center">
-            <AirplaneIcon className="mx-auto h-8 w-8 text-[#C8CCD4]" />
-            <p className="mt-2 font-dmsans text-sm text-[#5F636A]">No flights yet.</p>
-            <Link to="/new" className="mt-1 inline-block font-dmsans text-sm font-medium text-[#0066CC] hover:underline">
+          <div className="rounded-[4px] border border-rule bg-surface px-5 py-10 text-center">
+            <AirplaneIcon className="mx-auto h-8 w-8 text-line-strong" />
+            <p className="mt-2 text-sm text-ink-2">No flights yet.</p>
+            <Link to="/new" className="mt-1 inline-block text-sm font-medium text-accent hover:underline">
               Log your first flight →
             </Link>
           </div>
         ) : (
-          <div className="overflow-hidden rounded-[4px] border border-[#E2E4E9] bg-white">
+          <div className="overflow-hidden rounded-[4px] border border-rule bg-surface">
             {recent.map((e, i) => (
               <LedgerRow
                 key={e.id}
@@ -174,8 +182,6 @@ function LedgerRow({ entry, onClick, last }: { entry: api.EntryRow; onClick: () 
     : null;
   const rules = isFstd ? null : (c?.ifr ?? 0) > 0 ? ((c?.ifr ?? 0) >= (c?.total ?? 0) ? "IFR" : "Y/Z") : "VFR";
   const tags = [rules, fn].filter(Boolean) as string[];
-  const signed = entry.locked;
-  const pending = !entry.locked && Boolean(c?.signatureRequired);
   const date = formatDMY(c?.date);
   const dur = hhmmPad(blockMin);
 
@@ -183,40 +189,40 @@ function LedgerRow({ entry, onClick, last }: { entry: api.EntryRow; onClick: () 
     <button
       type="button"
       onClick={onClick}
-      className={`block w-full text-left outline-none transition hover:bg-[#F6F7F9] focus-visible:bg-[#F6F7F9] ${
-        last ? "" : "border-b border-[#E2E4E9]"
+      className={`block w-full text-left outline-none transition hover:bg-paper focus-visible:bg-paper ${
+        last ? "" : "border-b border-rule"
       }`}
     >
       {/* Desktop tabular row */}
       <div className="hidden items-center px-5 py-3.5 md:grid md:grid-cols-[110px_160px_110px_1fr_140px_80px]">
-        <span className="font-mono text-[13px] text-[#5F636A]">{date}</span>
-        <span className="truncate font-mono text-[13px] font-semibold text-[#0C1F3F]">{route}</span>
-        <span className="font-mono text-[13px] text-[#0C1F3F]">{reg}</span>
+        <span className="text-[13px] tabular-nums text-ink-2">{date}</span>
+        <span className="truncate font-mono text-[13px] text-ink">{route}</span>
+        <span className="font-mono text-[13px] text-ink">{reg}</span>
         <span className="flex flex-wrap items-center gap-1.5">
           {tags.map((t) => (
             <Tag key={t}>{t}</Tag>
           ))}
         </span>
         <span>
-          <SignatureStatus signed={signed} pending={pending} />
+          <EntryStatus entry={entry} />
         </span>
-        <span className="text-right font-mono text-[13px] font-semibold tabular-nums text-[#0C1F3F]">{dur}</span>
+        <span className="text-right text-[13px] tabular-nums text-ink">{dur}</span>
       </div>
 
       {/* Mobile two-line row */}
       <div className="px-5 py-3 md:hidden">
         <div className="flex items-baseline justify-between gap-3">
-          <span className="min-w-0 truncate font-mono text-[13px] font-semibold text-[#0C1F3F]">{route}</span>
-          <span className="flex-none font-mono text-[13px] font-semibold tabular-nums text-[#0C1F3F]">{dur}</span>
+          <span className="min-w-0 truncate font-mono text-[13px] font-semibold text-ink">{route}</span>
+          <span className="flex-none text-[14px] font-semibold tabular-nums text-ink">{dur}</span>
         </div>
         <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
-          <span className="font-mono text-[12px] text-[#5F636A]">{date}</span>
-          <span aria-hidden="true" className="text-[#C8CCD4]">·</span>
-          <span className="font-mono text-[12px] text-[#0C1F3F]">{reg}</span>
+          <span className="text-[12px] tabular-nums text-ink-2">{date}</span>
+          <span aria-hidden="true" className="text-line-strong">·</span>
+          <span className="font-mono text-[12px] text-ink">{reg}</span>
           {tags.map((t) => (
             <Tag key={t}>{t}</Tag>
           ))}
-          <SignatureStatus signed={signed} pending={pending} />
+          <EntryStatus entry={entry} />
         </div>
       </div>
     </button>
@@ -225,21 +231,10 @@ function LedgerRow({ entry, onClick, last }: { entry: api.EntryRow; onClick: () 
 
 function Tag({ children }: { children: ReactNode }) {
   return (
-    <span className="rounded-[4px] border border-[#E2E4E9] bg-[#F6F7F9] px-1.5 py-0.5 font-mono text-[11px] text-[#5F636A]">
+    <span className="rounded-[3px] border border-rule bg-paper-2 px-1.5 py-px text-[11px] font-medium text-ink-2">
       {children}
     </span>
   );
-}
-
-function SignatureStatus({ signed, pending }: { signed: boolean; pending: boolean }) {
-  if (signed) return <span className="font-mono text-[12px] text-[#0E7C5B]">Signed</span>;
-  if (pending)
-    return (
-      <span className="rounded-[4px] border border-[#F0DFB4] bg-[#FDF8EE] px-2 py-0.5 font-mono text-[11px] text-[#8A5A00]">
-        Signature pending
-      </span>
-    );
-  return <span className="font-mono text-[12px] text-[#5F636A]">—</span>;
 }
 
 function ActionCard({
@@ -260,14 +255,14 @@ function ActionCard({
       type="button"
       onClick={onClick}
       disabled={disabled}
-      className="flex w-full items-center gap-3.5 rounded-[4px] border border-[#E2E4E9] bg-white px-5 py-4 text-left transition hover:border-[#0C1F3F] disabled:cursor-not-allowed disabled:opacity-60"
+      className="flex w-full items-center gap-3.5 rounded-[4px] border border-rule bg-surface px-5 py-4 text-left transition hover:border-ink disabled:cursor-not-allowed disabled:opacity-60"
     >
-      <span className="flex h-9 w-9 flex-none items-center justify-center rounded-[4px] border border-[#E2E4E9] bg-[#F6F7F9] text-[#0C1F3F]">
+      <span className="flex h-9 w-9 flex-none items-center justify-center rounded-[4px] border border-rule bg-paper text-ink">
         {icon}
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block font-dmsans text-sm font-semibold text-[#0C1F3F]">{title}</span>
-        <span className="mt-0.5 block font-dmsans text-[13px] text-[#5F636A]">{subtitle}</span>
+        <span className="block text-sm font-semibold text-ink">{title}</span>
+        <span className="mt-0.5 block text-[13px] text-ink-2">{subtitle}</span>
       </span>
       <ChevronRight />
     </button>
@@ -354,7 +349,7 @@ function formatDMY(iso: string | undefined): string {
 
 function ChevronRight() {
   return (
-    <svg viewBox="0 0 20 20" className="h-4 w-4 flex-none text-[#5F636A]" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+    <svg viewBox="0 0 20 20" className="h-4 w-4 flex-none text-ink-2" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
       <path d="M8 6l4 4-4 4" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );

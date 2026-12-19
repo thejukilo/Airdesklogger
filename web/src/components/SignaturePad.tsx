@@ -87,7 +87,7 @@ export const SignaturePad = forwardRef<SignaturePadHandle, SignaturePadProps>(fu
       onPointerMove={move}
       onPointerUp={up}
       onPointerLeave={up}
-      className="w-full touch-none rounded-md border bg-white"
+      className="w-full touch-none rounded-md border bg-surface"
       style={{ touchAction: "none" }}
     />
   );

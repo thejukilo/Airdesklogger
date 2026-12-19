@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from "react";
+import { AuthHeading, AuthLayout, authSubmitClass } from "../components/AuthLayout";
 import { Link } from "react-router-dom";
 import * as api from "../api";
-import { Alert, Button, Card, Field } from "../components/ui";
+import { Alert, Field } from "../components/ui";
 
 /**
  * Starts a password reset. The response is the same whether or not the address
@@ -28,33 +29,32 @@ export function ForgotPassword() {
   }
 
   return (
-    <div className="mx-auto max-w-sm pt-10">
-      <h1 className="mb-4 text-xl font-semibold">Reset your password</h1>
-      <Card>
+    <AuthLayout>
+      <AuthHeading title="Reset your password" />
+      <div className="mt-6">
         {sent ? (
-          <div className="space-y-3 text-sm text-slate-600">
+          <div className="space-y-3 text-sm text-ink-2">
             <p>
               If an account exists for {email}, a link to choose a new password is on its way. The link
               expires in an hour.
             </p>
-            <Link to="/login" className="font-medium text-ink underline">Back to sign in</Link>
-          </div>
+            </div>
         ) : (
           <form onSubmit={onSubmit} className="space-y-4">
             {error && <Alert>{error}</Alert>}
-            <p className="text-sm text-slate-600">
+            <p className="text-sm text-ink-2">
               Enter your email address and we will send you a link to set a new password.
             </p>
             <Field label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
-            <Button type="submit" disabled={busy} className="w-full">
+            <button type="submit" disabled={busy} className={authSubmitClass}>
               {busy ? "Sending..." : "Send reset link"}
-            </Button>
+            </button>
           </form>
         )}
-      </Card>
-      <p className="mt-4 text-center text-sm text-slate-600">
-        <Link to="/login" className="font-medium text-ink underline">Back to sign in</Link>
+      </div>
+      <p className="mt-6 text-sm text-ink-2">
+        <Link to="/login" className="font-semibold text-accent hover:underline">Back to sign in</Link>
       </p>
-    </div>
+    </AuthLayout>
   );
 }

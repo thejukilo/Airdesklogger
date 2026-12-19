@@ -39,21 +39,21 @@ function LegalLayout({ title, children }: { title: string; children: React.React
   }, [title]);
 
   return (
-    <div className="min-h-screen bg-slate-50 text-ink">
-      <header className="sticky top-0 z-20 border-b border-slate-200/70 bg-white/80 shadow-sm backdrop-blur">
-        <div className="mx-auto flex max-w-screen-md items-center justify-between px-4 py-3">
-          <Link to="/" className="flex items-center gap-2.5">
-            <Logo markClassName="h-8 w-8" textClassName="text-base" />
+    <div className="min-h-screen bg-paper text-ink">
+      <header className="ak-night safe-top sticky top-0 z-20 bg-night">
+        <div className="mx-auto flex h-14 max-w-screen-md items-center justify-between px-4">
+          <Link to="/" className="flex items-center gap-2.5" aria-label="Airdeck Log">
+            <Logo tone="dark" markClassName="h-7 w-7" textClassName="text-lg" />
           </Link>
-          <Link to="/" className="rounded-md px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100">
-            ← Back to home
+          <Link to="/" className="rounded-md px-3 py-1.5 text-sm text-[#c3cbd8] hover:text-white">
+            ← Back
           </Link>
         </div>
       </header>
 
       <main className="mx-auto max-w-screen-md px-4 py-12">
-        <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">{title}</h1>
-        <p className="mt-2 text-xs text-slate-500">Last updated: {LAST_UPDATED}</p>
+        <h1 className="text-3xl font-medium tracking-[-0.025em] text-ink sm:text-4xl">{title}</h1>
+        <p className="mt-2 text-xs text-ink-2">Last updated: {LAST_UPDATED}</p>
         <div className="mt-6">{children}</div>
       </main>
 
@@ -64,14 +64,14 @@ function LegalLayout({ title, children }: { title: string; children: React.React
 
 function LegalFooter() {
   return (
-    <footer className="border-t border-slate-200/60 bg-white py-10">
+    <footer className="border-t border-rule bg-paper-2 py-10">
       <div className="mx-auto flex max-w-screen-md flex-col items-start justify-between gap-4 px-4 sm:flex-row sm:items-center">
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-slate-500">
-          <Link to="/" className="hover:text-slate-700">Home</Link>
-          <Link to="/impressum" className="hover:text-slate-700">Impressum</Link>
-          <Link to="/privacy" className="hover:text-slate-700">Privacy</Link>
-          <Link to="/terms" className="hover:text-slate-700">Terms</Link>
-          <a href={`mailto:${OPERATOR.email}`} className="hover:text-slate-700">Contact</a>
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-ink-2">
+          <Link to="/" className="hover:text-ink">Home</Link>
+          <Link to="/impressum" className="hover:text-ink">Impressum</Link>
+          <Link to="/privacy" className="hover:text-ink">Privacy</Link>
+          <Link to="/terms" className="hover:text-ink">Terms</Link>
+          <a href={`mailto:${OPERATOR.email}`} className="hover:text-ink">Contact</a>
         </div>
         <p className="text-xs text-slate-400">© 2026 {OPERATOR.legalName}, {OPERATOR.country}</p>
       </div>

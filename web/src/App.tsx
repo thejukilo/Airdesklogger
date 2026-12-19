@@ -48,17 +48,19 @@ function PlusIcon() {
   );
 }
 
-/** Primary CTA in the header: full label on desktop, a compact + on mobile. */
+/** The app's one primary action, in signal orange (Manager's rule: one
+ *  signal-coloured action per screen). From sm up it lives in the header; on
+ *  phones the bottom tab bar's "Log" tab carries it instead. */
 function LogFlightButton() {
   const { user } = useAuth();
   if (!user) return null;
   return (
     <Link
       to="/new"
-      className="inline-flex h-9 items-center gap-1.5 rounded-[4px] bg-[#0066CC] px-3.5 font-dmsans text-[13px] font-semibold text-white transition hover:bg-[#0052A3]"
+      className="hidden h-9 items-center gap-1.5 rounded-md bg-signal px-3.5 text-[13px] font-semibold text-white transition hover:bg-signal-strong sm:inline-flex"
     >
       <PlusIcon />
-      <span className="hidden sm:inline">Log a flight</span>
+      <span>Log a flight</span>
     </Link>
   );
 }
@@ -77,31 +79,34 @@ function UserMenu() {
   }, []);
 
   if (!user) return null;
-  const item = "block w-full px-4 py-2 text-left text-sm text-slate-700 hover:bg-brand-50 hover:text-brand-700";
+  const item = "block w-full px-4 py-2 text-left text-sm text-ink-2 hover:bg-paper-2 hover:text-ink";
 
   return (
     <div className="relative" ref={ref}>
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
-        className="flex h-9 items-center gap-2 rounded-[4px] border border-[#E2E4E9] bg-white px-3 transition hover:border-[#C8CCD4]"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={`Account menu for ${user.name}`}
+        className="flex h-9 items-center gap-2 rounded-md border border-white/15 px-2 transition hover:border-white/30 sm:px-2.5"
       >
-        <span className="flex h-[22px] w-[22px] items-center justify-center rounded-[4px] bg-[#0A0A0A] font-mono text-[11px] text-white">
+        <span className="flex h-[22px] w-[22px] items-center justify-center rounded-[3px] bg-white font-mono text-[11px] font-medium text-ink">
           {initials(user.name)}
         </span>
-        <span className="hidden max-w-[12rem] truncate font-dmsans text-sm text-[#0C1F3F] sm:block">{user.name}</span>
-        <svg viewBox="0 0 24 24" className="h-3.5 w-3.5 text-[#5F636A]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M6 9l6 6 6-6" /></svg>
+        <span className="hidden max-w-[12rem] truncate text-sm text-white/90 sm:block">{user.name}</span>
+        <svg viewBox="0 0 24 24" className="h-3.5 w-3.5 text-white/60" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M6 9l6 6 6-6" /></svg>
       </button>
       {open && (
-        <div className="absolute right-0 z-30 mt-2 w-56 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-card">
-          <div className="border-b border-slate-100 px-4 py-2.5">
+        <div className="absolute right-0 z-30 mt-2 w-56 overflow-hidden rounded-md border border-line bg-surface shadow-pop">
+          <div className="border-b border-rule-light px-4 py-2.5">
             <div className="truncate text-sm font-medium text-ink">{user.name}</div>
-            {user.email && <div className="truncate text-xs text-slate-500">{user.email}</div>}
+            {user.email && <div className="truncate text-xs text-ink-3">{user.email}</div>}
           </div>
           {user.roles.includes("ADMIN") && (
             <Link to="/admin" onClick={() => setOpen(false)} className={item}>Admin</Link>
           )}
-          <Link to="/account" onClick={() => setOpen(false)} className={item}>Profile</Link>
+          <Link to="/account" onClick={() => setOpen(false)} className={item}>Account</Link>
           <a
             href="mailto:info@airdeck.ch?subject=Airdeck%20Log%20support"
             onClick={() => setOpen(false)}
@@ -109,7 +114,7 @@ function UserMenu() {
           >
             Contact support
           </a>
-          <button type="button" onClick={() => { setOpen(false); logout(); }} className={`${item} border-t border-slate-100`}>Sign out</button>
+          <button type="button" onClick={() => { setOpen(false); logout(); }} className={`${item} border-t border-rule-light`}>Sign out</button>
         </div>
       )}
     </div>
@@ -125,17 +130,18 @@ function NavTabs() {
     { to: "/logbook", label: "Logbook", match: (p) => p === "/logbook" || p.startsWith("/entry") },
   ];
   return (
-    <nav className="hidden h-full items-stretch gap-8 sm:flex">
+    <nav aria-label="Main" className="hidden h-full items-stretch gap-7 sm:flex">
       {tabs.map((t) => {
         const active = t.match(location.pathname);
         return (
           <Link
             key={t.to}
             to={t.to}
-            className={`flex h-full items-center border-b-2 font-dmsans text-sm transition ${
+            aria-current={active ? "page" : undefined}
+            className={`relative flex h-full items-center text-sm transition ${
               active
-                ? "border-[#0C1F3F] font-semibold text-[#0C1F3F]"
-                : "border-transparent font-medium text-[#5F636A] hover:text-[#0C1F3F]"
+                ? "font-medium text-white after:absolute after:inset-x-0 after:bottom-0 after:h-[3px] after:rounded-t-[2px] after:bg-signal"
+                : "text-[#c3cbd8] hover:text-white"
             }`}
           >
             {t.label}
@@ -148,13 +154,18 @@ function NavTabs() {
 
 function Shell({ children }: { children: ReactNode }) {
   const isNative = Capacitor.isNativePlatform();
+  const { user } = useAuth();
+  // Phones get the bottom tab bar (the header tabs are hidden below sm). On
+  // the web it is shown only at phone widths; in the native app always.
+  const hasTabBar = !!user;
   return (
-    <div className="min-h-screen bg-[#F6F7F9] text-ink">
-      <header className="safe-top sticky top-0 z-20 border-b border-[#E2E4E9] bg-white">
-        <div className="mx-auto flex h-[60px] max-w-6xl items-center justify-between px-6">
+    <div className="min-h-screen bg-paper text-ink">
+      {/* Night header: the Logger's counterpart of Manager's night sidebar. */}
+      <header className="ak-night safe-top sticky top-0 z-20 bg-night text-white">
+        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4 sm:h-[60px] sm:px-6">
           <div className="flex h-full min-w-0 items-center gap-8">
-            <Link to="/" className="flex items-center gap-2.5">
-              <Logo markClassName="h-7 w-7" textClassName="text-lg" />
+            <Link to="/" aria-label="Airdeck Log, overview" className="flex min-w-0 items-center gap-2.5">
+              <Logo tone="dark" markClassName="h-7 w-7" textClassName="text-lg" />
               <EnvTag />
             </Link>
             <NavTabs />
@@ -167,8 +178,8 @@ function Shell({ children }: { children: ReactNode }) {
         <ClockSkewBanner />
         <SubscriptionBanner />
       </header>
-      <main className={`mx-auto max-w-6xl px-6 pt-8 ${isNative ? "pb-28" : "pb-16"}`}>{children}</main>
-      {isNative && <BottomTabBar />}
+      <main className={`mx-auto max-w-6xl px-4 pt-6 sm:px-6 sm:pt-8 ${hasTabBar ? (isNative ? "pb-28" : "pb-28 sm:pb-16") : "pb-16"}`}>{children}</main>
+      {hasTabBar && <BottomTabBar native={isNative} />}
       {isNative && <BiometricEnrollPrompt />}
     </div>
   );
@@ -244,16 +255,16 @@ function BiometricEnrollPrompt() {
   }
 
   return (
-    <div className="safe-top safe-bottom fixed inset-0 z-50 flex items-end justify-center bg-black/40 px-4 pb-8 sm:items-center sm:pb-4">
-      <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl">
-        <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-sky-50 text-sky-600">
+    <div role="dialog" aria-modal="true" className="safe-top safe-bottom fixed inset-0 z-50 flex items-end justify-center bg-night/50 px-4 pb-8 sm:items-center sm:pb-4">
+      <div className="w-full max-w-sm rounded-xl border border-line bg-surface p-6 shadow-pop">
+        <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-accent-bg text-accent">
           <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2" />
             <path d="M9 10v1M15 10v1M12 9.5v3.5l-1 1M9.5 15.5a3.5 3.5 0 0 0 5 0" />
           </svg>
         </div>
-        <h2 className="text-center text-lg font-semibold text-slate-900">Sign in faster with {label}</h2>
-        <p className="mt-2 text-center text-sm text-slate-500">
+        <h2 className="text-center text-lg font-medium text-ink">Sign in faster with {label}</h2>
+        <p className="mt-2 text-center text-sm text-ink-2">
           Use {label} to sign in next time — even after you sign out, so you never retype your password here.
         </p>
         {err && <p className="mt-3 text-center text-xs text-rose-600">{err}</p>}
@@ -262,7 +273,7 @@ function BiometricEnrollPrompt() {
             type="button"
             onClick={() => void enable()}
             disabled={busy}
-            className="w-full rounded-md bg-sky-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-sky-700 focus:outline-none focus:ring-2 focus:ring-sky-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+            className="w-full rounded-md bg-ink px-4 py-2.5 text-sm font-semibold text-paper transition-colors hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {busy ? "Turning on..." : `Enable ${label}`}
           </button>
@@ -270,7 +281,7 @@ function BiometricEnrollPrompt() {
             type="button"
             onClick={dismiss}
             disabled={busy}
-            className="w-full rounded-md px-4 py-2.5 text-sm font-medium text-slate-500 transition-colors hover:text-slate-700 disabled:opacity-50"
+            className="w-full rounded-md px-4 py-2.5 text-sm font-medium text-ink-2 transition-colors hover:text-ink disabled:opacity-50"
           >
             Not now
           </button>
@@ -285,30 +296,44 @@ function BiometricEnrollPrompt() {
  * the logbook a real app navigation instead of the desktop header tabs. The
  * safe-bottom padding keeps it clear of the home indicator.
  */
-function BottomTabBar() {
+function BottomTabBar({ native }: { native: boolean }) {
   const { user } = useAuth();
   const location = useLocation();
   if (!user) return null;
   const p = location.pathname;
-  const tabs = [
-    { to: "/", label: "Home", active: p === "/", icon: TabHomeIcon },
-    { to: "/logbook", label: "Logbook", active: p === "/logbook" || p.startsWith("/entry"), icon: TabBookIcon },
-    { to: "/new", label: "Log", active: p === "/new", icon: TabPlusIcon },
-    { to: "/account", label: "Account", active: p === "/account", icon: TabUserIcon },
-  ];
+  const overview = p === "/";
+  const logbook = p === "/logbook" || p.startsWith("/entry");
+  const logging = p === "/new";
+  const side = (active: boolean) =>
+    `relative flex flex-1 flex-col items-center justify-end gap-0.5 pb-2 pt-2 text-[11px] font-medium ${
+      active ? "text-ink before:absolute before:inset-x-8 before:top-0 before:h-[3px] before:rounded-b-[2px] before:bg-signal" : "text-ink-3"
+    }`;
+  // Three slots so the main action sits dead centre under the thumb: logging a
+  // flight is what the app is opened for (often right after landing). Account
+  // stays one tap away in the header avatar menu.
   return (
-    <nav className="safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 backdrop-blur">
-      <div className="mx-auto flex max-w-screen-sm items-stretch justify-around">
-        {tabs.map((t) => (
-          <Link
-            key={t.to}
-            to={t.to}
-            className={`flex flex-1 flex-col items-center gap-0.5 py-2 text-[11px] font-medium ${t.active ? "text-brand-700" : "text-slate-500"}`}
-          >
-            <t.icon active={t.active} />
-            <span>{t.label}</span>
-          </Link>
-        ))}
+    <nav aria-label="Main" className={`safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-rule bg-surface ${native ? "" : "sm:hidden"}`}>
+      <div className="mx-auto grid max-w-screen-sm grid-cols-3 items-end">
+        <Link to="/" aria-current={overview ? "page" : undefined} className={side(overview)}>
+          <TabHomeIcon active={overview} />
+          <span>Overview</span>
+        </Link>
+        <Link
+          to="/new"
+          aria-current={logging ? "page" : undefined}
+          className="flex flex-col items-center gap-0.5 pb-2 text-[11px] font-semibold text-signal"
+        >
+          <span className="-mt-5 flex h-14 w-14 items-center justify-center rounded-full bg-signal text-white ring-4 ring-surface transition active:bg-signal-strong">
+            <svg viewBox="0 0 24 24" className="h-7 w-7" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+          </span>
+          <span>Log flight</span>
+        </Link>
+        <Link to="/logbook" aria-current={logbook ? "page" : undefined} className={side(logbook)}>
+          <TabBookIcon active={logbook} />
+          <span>Logbook</span>
+        </Link>
       </div>
     </nav>
   );
@@ -325,23 +350,7 @@ function TabBookIcon({ active }: { active: boolean }) {
   return (
     <svg viewBox="0 0 24 24" className="h-6 w-6" fill={active ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
       <path d="M4 5a2 2 0 0 1 2-2h12v18H6a2 2 0 0 1-2-2z" />
-      <path d="M8 3v18" stroke={active ? "white" : "currentColor"} />
-    </svg>
-  );
-}
-function TabPlusIcon({ active }: { active: boolean }) {
-  return (
-    <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth={active ? 2.4 : 1.8} strokeLinecap="round" strokeLinejoin="round">
-      <circle cx="12" cy="12" r="9" />
-      <path d="M12 8v8M8 12h8" />
-    </svg>
-  );
-}
-function TabUserIcon({ active }: { active: boolean }) {
-  return (
-    <svg viewBox="0 0 24 24" className="h-6 w-6" fill={active ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-      <circle cx="12" cy="8" r="3.5" />
-      <path d="M5 20a7 7 0 0 1 14 0" />
+      <path d="M8 3v18" stroke={active ? "#fdfcf9" : "currentColor"} />
     </svg>
   );
 }
@@ -372,10 +381,13 @@ export function App() {
       <Routes>
         {/* Public, no account: external signers reach the signing page by token. */}
         <Route path="/sign/:token" element={<Sign />} />
-        {/* Sign-in and registration are standalone full-screen pages (their own
-            logo + layout), so they are not wrapped in the authenticated app shell. */}
+        {/* Sign-in, registration, email verification and password reset are
+            standalone pages in the shared AuthLayout, not in the app shell. */}
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
+        <Route path="/verify" element={<Verify />} />
+        <Route path="/forgot" element={<ForgotPassword />} />
+        <Route path="/reset" element={<ResetPassword />} />
         {/* Public legal pages, reachable signed in or out, served bare. */}
         <Route path="/impressum" element={<Impressum />} />
         <Route path="/privacy" element={<Privacy />} />
@@ -414,14 +426,14 @@ function LockScreen() {
   }, []);
 
   return (
-    <div className="safe-top safe-bottom fixed inset-0 z-50 flex flex-col items-center justify-center gap-6 bg-brand-600 px-6 text-white">
+    <div className="safe-top safe-bottom fixed inset-0 z-50 flex flex-col items-center justify-center gap-6 bg-night px-6 text-white">
       <Logo tone="dark" markClassName="h-12 w-12" textClassName="text-2xl" />
       <div className="text-sm text-white/80">Locked</div>
       <button
         type="button"
         onClick={attempt}
         disabled={busy}
-        className="rounded-lg bg-white/15 px-6 py-3 text-base font-medium backdrop-blur transition hover:bg-white/25 disabled:opacity-60"
+        className="rounded-md bg-white px-6 py-3 text-base font-semibold text-ink transition hover:bg-paper disabled:opacity-60"
       >
         {busy ? "Unlocking..." : "Unlock"}
       </button>
@@ -479,11 +491,6 @@ function AppShell() {
   return (
     <Shell>
       <Routes>
-        <Route path="/login" element={<Login />} />
-        <Route path="/register" element={<Register />} />
-        <Route path="/verify" element={<Verify />} />
-        <Route path="/forgot" element={<ForgotPassword />} />
-        <Route path="/reset" element={<ResetPassword />} />
         <Route
           path="/"
           element={

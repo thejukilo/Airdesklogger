@@ -74,7 +74,7 @@ export function AddressAutocomplete({
         autoComplete="off"
         placeholder={status === "loading" ? "Loading address search..." : "Start typing your address..."}
         disabled={status !== "ready"}
-        className="block min-h-[2.625rem] w-full appearance-none rounded-lg border border-slate-300 bg-white px-3 py-2 text-base outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500"
+        className="block min-h-[2.625rem] w-full appearance-none rounded-lg border border-slate-300 bg-surface px-3 py-2 text-base outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500"
       />
       <span className="mt-1 block text-xs text-slate-500">
         Pick a suggestion to fill street, postcode, place and country below. You can still edit them after.
@@ -97,7 +97,7 @@ export function StreetAutocomplete({
   onResolved,
   required,
   labelClassName = "mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-500",
-  inputClassName = "block min-h-[2.25rem] w-full appearance-none rounded-md border border-slate-200 bg-white px-2.5 text-sm outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20",
+  inputClassName = "block min-h-[2.25rem] w-full appearance-none rounded-md border border-slate-200 bg-surface px-2.5 text-sm outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20",
 }: {
   label: string;
   value: string;
@@ -192,7 +192,7 @@ export function StreetAutocomplete({
         className={inputClassName}
       />
       {open && preds.length > 0 && (
-        <ul className="absolute left-0 right-0 top-full z-20 mt-1 max-h-60 overflow-auto rounded-md border border-slate-200 bg-white py-1 text-sm shadow-lg">
+        <ul className="absolute left-0 right-0 top-full z-20 mt-1 max-h-60 overflow-auto rounded-md border border-slate-200 bg-surface py-1 text-sm shadow-lg">
           {preds.map((p) => (
             <li key={p.id}>
               <button
