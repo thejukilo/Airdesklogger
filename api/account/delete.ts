@@ -2,7 +2,8 @@ import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { z } from "zod";
 import { getUserById, deleteAccount } from "../../src/db/authRepository.js";
 import { verifyPassword } from "../../src/auth/passwords.js";
-import { requireUser, AuthError, clientIp } from "../../src/http/auth.js";
+import { requireUser, clientIp, sendAuthFailure } from "../../src/http/auth.js";
+import { assertNotRateLimited, clearFailures, recordFailure, rlKey } from "../../src/auth/rateLimit.js";
 import { getStripe, StripeNotConfiguredError } from "../../src/billing/stripe.js";
 
 /**
@@ -44,12 +45,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       return;
     }
 
-    // Re-authenticate. 403 (not 401) on a wrong password so the client's global
-    // "session expired" handler doesn't sign the user out mid-form.
+    // Re-authenticate (rate limited). 403 (not 401) on a wrong password so the
+    // client's global "session expired" handler doesn't sign the user out mid-form.
+    const ip = clientIp(req);
+    const reauthKeys = [rlKey.account(user.id), rlKey.ip(ip)];
+    await assertNotRateLimited("reauth", reauthKeys);
     if (!user.passwordHash || !(await verifyPassword(parsed.data.password, user.passwordHash))) {
+      await recordFailure("reauth", reauthKeys);
       res.status(403).json({ error: "That password is incorrect." });
       return;
     }
+    await clearFailures("reauth", [rlKey.account(user.id)]);
 
     // Stop billing first. Deleting the Stripe customer cancels its
     // subscriptions and removes the stored card; fall back to cancelling the
@@ -66,19 +72,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       if (err instanceof StripeNotConfiguredError || alreadyGone(err)) {
         // Nothing to cancel (billing off here, or already removed on a retry).
       } else {
+        console.error("account deletion: Stripe cancellation failed:", err);
         res.status(502).json({ error: "Could not cancel billing. Please try again in a moment." });
         return;
       }
     }
 
-    const ip = clientIp(req);
+    // Anonymises the account and bumps token_version: every session and
+    // biometric device token stops working immediately.
     await deleteAccount(user.id, ip !== undefined ? { ip } : {});
     res.status(200).json({ deleted: true });
   } catch (err) {
-    if (err instanceof AuthError) {
-      res.status(err.status).json({ error: err.message });
-      return;
-    }
-    res.status(500).json({ error: err instanceof Error ? err.message : "Could not delete the account." });
+    if (sendAuthFailure(res, err)) return;
+    console.error("account deletion failed:", err);
+    if (!res.headersSent) res.status(500).json({ error: "Could not delete the account. Please try again." });
   }
 }

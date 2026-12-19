@@ -19,6 +19,11 @@ interface AuthState {
   login: (email: string, password: string, code?: string) => Promise<{ mfaRequired: boolean }>;
   logout: () => void;
   /**
+   * Sign out of every device and browser: the server revokes all sessions and
+   * biometric device tokens, then this device signs out too.
+   */
+  logoutAll: () => Promise<void>;
+  /**
    * Permanently close the account (requires the password again). On success the
    * server has anonymised the account; this clears the local session and any
    * on-device biometric enrolment. Throws on failure (e.g. wrong password).
@@ -128,6 +133,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return { mfaRequired: false };
       },
       logout() {
+        api.setToken(null);
+        localStorage.removeItem(USER_KEY);
+        localStorage.removeItem(MFA_KEY);
+        setUser(null);
+        setProfile(null);
+        setMfaEnabled(false);
+        setSessionExpired(false);
+        setLocked(false);
+      },
+      async logoutAll() {
+        await api.logoutAll();
+        // The device token on this device is revoked as well; forget it.
+        try {
+          await secureRemove(DEVICE_TOKEN_KEY);
+        } catch {
+          /* ignore */
+        }
+        localStorage.removeItem(BIO_KEY);
+        setBiometricEnabledState(false);
         api.setToken(null);
         localStorage.removeItem(USER_KEY);
         localStorage.removeItem(MFA_KEY);

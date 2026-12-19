@@ -16,16 +16,16 @@ import type { DerivedColumns } from "./types.js";
 
 export type ColumnTotals = Record<SummableField, number>;
 
-function zeroTotals(): ColumnTotals {
+export function zeroTotals(): ColumnTotals {
   return Object.fromEntries(SUMMABLE_FIELDS.map((f) => [f, 0])) as ColumnTotals;
 }
 
-function rowValues(e: DerivedColumns): ColumnTotals {
+export function rowValues(e: DerivedColumns): ColumnTotals {
   return {
     singleEngine: e.singleEngine,
     multiEngine: e.multiEngine,
     multiPilot: e.multiPilot,
-    total: e.total,
+    total: e.total ?? 0,
     dayLandings: e.dayLandings,
     nightLandings: e.nightLandings,
     night: e.night,
@@ -43,8 +43,15 @@ function rowValues(e: DerivedColumns): ColumnTotals {
   };
 }
 
-function addInto(acc: ColumnTotals, v: ColumnTotals): void {
-  for (const f of SUMMABLE_FIELDS) acc[f] += v[f];
+export function addInto(acc: ColumnTotals, v: Partial<ColumnTotals>): void {
+  for (const f of SUMMABLE_FIELDS) acc[f] += Number(v[f] ?? 0) || 0;
+}
+
+/** Sum of the summable columns of a set of entries. */
+export function sumEntries(entries: readonly DerivedColumns[]): ColumnTotals {
+  const t = zeroTotals();
+  for (const e of entries) addInto(t, rowValues(e));
+  return t;
 }
 
 export interface LogbookPage {
@@ -66,11 +73,17 @@ export interface PaginatedLogbook {
  * wrap onto extra lines takes more than one unit, and entries are packed so the
  * units on a page never exceed `rowsPerPage`. With the default this is the plain
  * fixed `rowsPerPage` split.
+ *
+ * `initial` is the total brought forward onto the first page: an opening
+ * balance carried over from a previous (paper) logbook and/or, for a period
+ * extract, everything logged before the period. The grand total then is the
+ * accumulated total (AMC1 FCL.050 (a)(2)(vii)), not just the sum of the rows.
  */
 export function paginate(
   entries: readonly DerivedColumns[],
   rowsPerPage: number,
   unitsOf?: (e: DerivedColumns) => number,
+  initial?: Partial<ColumnTotals>,
 ): PaginatedLogbook {
   if (rowsPerPage < 1) throw new Error("rowsPerPage must be >= 1");
   // One entry can never take more units than a page holds, so a very long
@@ -80,6 +93,7 @@ export function paginate(
 
   const pages: LogbookPage[] = [];
   let broughtForward = zeroTotals();
+  if (initial) addInto(broughtForward, initial);
 
   let i = 0;
   let page = 1;

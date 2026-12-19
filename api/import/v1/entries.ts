@@ -6,10 +6,10 @@ import {
   clientIp,
 } from "../../../src/http/auth.js";
 import {
+  claimImportSlot,
   findActiveTokenByRaw,
   findImportByExternalId,
-  recordImport,
-  replaceImportTarget,
+  ImportSlotTakenError,
   touchTokenUse,
 } from "../../../src/db/importTokensRepository.js";
 import { prepareFlightEntry, type ImportPrefs } from "../../../src/http/buildEntry.js";
@@ -30,8 +30,10 @@ import { createEntry } from "../../../src/db/repository.js";
  *
  * Idempotency: (token, externalId) is the dedup key. A retry with the same
  *              externalId returns the original entry id with status="duplicate"
- *              and a 200, not a 201. Concurrent retries are resolved by the
- *              unique constraint on entry_imports.
+ *              and a 200, not a 201. The entry and its entry_imports row
+ *              are written in ONE transaction; concurrent retries are
+ *              resolved by the entry_imports primary key, and the loser's
+ *              entry is rolled back, so a retry can never leave a duplicate.
  */
 
 const ItemShape = z.object({
@@ -64,7 +66,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
   }
   const token = await findActiveTokenByRaw(raw);
   if (!token) {
-    res.status(401).json({ error: "Invalid or revoked token." });
+    res.status(401).json({ error: "Invalid, expired or revoked token." });
     return;
   }
   if (token.scope !== "entries:append") {
@@ -165,32 +167,40 @@ async function processItem(
   try {
     const prepared = await prepareFlightEntry(it.entry, pilotId, { importPrefs: opts.importPrefs });
     if (!prepared.ok) {
+      // A concurrent retry may have committed this externalId while we were
+      // validating (our copy then fails the overlap check against it): report
+      // the duplicate rather than a spurious validation error.
+      const raced = await findImportByExternalId(tokenId, it.externalId);
+      if (raced && !raced.entryVoided && raced.entryId !== existing?.entryId) {
+        return { externalId: it.externalId, status: "duplicate", entryId: raced.entryId, importedAt: raced.importedAt };
+      }
       return { externalId: it.externalId, status: "invalid", issues: (prepared.body as { issues?: unknown }).issues ?? prepared.body };
     }
     if (opts.dryRun) {
       return { externalId: it.externalId, status: "validated" };
     }
 
-    const created = await createEntry(prepared.input, prepared.derived, pilotId, `import:${it.externalId}`);
-    if (existing && existing.entryVoided) {
-      // Re-import after delete: forward the mapping to the new entry.
-      await replaceImportTarget(tokenId, it.externalId, created.entryId);
-    } else {
-      try {
-        await recordImport(tokenId, it.externalId, created.entryId);
-      } catch (err) {
-        // Concurrent retry won the unique constraint race; resolve to the winner.
-        const winner = await findImportByExternalId(tokenId, it.externalId);
-        if (winner && winner.entryId !== created.entryId && !winner.entryVoided) {
-          return {
-            externalId: it.externalId,
-            status: "duplicate",
-            entryId: winner.entryId,
-            importedAt: winner.importedAt,
-          };
-        }
-        throw err;
+    // Create the entry and claim the (token, externalId) slot atomically. If a
+    // concurrent request with the same externalId committed first, the claim
+    // throws, this entry is rolled back, and we report the winner.
+    let created;
+    try {
+      created = await createEntry(prepared.input, prepared.derived, pilotId, `import:${it.externalId}`, {
+        afterInsert: (client, entryId) =>
+          claimImportSlot(client, tokenId, it.externalId, entryId, existing?.entryVoided ? existing.entryId : null),
+      });
+    } catch (err) {
+      if (!(err instanceof ImportSlotTakenError)) throw err;
+      const winner = await findImportByExternalId(tokenId, it.externalId);
+      if (winner) {
+        return {
+          externalId: it.externalId,
+          status: "duplicate",
+          entryId: winner.entryId,
+          importedAt: winner.importedAt,
+        };
       }
+      throw err;
     }
     void touchTokenUse(tokenId).catch(() => {});
     return { externalId: it.externalId, status: "created", entryId: created.entryId };

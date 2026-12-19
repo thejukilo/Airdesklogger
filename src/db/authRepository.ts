@@ -6,9 +6,10 @@
  * account and a logbook holder are the same row.
  */
 
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { getPool, withTransaction } from "./pool.js";
 import type { Role } from "../auth/roles.js";
+import { recordRoleChange } from "./roleRepository.js";
 
 export interface UserRow {
   id: string;
@@ -29,6 +30,8 @@ export interface UserRow {
   roles: Role[];
   passwordHash: string | null;
   mfaSecretWrapped: string | null;
+  /** A new TOTP secret awaiting confirmation (re-enrolment); the active one stays valid meanwhile. */
+  mfaPendingSecretWrapped: string | null;
   mfaEnabled: boolean;
   mfaRequiredForLogin: boolean;
   signingPublicKey: string | null;
@@ -39,6 +42,8 @@ export interface UserRow {
   stripePriceId: string | null;
   /** Set once the account has been closed and anonymised; sign-in is refused. */
   deletedAt: string | null;
+  /** Embedded in every session/device token; bumping it revokes them all. */
+  tokenVersion: number;
 }
 
 /** A date column may arrive as a JS Date (node-postgres) or a string; either way return yyyy-mm-dd. */
@@ -68,6 +73,7 @@ function mapUser(r: Record<string, unknown>): UserRow {
     roles: (r.roles as Role[]) ?? [],
     passwordHash: (r.password_hash as string) ?? null,
     mfaSecretWrapped: (r.mfa_secret_wrapped as string) ?? null,
+    mfaPendingSecretWrapped: (r.mfa_pending_secret_wrapped as string) ?? null,
     mfaEnabled: Boolean(r.mfa_enabled),
     mfaRequiredForLogin: Boolean(r.mfa_required_for_login),
     signingPublicKey: (r.signing_public_key as string) ?? null,
@@ -80,11 +86,12 @@ function mapUser(r: Record<string, unknown>): UserRow {
         ? r.deleted_at.toISOString()
         : String(r.deleted_at)
       : null,
+    tokenVersion: Number(r.token_version ?? 0),
   };
 }
 
 const USER_COLUMNS =
-  "id, email, name, first_name, last_name, date_of_birth, license_number, address, address_street, address_zip, address_country, instructor_certificate, examiner_certificate, export_paper_size, email_verified, roles, password_hash, mfa_secret_wrapped, mfa_enabled, mfa_required_for_login, signing_public_key, signing_key_wrapped, stripe_customer_id, stripe_subscription_id, stripe_price_id, deleted_at";
+  "id, email, name, first_name, last_name, date_of_birth, license_number, address, address_street, address_zip, address_country, instructor_certificate, examiner_certificate, export_paper_size, email_verified, roles, password_hash, mfa_secret_wrapped, mfa_enabled, mfa_required_for_login, signing_public_key, signing_key_wrapped, stripe_customer_id, stripe_subscription_id, stripe_price_id, deleted_at, token_version, mfa_pending_secret_wrapped";
 
 /** One-line address composed from its parts, for the export and display. */
 function composeAddress(street?: string | null, zip?: string | null, country?: string | null): string | null {
@@ -93,6 +100,8 @@ function composeAddress(street?: string | null, zip?: string | null, country?: s
 }
 
 export interface NewUser {
+  /** Optional pre-generated id, so secrets can be wrapped with the id as associated data. */
+  id?: string;
   email: string;
   passwordHash: string;
   name: string;
@@ -104,13 +113,23 @@ export interface NewUser {
   addressStreet?: string;
   addressZip?: string;
   addressCountry?: string;
+  /** Raw verification token; only its hash is stored. Generated when omitted. */
   emailVerificationToken?: string;
   signingPublicKey: string;
   signingKeyWrapped: string;
 }
 
+/** How long an email verification link stays valid. */
+export const EMAIL_VERIFICATION_TTL_MS = 48 * 60 * 60 * 1000;
+
+/** SHA-256 hex of a one-time token, as stored at rest. */
+export function hashOneTimeToken(token: string): string {
+  return createHash("sha256").update(token, "utf8").digest("hex");
+}
+
 export async function createUser(u: NewUser): Promise<UserRow> {
   const verificationToken = u.emailVerificationToken ?? randomBytes(24).toString("base64url");
+  const verificationExpires = new Date(Date.now() + EMAIL_VERIFICATION_TTL_MS).toISOString();
   const address = composeAddress(u.addressStreet, u.addressZip, u.addressCountry);
   // 14-day trial starts now. State is 'trialing' until the cron expires it.
   const TRIAL_DAYS = 14;
@@ -118,11 +137,12 @@ export async function createUser(u: NewUser): Promise<UserRow> {
   const trialEnd = new Date(trialStart.getTime() + TRIAL_DAYS * 24 * 60 * 60 * 1000);
   const { rows } = await getPool().query(
     `INSERT INTO pilots
-       (email, password_hash, name, first_name, last_name, date_of_birth, roles,
+       (id, email, password_hash, name, first_name, last_name, date_of_birth, roles,
         license_number, address, address_street, address_zip, address_country,
-        email_verification_token, signing_public_key, signing_key_wrapped,
+        email_verification_token_hash, email_verification_expires_at,
+        signing_public_key, signing_key_wrapped,
         subscription_state, trial_started_at, trial_ends_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,'trialing',$16,$17)
+     VALUES (COALESCE($18::uuid, gen_random_uuid()),$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$19,$14,$15,'trialing',$16,$17)
      RETURNING ${USER_COLUMNS}`,
     [
       u.email.toLowerCase(),
@@ -137,11 +157,13 @@ export async function createUser(u: NewUser): Promise<UserRow> {
       u.addressStreet ?? null,
       u.addressZip ?? null,
       u.addressCountry ?? null,
-      verificationToken,
+      hashOneTimeToken(verificationToken),
       u.signingPublicKey,
       u.signingKeyWrapped,
       trialStart.toISOString(),
       trialEnd.toISOString(),
+      u.id ?? null,
+      verificationExpires,
     ],
   );
   return mapUser(rows[0]);
@@ -162,12 +184,14 @@ export interface ProfileUpdate {
 }
 
 /**
- * Update a user's profile and recompute the signer roles from the certificates
- * they declare: holding an instructor certificate grants INSTRUCTOR, an examiner
- * certificate grants EXAMINER. Other roles (PILOT, ADMIN, ATO and so on) are left
- * as they are. This is a partial update: only the fields present in the input
- * are written, so saving one setting never clears another. An empty string in a
- * provided field clears that field.
+ * Update a user's profile. This is a partial update: only the fields present in
+ * the input are written, so saving one setting never clears another. An empty
+ * string in a provided field clears that field.
+ *
+ * Declaring a certificate number never grants a role: INSTRUCTOR and EXAMINER
+ * are granted by an administrator after checking the certificate (decision 1).
+ * Changing or clearing the certificate number of a role the account holds
+ * revokes that role pending re-verification, recorded in role_changes.
  */
 export async function updateProfile(userId: string, p: ProfileUpdate): Promise<UserRow> {
   const blank = (s: string | undefined) => (s && s.trim() !== "" ? s.trim() : null);
@@ -190,6 +214,9 @@ export async function updateProfile(userId: string, p: ProfileUpdate): Promise<U
       throw new IdentityLockedError();
     }
   }
+
+  // Certificates before the update, to detect a change to a verified one.
+  const certsBefore = await getUserById(userId);
 
   const sets: string[] = [];
   const params: unknown[] = [userId];
@@ -235,17 +262,38 @@ export async function updateProfile(userId: string, p: ProfileUpdate): Promise<U
     await getPool().query(`UPDATE pilots SET ${sets.join(", ")} WHERE id = $1`, params);
   }
 
-  const user = (await getUserById(userId))!;
-  const kept = user.roles.filter((r) => r !== "INSTRUCTOR" && r !== "EXAMINER");
-  const roles = Array.from(
-    new Set<Role>([
-      "PILOT",
-      ...kept,
-      ...(user.instructorCertificate ? (["INSTRUCTOR"] as Role[]) : []),
-      ...(user.examinerCertificate ? (["EXAMINER"] as Role[]) : []),
-    ]),
-  );
-  await getPool().query("UPDATE pilots SET roles = $2 WHERE id = $1", [userId, roles]);
+  // A changed certificate number on a held signer role revokes the role until
+  // an administrator re-verifies it.
+  const revoke: Array<{ role: Role; certificate: string | null }> = [];
+  if (p.instructorCertificate !== undefined && certsBefore?.roles.includes("INSTRUCTOR")
+      && blank(p.instructorCertificate) !== (certsBefore.instructorCertificate ?? null)) {
+    revoke.push({ role: "INSTRUCTOR", certificate: certsBefore.instructorCertificate });
+  }
+  if (p.examinerCertificate !== undefined && certsBefore?.roles.includes("EXAMINER")
+      && blank(p.examinerCertificate) !== (certsBefore.examinerCertificate ?? null)) {
+    revoke.push({ role: "EXAMINER", certificate: certsBefore.examinerCertificate });
+  }
+  if (revoke.length > 0) {
+    await withTransaction(async (client) => {
+      const { rows } = await client.query("SELECT roles FROM pilots WHERE id = $1 FOR UPDATE", [userId]);
+      const current = ((rows[0]?.roles as Role[]) ?? []);
+      const drop = new Set(revoke.map((r) => r.role));
+      await client.query("UPDATE pilots SET roles = $2, updated_at = now() WHERE id = $1", [
+        userId,
+        current.filter((r) => !drop.has(r)),
+      ]);
+      for (const r of revoke) {
+        await recordRoleChange(client, {
+          userId,
+          role: r.role,
+          action: "REVOKE",
+          changedBy: null,
+          certificate: r.certificate,
+          reason: "Certificate number changed on the profile; pending re-verification by an administrator.",
+        });
+      }
+    });
+  }
   return (await getUserById(userId))!;
 }
 
@@ -256,6 +304,25 @@ export async function addRole(userId: string, role: Role): Promise<Role[]> {
   const roles = Array.from(new Set<Role>([...user.roles, role]));
   await getPool().query("UPDATE pilots SET roles = $2, updated_at = now() WHERE id = $1", [userId, roles]);
   return roles;
+}
+
+/**
+ * Grant ADMIN through the bootstrap token: succeeds only while no (non-deleted)
+ * account holds ADMIN. Serialised with an advisory lock so two concurrent
+ * bootstrap requests cannot both win. The roles change bumps token_version.
+ */
+export async function grantBootstrapAdmin(userId: string): Promise<boolean> {
+  return withTransaction(async (client) => {
+    await client.query("SELECT pg_advisory_xact_lock(947213778)");
+    const { rows } = await client.query(
+      `UPDATE pilots SET roles = array_append(roles, 'ADMIN'), updated_at = now()
+        WHERE id = $1 AND deleted_at IS NULL AND NOT ('ADMIN' = ANY(roles))
+          AND NOT EXISTS (SELECT 1 FROM pilots p WHERE 'ADMIN' = ANY(p.roles) AND p.deleted_at IS NULL)
+        RETURNING id`,
+      [userId],
+    );
+    return rows.length > 0;
+  });
 }
 
 /**
@@ -309,11 +376,15 @@ export async function databaseStats(): Promise<{
   };
 }
 
-/** Store a fresh verification token for a user (used when resending the email). */
+/**
+ * Store a fresh verification token for a user (used when resending the email).
+ * Only the hash is stored; the previous token stops working; expiry 48 h.
+ */
 export async function setEmailVerificationToken(userId: string, token: string): Promise<void> {
   await getPool().query(
-    "UPDATE pilots SET email_verification_token = $2, updated_at = now() WHERE id = $1",
-    [userId, token],
+    `UPDATE pilots SET email_verification_token_hash = $2, email_verification_expires_at = $3,
+       email_verification_token = NULL, updated_at = now() WHERE id = $1`,
+    [userId, hashOneTimeToken(token), new Date(Date.now() + EMAIL_VERIFICATION_TTL_MS).toISOString()],
   );
 }
 
@@ -333,27 +404,109 @@ export async function setPasswordResetToken(
 /**
  * Set a new password from a valid (unexpired) reset token, clear the token, and
  * confirm the email address (the link was delivered to and opened from it).
- * Returns true when a matching, unexpired token was consumed.
+ * Every existing session and device token is revoked (token_version is bumped,
+ * explicitly here and by the trigger on password_hash). Returns the user id
+ * when a matching, unexpired token was consumed, otherwise null.
  */
-export async function consumePasswordReset(tokenHash: string, newPasswordHash: string): Promise<boolean> {
+export async function consumePasswordReset(tokenHash: string, newPasswordHash: string): Promise<string | null> {
   const { rows } = await getPool().query(
     `UPDATE pilots SET password_hash = $2, email_verified = true,
-       password_reset_token_hash = null, password_reset_expires_at = null, updated_at = now()
+       password_reset_token_hash = null, password_reset_expires_at = null,
+       token_version = token_version + 1, updated_at = now()
       WHERE password_reset_token_hash = $1 AND password_reset_expires_at > now()
+        AND deleted_at IS NULL
       RETURNING id`,
     [tokenHash, newPasswordHash],
+  );
+  return rows[0] ? (rows[0].id as string) : null;
+}
+
+/**
+ * Confirm an email address from its verification token (raw token from the
+ * link; compared by hash, must be unexpired). Returns the user id.
+ */
+export async function verifyEmailByToken(token: string): Promise<string | null> {
+  const { rows } = await getPool().query(
+    `UPDATE pilots SET email_verified = true, email_verification_token = null,
+       email_verification_token_hash = null, email_verification_expires_at = null, updated_at = now()
+      WHERE email_verification_token_hash = $1 AND email_verification_expires_at > now()
+        AND deleted_at IS NULL
+      RETURNING id`,
+    [hashOneTimeToken(token)],
+  );
+  return rows[0] ? (rows[0].id as string) : null;
+}
+
+/** The minimum requireUser needs, in one query. */
+export interface AuthState {
+  id: string;
+  email: string | null;
+  roles: Role[];
+  tokenVersion: number;
+  deletedAt: string | null;
+}
+
+export async function getAuthState(userId: string): Promise<AuthState | null> {
+  const { rows } = await getPool().query(
+    "SELECT id, email, roles, token_version, deleted_at FROM pilots WHERE id = $1",
+    [userId],
+  );
+  const r = rows[0];
+  if (!r) return null;
+  return {
+    id: r.id as string,
+    email: (r.email as string) ?? null,
+    roles: (r.roles as Role[]) ?? [],
+    tokenVersion: Number(r.token_version ?? 0),
+    deletedAt: r.deleted_at ? String(r.deleted_at) : null,
+  };
+}
+
+/** Revoke every session and device token of the account. Returns the new version. */
+export async function bumpTokenVersion(userId: string): Promise<number> {
+  const { rows } = await getPool().query(
+    "UPDATE pilots SET token_version = token_version + 1, updated_at = now() WHERE id = $1 RETURNING token_version",
+    [userId],
+  );
+  return rows[0] ? Number(rows[0].token_version) : 0;
+}
+
+/** True once any (non-deleted) account holds ADMIN; the bootstrap token is dead from then on. */
+export async function adminExists(): Promise<boolean> {
+  const { rows } = await getPool().query(
+    "SELECT 1 FROM pilots WHERE 'ADMIN' = ANY(roles) AND deleted_at IS NULL LIMIT 1",
   );
   return rows.length > 0;
 }
 
-/** Confirm an email address from its verification token. Returns the user id. */
-export async function verifyEmailByToken(token: string): Promise<string | null> {
+/**
+ * Atomically record `step` as the last accepted TOTP time-step for the user,
+ * succeeding only when it is newer than the stored one. This is what makes a
+ * TOTP code single-use: a replay of the same (or an older) code fails.
+ */
+export async function consumeTotpStep(userId: string, step: number): Promise<boolean> {
   const { rows } = await getPool().query(
-    `UPDATE pilots SET email_verified = true, email_verification_token = null, updated_at = now()
-      WHERE email_verification_token = $1 RETURNING id`,
-    [token],
+    `UPDATE pilots SET mfa_last_step = $2
+      WHERE id = $1 AND (mfa_last_step IS NULL OR mfa_last_step < $2) RETURNING id`,
+    [userId, step],
   );
-  return rows[0] ? (rows[0].id as string) : null;
+  return rows.length > 0;
+}
+
+/** Replace a legacy-wrapped MFA secret with its AAD-bound form, if unchanged meanwhile. */
+export async function rewrapMfaSecret(userId: string, oldWrapped: string, newWrapped: string): Promise<void> {
+  await getPool().query(
+    "UPDATE pilots SET mfa_secret_wrapped = $3 WHERE id = $1 AND mfa_secret_wrapped = $2",
+    [userId, oldWrapped, newWrapped],
+  );
+}
+
+/** Replace a legacy-wrapped signing key with its AAD-bound form, if unchanged meanwhile. */
+export async function rewrapSigningKey(userId: string, oldWrapped: string, newWrapped: string): Promise<void> {
+  await getPool().query(
+    "UPDATE pilots SET signing_key_wrapped = $3 WHERE id = $1 AND signing_key_wrapped = $2",
+    [userId, oldWrapped, newWrapped],
+  );
 }
 
 export async function getUserByEmail(email: string): Promise<UserRow | null> {
@@ -376,6 +529,30 @@ export async function setMfaSecret(userId: string, wrappedSecret: string): Promi
   );
 }
 
+/** Store a new TOTP secret awaiting confirmation; the active secret (if any) is untouched. */
+export async function setPendingMfaSecret(userId: string, wrappedSecret: string): Promise<void> {
+  await getPool().query(
+    "UPDATE pilots SET mfa_pending_secret_wrapped = $2, updated_at = now() WHERE id = $1",
+    [userId, wrappedSecret],
+  );
+}
+
+/**
+ * Promote the confirmed pending secret to the active one and enable MFA. The
+ * pending value is matched so a concurrent re-setup cannot be promoted by a
+ * code for an older secret. Returns the new token_version, or null if nothing
+ * was promoted.
+ */
+export async function promotePendingMfa(userId: string, expectedPending: string): Promise<number | null> {
+  const { rows } = await getPool().query(
+    `UPDATE pilots SET mfa_secret_wrapped = mfa_pending_secret_wrapped, mfa_pending_secret_wrapped = NULL,
+       mfa_enabled = true, mfa_activated_at = now(), token_version = token_version + 1, updated_at = now()
+      WHERE id = $1 AND mfa_pending_secret_wrapped = $2 RETURNING token_version`,
+    [userId, expectedPending],
+  );
+  return rows[0] ? Number(rows[0].token_version) : null;
+}
+
 export async function activateMfa(userId: string): Promise<void> {
   await getPool().query(
     "UPDATE pilots SET mfa_enabled = true, mfa_activated_at = now(), updated_at = now() WHERE id = $1",
@@ -392,7 +569,18 @@ export type AccountEventType =
   | "SIGN_STEP_UP"
   | "SIGN_STEP_UP_FAILED"
   | "PASSWORD_RESET_REQUEST"
-  | "ACCOUNT_DELETED";
+  | "ACCOUNT_DELETED"
+  | "PASSWORD_RESET"
+  | "LOGOUT_ALL"
+  | "MFA_LOGIN_REQUIRED_ON"
+  | "MFA_LOGIN_REQUIRED_OFF"
+  | "MFA_STEP_UP_FAILED"
+  | "ADMIN_BOOTSTRAP"
+  | "ADMIN_STEP_UP"
+  | "ADMIN_STEP_UP_FAILED"
+  | "RATE_LIMITED"
+  | "REGISTER_DUPLICATE"
+  | "EMAIL_VERIFIED";
 
 export async function logAccountEvent(e: {
   userId?: string;
@@ -441,11 +629,14 @@ export async function deleteAccount(userId: string, opts: { ip?: string } = {}):
          examiner_certificate = NULL,
          password_hash = NULL,
          mfa_secret_wrapped = NULL,
+         mfa_pending_secret_wrapped = NULL,
          mfa_enabled = false,
          mfa_required_for_login = false,
          signing_key_wrapped = NULL,
          email_verified = false,
          email_verification_token = NULL,
+         email_verification_token_hash = NULL,
+         email_verification_expires_at = NULL,
          password_reset_token_hash = NULL,
          password_reset_expires_at = NULL,
          stripe_customer_id = NULL,
@@ -453,6 +644,7 @@ export async function deleteAccount(userId: string, opts: { ip?: string } = {}):
          stripe_price_id = NULL,
          subscription_state = 'read_only',
          deleted_at = now(),
+         token_version = token_version + 1,
          updated_at = now()
        WHERE id = $1`,
       [userId],

@@ -37,8 +37,6 @@ export function Register() {
   });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [verifyToken, setVerifyToken] = useState<string | null>(null);
-  const [emailed, setEmailed] = useState(false);
   const [submittedEmail, setSubmittedEmail] = useState<string>("");
   const [resendBusy, setResendBusy] = useState(false);
   const [resendNote, setResendNote] = useState<string | null>(null);
@@ -54,7 +52,7 @@ export function Register() {
     setError(null);
     setBusy(true);
     try {
-      const res = await api.register({
+      await api.register({
         firstName: form.firstName,
         lastName: form.lastName,
         email: form.email,
@@ -66,11 +64,9 @@ export function Register() {
         ...(form.licenseNumber ? { licenseNumber: form.licenseNumber } : {}),
       });
       // The account must confirm its email before it can sign in (FOCA 2.1.3).
-      // In production, the server only sends the verification link by email -
-      // emailVerificationToken comes back only as a developer fallback when
-      // SMTP is not configured, never in production.
-      setVerifyToken(res.emailVerificationToken ?? null);
-      setEmailed(res.emailed);
+      // The server answers the same way whether or not the address already has
+      // an account (it emails the owner either way), and the verification link
+      // only ever travels by email.
       setSubmittedEmail(form.email);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not create the account.");
@@ -84,7 +80,7 @@ export function Register() {
     setResendBusy(true);
     try {
       await api.resendVerification(submittedEmail);
-      setResendNote(`We just sent another verification email to ${submittedEmail}.`);
+      setResendNote(`If ${submittedEmail} has an unverified account, a new link is on its way.`);
     } catch (err) {
       setResendNote(err instanceof Error ? err.message : "Could not resend the email.");
     } finally {
@@ -100,41 +96,18 @@ export function Register() {
         <div className="w-full max-w-sm rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
           <h1 className="mb-3 text-xl font-semibold text-slate-900">Check your inbox</h1>
           <div className="space-y-3 text-sm text-slate-600">
-            {emailed ? (
-              <>
-                <p>
-                  Your account was created. We sent a verification link to{" "}
-                  <span className="font-medium text-slate-800">{submittedEmail}</span>. Open the email and
-                  click the link to activate the account.
-                </p>
-                <p className="text-xs text-slate-500">
-                  Didn't get it? Check your spam folder. The link expires after 24 hours.
-                </p>
-                <SkyButton className="w-full" onClick={resend} disabled={resendBusy}>
-                  {resendBusy ? "Resending..." : "Resend verification email"}
-                </SkyButton>
-                {resendNote && <p className="text-xs text-slate-600">{resendNote}</p>}
-              </>
-            ) : verifyToken ? (
-              <>
-                <p>
-                  Your account was created, but the verification email could not be sent (SMTP is not
-                  configured on this environment).
-                </p>
-                <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-                  <strong>Developer fallback:</strong> the link below appears only when no email could be
-                  delivered. In production it is never shown.
-                </p>
-                <Link to={`/verify?token=${encodeURIComponent(verifyToken)}`}>
-                  <SkyButton className="w-full">Verify (developer link)</SkyButton>
-                </Link>
-              </>
-            ) : (
-              <p>
-                Your account was created but the verification email could not be sent and no fallback is
-                available. Please contact support.
-              </p>
-            )}
+            <p>
+              We sent an email to <span className="font-medium text-slate-800">{submittedEmail}</span>. Open
+              it and click the link to activate your account. If that address already has an account, the
+              email explains how to sign in instead.
+            </p>
+            <p className="text-xs text-slate-500">
+              Didn't get it? Check your spam folder. The link expires after 48 hours.
+            </p>
+            <SkyButton className="w-full" onClick={resend} disabled={resendBusy}>
+              {resendBusy ? "Resending..." : "Resend verification email"}
+            </SkyButton>
+            {resendNote && <p className="text-xs text-slate-600">{resendNote}</p>}
           </div>
           <p className="mt-5 text-center text-sm text-slate-600">
             <Link to="/login" className="font-semibold text-sky-600 hover:text-sky-700 hover:underline">Back to sign in</Link>

@@ -142,8 +142,18 @@ export const SIGNATURE_REQUIRED_ATTRIBUTES: ReadonlySet<EntryAttribute> = new Se
   "operator_line_check",
   "language_proficiency_check",
   "aoc",
-  // Recurrent / differences training, signed off by the instructor.
+  // Recurrent / differences training, signed off by the instructor. This
+  // includes the FCL.740.A(b)(1)(ii) refresher flight of at least 1 hour with
+  // an FI/CRI for the SEP/TMG revalidation by experience.
   "refresher_training",
+  // AMC1 FCL.050 (b)(4): instruction time "may be logged if certified by the
+  // appropriately rated or authorised instructor from whom it was received"
+  // (LOFT 2.3.2 "Training flights with instructor").
+  "training_flight",
+  // AMC1 FCL.050 (b)(1)(ii) / LOFT 2.3.1: solo flight time may be logged as PIC
+  // "provided that such PIC, SPIC time and flight time under supervision are
+  // countersigned by the instructor" (review finding D9).
+  "solo",
   "difference_training",
   "familiarization",
   // Course completion, signed off by the head of training or an ATO/DTO.

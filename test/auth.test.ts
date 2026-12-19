@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { hashPassword, verifyPassword } from "../src/auth/passwords.js";
 import { signSession, verifySession, signRefresh, verifyRefresh } from "../src/auth/tokens.js";
-import { canEditOwnLogbook, canSignAs } from "../src/auth/roles.js";
+import { canEditOwnLogbook, canSignAs, isSignerRole, signerIneligibility, type Role } from "../src/auth/roles.js";
 import {
   provisionSigningKeypair,
   wrapPrivateKey,
@@ -134,5 +134,27 @@ describe("signing key vault", () => {
     flipped[0] ^= 0xff;
     parts[3] = flipped.toString("base64");
     expect(() => unwrapPrivateKey(parts.join(":"), MASTER)).toThrow();
+  });
+});
+
+describe("signer eligibility for account signing (fix/sign)", () => {
+  const base = {
+    roles: ["PILOT", "INSTRUCTOR"] as Role[],
+    emailVerified: true,
+    mfaEnabled: true,
+    mfaSecretWrapped: "w",
+    signingPublicKey: "pk",
+    signingKeyWrapped: "sk",
+    deletedAt: null,
+  };
+  it("needs the admin-verified role, verified email, MFA, a key and a live account", () => {
+    expect(signerIneligibility(base, "INSTRUCTOR")).toBeNull();
+    expect(signerIneligibility(base, "EXAMINER")).toMatch(/not verified/);
+    expect(signerIneligibility({ ...base, emailVerified: false }, "INSTRUCTOR")).toMatch(/email/);
+    expect(signerIneligibility({ ...base, mfaEnabled: false }, "INSTRUCTOR")).toMatch(/two-factor/);
+    expect(signerIneligibility({ ...base, signingKeyWrapped: null }, "INSTRUCTOR")).toMatch(/signing key/);
+    expect(signerIneligibility({ ...base, deletedAt: "2026-01-01" }, "INSTRUCTOR")).toMatch(/closed/);
+    expect(isSignerRole("INSTRUCTOR")).toBe(true);
+    expect(isSignerRole("ADMIN")).toBe(false);
   });
 });

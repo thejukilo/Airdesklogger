@@ -167,7 +167,7 @@ export function Privacy() {
       <UL>
         <li><strong>Account and identity:</strong> first and last name, date of birth, postal address, email address and, optionally, your pilot licence number. To keep the logbook tied to one person (EASA AMC1 FCL.050), your name and date of birth are locked once you log your first flight.</li>
         <li><strong>Logbook content:</strong> the flights and simulator sessions you record: dates, times, aerodromes, aircraft, roles, landings, remarks and the totals derived from them.</li>
-        <li><strong>Sign-offs:</strong> where an instructor or examiner signs an entry, their name and the cryptographic signature tied to that entry.</li>
+        <li><strong>Sign-offs:</strong> where an instructor, examiner or other party signs an entry, their name, licence or certificate number, email address, the place of signing, the drawn signature image and the cryptographic signature tied to that entry. To make sign-offs verifiable and to deter forgery, we also record the signer&apos;s IP address, browser and device type (user agent), the approximate location derived from the IP address (country, region and city, as supplied by our hosting provider; no GPS), how the signature was confirmed (signing link, in person, or one-time code) and the time of signing. This evidence is sealed into the signature and kept with the logbook entry.</li>
         <li><strong>Change history:</strong> a tamper-evident, chained record of changes to entries, kept so the logbook can be verified.</li>
         <li><strong>Authentication and security:</strong> your password (stored only as a salted hash, never in clear text), two-factor (TOTP) settings, and session tokens.</li>
         <li><strong>Billing:</strong> your subscription status and a payment-provider customer reference. Card details are entered directly with our payment provider; we never see or store full card numbers.</li>
@@ -179,6 +179,7 @@ export function Privacy() {
         <li><strong>To provide the logbook</strong> you signed up for, under our contract with you (GDPR Art. 6(1)(b)).</li>
         <li><strong>To keep a complete, verifiable record</strong> suitable for EASA Part-FCL (AMC1 FCL.050) requirements, under the contract and our and your legitimate interest in a compliant logbook (Art. 6(1)(b) and (f)).</li>
         <li><strong>To authenticate you and protect the service</strong> against misuse, our legitimate interest in security (Art. 6(1)(f)).</li>
+        <li><strong>To make sign-offs verifiable</strong> (signing evidence such as IP address, device and approximate location of the signer), our and the logbook holder&apos;s legitimate interest in a tamper-evident, forgery-resistant record and in demonstrating its authenticity to aviation authorities (Art. 6(1)(f); Swiss FADP Art. 31).</li>
         <li><strong>To take payment and manage your subscription</strong>, under the contract (Art. 6(1)(b)).</li>
         <li><strong>To send account emails</strong> (verification, password reset, billing notices), under the contract.</li>
       </UL>
@@ -207,8 +208,9 @@ export function Privacy() {
         We keep your account and logbook data for as long as your account exists. Because a pilot logbook is
         a long-lived record, your entries remain available to you, in read-only form, even if your
         subscription lapses, and we do not delete entries on our own initiative. If you ask us to delete your
-        account, we will do so, subject to any data we must retain for legal or accounting reasons. Backups
-        are rotated on a regular schedule.
+        account, we will do so, subject to any data we must retain for legal or accounting reasons. Signing
+        evidence is kept for as long as the signed entry it belongs to, because it is part of that entry&apos;s
+        audit record. Backups are rotated on a regular schedule.
       </P>
 
       <H2>7. Your rights</H2>

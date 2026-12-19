@@ -115,6 +115,129 @@ function cleanAttributeDetails(
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
+/** Primary functions that are trainee / supervised capacities. */
+const TRAINEE_FUNCTIONS: ReadonlySet<PilotFunction> = new Set(["DUAL", "PICUS", "SPIC"]);
+
+/**
+ * Pilot-function and operational-condition rules (review findings D5-D9).
+ * Sources: AMC1 FCL.050 (Part-FCL, ED Decision 2020/005/R) and FOCA GM/INFO
+ * "Logging of Flight Time" ISS 2 REV 1 (cited "LOFT").
+ */
+function validateFunctionRules(
+  input: FlightEntryInput,
+  category: AircraftCategory,
+  blockTime: number,
+  issues: ValidationIssue[],
+): void {
+  const fn = input.function;
+  const primary = fn.primary;
+  const multiPilot = Boolean(input.aircraft.multiPilot);
+  const unpowered = category === "SAILPLANE" || category === "BALLOON";
+  const attrs = input.attributes ?? [];
+
+  // D5 - AMC1 FCL.050 (b)(1)(v): PICUS may be logged by "a co-pilot acting as
+  // PICUS on an aircraft on which more than one pilot is required under the
+  // type certification of the aircraft or as required by operational
+  // requirements"; LOFT 2.3.1 repeats it. The pilot-mode certification comes
+  // from the aircraft reference database (product decision 4).
+  if (primary === "PICUS" && (!multiPilot || unpowered)) {
+    issues.push({ field: "function.primary", message: "PICUS can only be logged on a multi-pilot aircraft (AMC1 FCL.050 (b)(1)(v))." });
+  }
+  // D5 - AMC1 FCL.050 (b)(2): co-pilot time "on an aircraft on which more than
+  // one pilot is required"; (b)(3) the cruise-relief co-pilot exists only on an
+  // augmented multi-pilot crew.
+  if ((primary === "CO_PILOT" || primary === "CRUISE_RELIEF") && (!multiPilot || unpowered)) {
+    issues.push({
+      field: "function.primary",
+      message: "Co-pilot time can only be logged on an aircraft that requires more than one pilot (AMC1 FCL.050 (b)(2)/(b)(3)).",
+    });
+  }
+  // D5 - LOFT 1.6 note: "The SPIC function is used exclusively within an
+  // integrated training course, such as ATPL, MPL and CPL" - aeroplanes and
+  // helicopters only; there is no SPIC on sailplanes or balloons.
+  if (primary === "SPIC" && unpowered) {
+    issues.push({ field: "function.primary", message: "SPIC applies only to aeroplane and helicopter integrated training courses (LOFT 1.6)." });
+  }
+
+  // D6 - instructor / examiner positions (FOCA "Accepted Logbook Formats" 2.2.4).
+  const pos = fn.instructorPosition;
+  if (pos !== undefined) {
+    // A trainee capacity cannot at the same time be the instructor or examiner:
+    // LOFT 2.3.2 assigns "Dual"/"PIC" to the student and "PIC & Instructor" or
+    // "None" to the instructor - never both to the same pilot.
+    if (TRAINEE_FUNCTIONS.has(primary) || primary === "SAFETY_PILOT" || primary === "CRUISE_RELIEF") {
+      issues.push({
+        field: "function.instructorPosition",
+        message: `An instructor or examiner position cannot be combined with ${primary.replace("_", " ")} time (LOFT 2.3.2).`,
+      });
+    }
+    // AMC1 FCL.050 (b)(1)(iii)/(iv): the instructor / examiner in a pilot seat
+    // logs PIC. LOFT 2.3.2: the instructor supervising a solo/SPIC flight logs
+    // "None"; the entry is recorded with no time (primary stays PIC).
+    else if (pos !== "JUMP_SEAT" && primary !== "PIC") {
+      issues.push({
+        field: "function.primary",
+        message: "An instructor or examiner in a pilot seat logs the flight as PIC (AMC1 FCL.050 (b)(1)(iii)/(iv)).",
+      });
+    }
+  }
+
+  // D7 - LOFT 2.3.5: "A safety pilot ... may log only the flight time in the
+  // event he/she has taken control." The time in control must be stated.
+  if (primary === "SAFETY_PILOT") {
+    if (fn.tookControl) {
+      const t = fn.timeInControl;
+      if (t === undefined || !isNonNegInt(t) || t < 1 || t > blockTime) {
+        issues.push({
+          field: "function.timeInControl",
+          message: "A safety pilot who took control must enter the time in control (1 minute up to the block time) (LOFT 2.3.5).",
+        });
+      }
+    } else if (fn.timeInControl !== undefined && fn.timeInControl > 0) {
+      issues.push({ field: "function.timeInControl", message: "Time in control requires that the safety pilot took control." });
+    }
+  } else if (fn.timeInControl !== undefined && fn.timeInControl > 0) {
+    issues.push({ field: "function.timeInControl", message: "Time in control applies only to a safety pilot." });
+  }
+
+  // D8 - IFR time (AMC1 FCL.050 (a)(5), column 9 "operational condition time").
+  const ifr = input.conditions.ifr;
+  if (ifr > 0 && unpowered) {
+    // AMC1 SFCL.050 / AMC1 BFCL.050 define no IFR condition time for sailplanes
+    // and balloons (sailplane cloud flying is a privilege, not IFR).
+    issues.push({ field: "conditions.ifr", message: `IFR time does not apply to ${category.toLowerCase()} flights.` });
+  }
+  // The flight-rules indication of the model is the `yz_flight` attribute (an
+  // ICAO Y/Z flight that changed between IFR and VFR in flight, FOCA LOFT
+  // 2.3.4 "IFR time" counts only the IFR portion). A partial IFR time on a
+  // single flight is only plausible for such a flight; a series of flights or
+  // a multi-leg entry may legitimately mix IFR and VFR legs.
+  const mixedAllowed = attrs.includes("yz_flight") || attrs.includes("series_of_flights") || input.legs.length > 1;
+  if (ifr > 0 && ifr < blockTime && !mixedAllowed) {
+    issues.push({
+      field: "conditions.ifr",
+      message: "A partial IFR time requires the flight to be marked as changing between IFR and VFR (Y/Z flight).",
+    });
+  }
+  if (attrs.includes("yz_flight") && input.legs.length === 1 && (ifr <= 0 || ifr >= blockTime)) {
+    issues.push({
+      field: "conditions.ifr",
+      message: "A Y/Z flight (IFR/VFR changed in flight) must log the IFR portion only: more than 0 and less than the block time.",
+    });
+  }
+
+  // D9 - solo: LOFT 1.6 "'Solo flight time' means flight time during which a
+  // student pilot is the sole occupant of an aircraft" - so the pilot is PIC and
+  // no instructor is on board. AMC1 FCL.050 (b)(1)(ii) / LOFT 2.3.1: solo time
+  // is creditable as PIC only when countersigned by the instructor; the
+  // signature requirement is set from the attribute (attributes.ts).
+  if (attrs.includes("solo")) {
+    if (primary !== "PIC" || pos !== undefined) {
+      issues.push({ field: "attributes", message: "A solo flight is logged as PIC with no instructor on board (LOFT 1.6)." });
+    }
+  }
+}
+
 export function validateEntry(input: FlightEntryInput): ValidationResult {
   const issues: ValidationIssue[] = [];
 
@@ -164,6 +287,8 @@ export function validateEntry(input: FlightEntryInput): ValidationResult {
 
   // Sailplane launch method only applies to sailplanes (FOCA 2.2.5).
   const category = input.aircraft.category ?? "AEROPLANE";
+
+  validateFunctionRules(input, category, blockTime, issues);
   if (input.launchMethod !== undefined && category !== "SAILPLANE") {
     issues.push({ field: "launchMethod", message: "Launch method applies only to sailplanes." });
   }
@@ -263,11 +388,17 @@ export function validateEntry(input: FlightEntryInput): ValidationResult {
 
   if (issues.length > 0) return { valid: false, issues };
 
-  // A safety pilot logs flight time only if they took control (FOCA 2.3.5), and
-  // that time is logged in command. Otherwise the flight is recorded with no
-  // creditable time at all.
+  // FOCA GM/INFO "Logging of Flight Time" 2.3.5: "A safety pilot ... may log
+  // only the flight time in the event he/she has taken control." The time in
+  // control is entered explicitly (validated above) and logged in command;
+  // without control the flight is recorded with no creditable time at all.
+  // LOFT 2.3.2: an instructor supervising a solo / SPIC flight logs "None" (and
+  // from the ground there is no flight time to log), so SUPERVISING records the
+  // flight with zero time as well (review finding D6).
   const isSafety = input.function.primary === "SAFETY_PILOT";
   const safetyNoControl = isSafety && !input.function.tookControl;
+  const supervising = input.function.instructorPosition === "SUPERVISING";
+  const noFlightTime = safetyNoControl || supervising;
   const effectivePrimary: PilotFunction = isSafety
     ? input.function.tookControl
       ? "PIC"
@@ -276,7 +407,8 @@ export function validateEntry(input: FlightEntryInput): ValidationResult {
 
   // The final logged total: the crew share applied, then reduced where the pilot
   // lowered it. Landings are counts, not time, and are never scaled.
-  const total = safetyNoControl ? 0 : loggedTotal;
+  const safetyControl = isSafety && input.function.tookControl ? Math.min(input.function.timeInControl ?? 0, loggedTotal) : null;
+  const total = noFlightTime ? 0 : safetyControl ?? loggedTotal;
 
   // Columns 5 & 6: single-pilot SE/ME vs multi-pilot, exhaustively from the
   // logged total. These aeroplane/helicopter columns are left blank for balloons
@@ -290,16 +422,18 @@ export function validateEntry(input: FlightEntryInput): ValidationResult {
 
   // Night and IFR carry the crew share and are then capped at the logged total,
   // so a reduced entry never shows a portion larger than the time logged.
-  const night = safetyNoControl ? 0 : Math.min(loggedMinutes(Math.min(input.conditions.night, blockTime), safeCrew), total);
-  const ifr = safetyNoControl ? 0 : Math.min(loggedMinutes(Math.min(ifrInput, blockTime), safeCrew), total);
+  const night = noFlightTime ? 0 : Math.min(loggedMinutes(Math.min(input.conditions.night, blockTime), safeCrew), total);
+  const ifr = noFlightTime ? 0 : Math.min(loggedMinutes(Math.min(ifrInput, blockTime), safeCrew), total);
 
-  // Column 11. Instructor time is logged only when the instructor is the pilot
-  // flying: the instructor-on-the-pilot-seat, supervising and examiner functions
-  // credit the whole flight as instruction (and also as PIC). The jump seat
-  // credits neither. It carries the crew share and is capped at the logged total.
+  // Column 11. Instructor time: AMC1 FCL.050 (b)(1)(iii)/(iv) and LOFT 2.3.1 -
+  // an instructor (or examiner) "may log as PIC all flight time during which he
+  // or she occupies a pilot's seat and acts as an instructor [examiner]", and
+  // LOFT 2.3.2 gives "PIC & Instructor" for the instructor in a pilot seat. The
+  // jump seat credits neither (LOFT 2.3.1), and supervising logs nothing (above).
+  // It carries the crew share and is capped at the logged total.
   const pos = input.function.instructorPosition;
-  const instructsAsPilot = pos === "PILOT_SEAT" || pos === "SUPERVISING" || pos === "EXAMINER";
-  const instructor = safetyNoControl ? 0 : Math.min(loggedMinutes(instructsAsPilot ? blockTime : 0, safeCrew), total);
+  const instructsAsPilot = pos === "PILOT_SEAT" || pos === "EXAMINER";
+  const instructor = noFlightTime ? 0 : Math.min(loggedMinutes(instructsAsPilot ? blockTime : 0, safeCrew), total);
   const fm = functionMinutes({ primary: effectivePrimary, instructor }, total);
 
   // Balloon time splits: a gas balloon goes into its own column, otherwise the

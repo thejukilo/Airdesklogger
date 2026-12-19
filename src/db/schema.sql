@@ -239,9 +239,11 @@ CREATE TABLE IF NOT EXISTS account_events (
 );
 
 -- Keep the allowed event types in sync on a database that predates a new one.
+-- NOT VALID: later migration blocks extend this list; existing rows may already
+-- use those newer types, so they must not be re-checked against this one.
 ALTER TABLE account_events DROP CONSTRAINT IF EXISTS account_events_event_type_check;
 ALTER TABLE account_events ADD CONSTRAINT account_events_event_type_check CHECK (event_type IN
-  ('REGISTER','LOGIN_SUCCESS','LOGIN_FAILED','MFA_SETUP','MFA_ACTIVATED','SIGN_STEP_UP','SIGN_STEP_UP_FAILED','PASSWORD_RESET_REQUEST','ACCOUNT_DELETED'));
+  ('REGISTER','LOGIN_SUCCESS','LOGIN_FAILED','MFA_SETUP','MFA_ACTIVATED','SIGN_STEP_UP','SIGN_STEP_UP_FAILED','PASSWORD_RESET_REQUEST','ACCOUNT_DELETED')) NOT VALID;
 
 CREATE INDEX IF NOT EXISTS idx_account_events_user ON account_events(user_id);
 
@@ -513,3 +515,464 @@ DROP TRIGGER IF EXISTS trg_entry_imports_immutable ON entry_imports;
 CREATE TRIGGER trg_entry_imports_immutable
   BEFORE UPDATE OR DELETE ON entry_imports
   FOR EACH ROW EXECUTE FUNCTION forbid_entry_imports_mutation();
+
+-- ===== BEGIN fix/data =====
+-- Aircraft rows created as a side effect of a logbook import (capzlog files
+-- carry the aircraft) are flagged so the provider can review them: the
+-- registry is shared by every pilot, so an import may only ADD a missing
+-- registration (never overwrite an existing row) and the row records who
+-- supplied it. NULL source = provider-maintained (seed, admin, public lookup).
+ALTER TABLE aircraft ADD COLUMN IF NOT EXISTS source text;
+ALTER TABLE aircraft ADD COLUMN IF NOT EXISTS created_by uuid REFERENCES pilots(id) ON DELETE SET NULL;
+
+-- Import API tokens expire (default one year, chosen at creation). Tokens
+-- issued before expiry existed get the later of one year after issue or 90
+-- days from this migration, so integrations are not cut off without notice.
+ALTER TABLE import_tokens ADD COLUMN IF NOT EXISTS expires_at timestamptz;
+UPDATE import_tokens
+   SET expires_at = GREATEST(created_at + interval '365 days', now() + interval '90 days')
+ WHERE expires_at IS NULL;
+ALTER TABLE import_tokens ALTER COLUMN expires_at SET DEFAULT (now() + interval '365 days');
+ALTER TABLE import_tokens ALTER COLUMN expires_at SET NOT NULL;
+-- ===== END fix/data =====
+
+-- ===== BEGIN fix/auth =====
+-- Session revocation (A1). Every session and device token embeds the account's
+-- token_version; requireUser rejects a token whose version is stale. Bumping
+-- the version logs the account out everywhere. Tokens issued before this
+-- column existed carry no version and are treated as version 0.
+ALTER TABLE pilots ADD COLUMN IF NOT EXISTS token_version integer NOT NULL DEFAULT 0;
+
+-- Security-relevant changes bump the version in the database itself, so no
+-- code path (password reset, MFA on/off, role change, account closure) can
+-- forget to revoke outstanding sessions. (A change of the wrapped MFA secret
+-- alone is not included, so a re-wrap at rest does not log anyone out; MFA
+-- re-enrolment bumps the version explicitly.)
+CREATE OR REPLACE FUNCTION pilots_bump_token_version() RETURNS trigger AS $$
+BEGIN
+  IF NEW.password_hash          IS DISTINCT FROM OLD.password_hash
+  OR NEW.roles                  IS DISTINCT FROM OLD.roles
+  OR NEW.mfa_enabled            IS DISTINCT FROM OLD.mfa_enabled
+  OR NEW.mfa_required_for_login IS DISTINCT FROM OLD.mfa_required_for_login
+  OR NEW.email                  IS DISTINCT FROM OLD.email
+  OR NEW.deleted_at             IS DISTINCT FROM OLD.deleted_at THEN
+    -- Only bump when the statement did not already move the version itself.
+    IF NEW.token_version = OLD.token_version THEN
+      NEW.token_version := OLD.token_version + 1;
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS trg_pilots_bump_token_version ON pilots;
+CREATE TRIGGER trg_pilots_bump_token_version
+  BEFORE UPDATE ON pilots
+  FOR EACH ROW EXECUTE FUNCTION pilots_bump_token_version();
+
+-- TOTP replay protection (A2): last accepted time-step per account. A code is
+-- accepted only for a step strictly greater than this value.
+ALTER TABLE pilots ADD COLUMN IF NOT EXISTS mfa_last_step bigint;
+
+-- MFA re-enrolment (A3): the new secret waits here until confirmed with a code;
+-- the active secret keeps working in the meantime.
+ALTER TABLE pilots ADD COLUMN IF NOT EXISTS mfa_pending_secret_wrapped text;
+
+-- Email verification (A5): only a SHA-256 hash of the token is stored, and it
+-- expires. Existing plaintext tokens are hashed in place and given a fresh
+-- 48-hour expiry so links already in inboxes keep working for a while.
+ALTER TABLE pilots ADD COLUMN IF NOT EXISTS email_verification_token_hash text;
+ALTER TABLE pilots ADD COLUMN IF NOT EXISTS email_verification_expires_at timestamptz;
+UPDATE pilots
+   SET email_verification_token_hash = encode(sha256(convert_to(email_verification_token, 'UTF8')), 'hex'),
+       email_verification_expires_at = now() + interval '48 hours',
+       email_verification_token = NULL
+ WHERE email_verification_token IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_pilots_email_verification_hash
+  ON pilots(email_verification_token_hash) WHERE email_verification_token_hash IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_pilots_password_reset_hash
+  ON pilots(password_reset_token_hash) WHERE password_reset_token_hash IS NOT NULL;
+
+-- Rate limiting (A2). One row per (kind, key); key is a SHA-256 of the account
+-- id / email / client IP, never the raw value. `failures` counts failed (or,
+-- for request-type kinds, any) attempts since the last quiet period; once it
+-- reaches the kind's limit the key is locked with exponential backoff.
+CREATE TABLE IF NOT EXISTS auth_attempts (
+  kind          text NOT NULL,
+  key           text NOT NULL,
+  failures      integer NOT NULL DEFAULT 0,
+  locked_until  timestamptz,
+  updated_at    timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (kind, key)
+);
+CREATE INDEX IF NOT EXISTS idx_auth_attempts_updated ON auth_attempts(updated_at);
+
+-- New security-log event types (existing values kept).
+ALTER TABLE account_events DROP CONSTRAINT IF EXISTS account_events_event_type_check;
+ALTER TABLE account_events ADD CONSTRAINT account_events_event_type_check CHECK (event_type IN
+  ('REGISTER','LOGIN_SUCCESS','LOGIN_FAILED','MFA_SETUP','MFA_ACTIVATED','SIGN_STEP_UP','SIGN_STEP_UP_FAILED','PASSWORD_RESET_REQUEST','ACCOUNT_DELETED',
+   'PASSWORD_RESET','LOGOUT_ALL','MFA_LOGIN_REQUIRED_ON','MFA_LOGIN_REQUIRED_OFF','MFA_STEP_UP_FAILED',
+   'ADMIN_BOOTSTRAP','ADMIN_STEP_UP','ADMIN_STEP_UP_FAILED','RATE_LIMITED','REGISTER_DUPLICATE','EMAIL_VERIFIED'));
+-- ===== END fix/auth =====
+
+-- ===== BEGIN fix/domain =====
+-- Opening balances from a previous (paper) logbook, per pilot and category
+-- (review finding D11). Append-only and versioned: a correction is a new
+-- version, every version stays visible on the export. totals holds the AMC1
+-- FCL.050 column totals (minutes / landing counts) keyed like SUMMABLE_FIELDS.
+CREATE TABLE IF NOT EXISTS opening_totals (
+  id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  pilot_id   uuid NOT NULL REFERENCES pilots(id),
+  category   text NOT NULL CHECK (category IN ('AEROPLANE','HELICOPTER','SAILPLANE','BALLOON','FSTD')),
+  version    integer NOT NULL CHECK (version >= 1),
+  totals     jsonb NOT NULL,
+  source     text NOT NULL,
+  created_by uuid NOT NULL REFERENCES pilots(id),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (pilot_id, category, version)
+);
+DROP TRIGGER IF EXISTS trg_opening_totals_immutable ON opening_totals;
+CREATE TRIGGER trg_opening_totals_immutable
+  BEFORE UPDATE OR DELETE ON opening_totals
+  FOR EACH ROW EXECUTE FUNCTION forbid_mutation();
+DROP TRIGGER IF EXISTS trg_opening_totals_no_truncate ON opening_totals;
+CREATE TRIGGER trg_opening_totals_no_truncate
+  BEFORE TRUNCATE ON opening_totals
+  FOR EACH STATEMENT EXECUTE FUNCTION forbid_mutation();
+-- Not exposed through the Supabase data API (see S14): RLS on with no policies,
+-- and no grants to the API roles where they exist.
+ALTER TABLE opening_totals ENABLE ROW LEVEL SECURITY;
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+    EXECUTE 'REVOKE ALL ON opening_totals FROM anon';
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+    EXECUTE 'REVOKE ALL ON opening_totals FROM authenticated';
+  END IF;
+END $$;
+-- ===== END fix/domain =====
+
+-- ===== BEGIN fix/sign =====
+-- Signing, sign-off requests, voiding/amending, audit verification and
+-- database-level protection of the logbook. Idempotent: safe to re-run.
+
+-- ---- Signature payload v2 (S8) ------------------------------------------------
+-- 1 = legacy payload [entryId, contentHash, signerId, signerRole, signedAt];
+-- 2 = also binds signer name, email, licence, place and signature-image hash.
+ALTER TABLE signatures ADD COLUMN IF NOT EXISTS payload_version smallint NOT NULL DEFAULT 1;
+
+-- ---- Sign-off requests addressed to a registered signer account (S1, S6) -------
+-- signer_id: the signer account the holder addressed (by email). Only that
+-- account can use the request. in_person: created for signing on the holder's
+-- device (no email). invalidated_at: closed by an amendment or void of a
+-- covered entry. Per entry, version_no pins the version that existed when the
+-- request was made and signed_at records when that entry was signed under it.
+ALTER TABLE signoff_requests ADD COLUMN IF NOT EXISTS signer_id uuid REFERENCES pilots(id);
+ALTER TABLE signoff_requests ADD COLUMN IF NOT EXISTS in_person boolean NOT NULL DEFAULT false;
+ALTER TABLE signoff_requests ADD COLUMN IF NOT EXISTS invalidated_at timestamptz;
+ALTER TABLE signoff_request_entries ADD COLUMN IF NOT EXISTS version_no integer;
+ALTER TABLE signoff_request_entries ADD COLUMN IF NOT EXISTS signed_at timestamptz;
+CREATE INDEX IF NOT EXISTS idx_signoff_requests_signer ON signoff_requests(signer_id)
+  WHERE used_at IS NULL AND invalidated_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_signoff_requests_signer_email ON signoff_requests(lower(signer_email))
+  WHERE used_at IS NULL AND invalidated_at IS NULL;
+-- Optional in-person one-time code (SIGNOFF_INPERSON_OTP=true): 6 digits
+-- emailed to the address stored on the request (HMAC at rest, 10 min expiry,
+-- max 5 attempts per code, max 5 codes per request, single use).
+ALTER TABLE signoff_requests ADD COLUMN IF NOT EXISTS otp_hash text;
+ALTER TABLE signoff_requests ADD COLUMN IF NOT EXISTS otp_expires_at timestamptz;
+ALTER TABLE signoff_requests ADD COLUMN IF NOT EXISTS otp_attempts integer NOT NULL DEFAULT 0;
+ALTER TABLE signoff_requests ADD COLUMN IF NOT EXISTS otp_sends integer NOT NULL DEFAULT 0;
+-- 1 = created by the pre-fix flow (the token may have been handed to the
+-- holder); 2 = current flow. Open legacy requests are withdrawn.
+ALTER TABLE signoff_requests ADD COLUMN IF NOT EXISTS request_version smallint NOT NULL DEFAULT 1;
+UPDATE signoff_requests SET invalidated_at = now()
+ WHERE request_version = 1 AND used_at IS NULL AND invalidated_at IS NULL;
+
+-- ---- Evidence captured on each signature ---------------------------------------
+-- verification_method: account_mfa (registered signer, own key, MFA),
+-- email_link (account-less, emailed single-use link), in_person (account-less,
+-- drawn on the holder's device via a 15-minute single-use handle) or email_otp
+-- (in person with an emailed one-time code, SIGNOFF_INPERSON_OTP=true). Account-less signatures are made with the
+-- platform attestation key (attestation_key_id), never a throwaway key.
+-- signer_verified: the signer email belongs to an admin-verified signer for the
+-- capacity. same_party_suspected: the signing IP was used by the holder to log
+-- in within 30 days, or the signer email/domain matches the holder's.
+ALTER TABLE signatures ADD COLUMN IF NOT EXISTS verification_method text;
+ALTER TABLE signatures ADD COLUMN IF NOT EXISTS signer_verified boolean;
+ALTER TABLE signatures ADD COLUMN IF NOT EXISTS same_party_suspected boolean;
+ALTER TABLE signatures ADD COLUMN IF NOT EXISTS signer_ip text;
+ALTER TABLE signatures ADD COLUMN IF NOT EXISTS signer_user_agent text;
+ALTER TABLE signatures ADD COLUMN IF NOT EXISTS signer_geo_country text;
+ALTER TABLE signatures ADD COLUMN IF NOT EXISTS signer_geo_region text;
+ALTER TABLE signatures ADD COLUMN IF NOT EXISTS signer_geo_city text;
+ALTER TABLE signatures ADD COLUMN IF NOT EXISTS attestation_key_id text;
+ALTER TABLE signatures DROP CONSTRAINT IF EXISTS signatures_verification_method_ck;
+ALTER TABLE signatures ADD CONSTRAINT signatures_verification_method_ck
+  CHECK (verification_method IS NULL OR verification_method IN ('account_mfa','email_link','in_person','email_otp'));
+
+-- The ledger actor for account-less sign-offs. SIGN events used to be
+-- attributed to the holder (S11); the signer's identity is in the signed
+-- payload, and this system row (no email, no password, cannot sign in) is the
+-- actor. Fixed id, referenced from code (EXTERNAL_SIGNER_ACTOR_ID).
+INSERT INTO pilots (id, name, roles, subscription_state)
+VALUES ('00000000-0000-4000-8000-00000000e51c', 'External signer (platform-attested)', '{}', 'read_only')
+ON CONFLICT (id) DO NOTHING;
+
+-- ---- Admin-granted signer roles, audit-logged (decision 1) ---------------------
+CREATE TABLE IF NOT EXISTS role_changes (
+  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id     uuid NOT NULL REFERENCES pilots(id),
+  role        text NOT NULL,
+  action      text NOT NULL CHECK (action IN ('GRANT','REVOKE')),
+  -- The admin who made the change; NULL for an automatic revocation (e.g. the
+  -- certificate number on the profile was changed).
+  changed_by  uuid REFERENCES pilots(id),
+  -- Snapshot of the certificate / approval reference the admin checked.
+  certificate text,
+  reason      text,
+  created_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_role_changes_user ON role_changes(user_id, created_at);
+DROP TRIGGER IF EXISTS trg_role_changes_immutable ON role_changes;
+CREATE TRIGGER trg_role_changes_immutable
+  BEFORE UPDATE OR DELETE ON role_changes
+  FOR EACH ROW EXECUTE FUNCTION forbid_mutation();
+
+-- ---- Signed audit checkpoints (S7: tail truncation / external anchor) ----------
+-- Each row attests "the ledger head was (seq, record_hash) at signed_at", signed
+-- with the deployment's audit checkpoint key. Truncating the ledger below a
+-- checkpointed seq, or rewriting it, is detected by /api/audit/verify.
+CREATE TABLE IF NOT EXISTS audit_checkpoints (
+  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  seq         bigint NOT NULL,
+  record_hash text NOT NULL,
+  signed_at   timestamptz NOT NULL,
+  key_id      text NOT NULL,
+  public_key  text NOT NULL,
+  signature   text NOT NULL,
+  source      text NOT NULL,
+  created_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_audit_checkpoints_seq ON audit_checkpoints(seq);
+DROP TRIGGER IF EXISTS trg_audit_checkpoints_immutable ON audit_checkpoints;
+CREATE TRIGGER trg_audit_checkpoints_immutable
+  BEFORE UPDATE OR DELETE ON audit_checkpoints
+  FOR EACH ROW EXECUTE FUNCTION forbid_mutation();
+
+-- ---- Version appends (S4) -----------------------------------------------------
+-- Replaces trg_no_edit_when_locked. A signed entry MAY be amended (decision 3),
+-- but the new version must be the next in sequence, must be recorded in the
+-- change log, and a voided entry takes no further versions.
+CREATE OR REPLACE FUNCTION check_version_insert() RETURNS trigger AS $$
+DECLARE head record;
+BEGIN
+  SELECT current_version, locked, voided INTO head FROM flight_entries WHERE id = NEW.entry_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Entry % does not exist', NEW.entry_id;
+  END IF;
+  IF head.voided THEN
+    RAISE EXCEPTION 'Entry % is voided; no further versions permitted', NEW.entry_id;
+  END IF;
+  IF NOT ((NEW.version_no = 0 AND head.current_version = 0) OR NEW.version_no = head.current_version + 1) THEN
+    RAISE EXCEPTION 'Version % of entry % is out of sequence (current version %)',
+      NEW.version_no, NEW.entry_id, head.current_version;
+  END IF;
+  IF head.locked AND NOT NEW.logged THEN
+    RAISE EXCEPTION 'Amending signed entry % must be recorded in the change log', NEW.entry_id;
+  END IF;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS trg_no_edit_when_locked ON flight_entry_versions;
+DROP TRIGGER IF EXISTS trg_version_insert_check ON flight_entry_versions;
+CREATE TRIGGER trg_version_insert_check
+  BEFORE INSERT ON flight_entry_versions
+  FOR EACH ROW EXECUTE FUNCTION check_version_insert();
+
+-- ---- Head-state transitions on flight_entries (S3, S7) -------------------------
+--   * id, pilot_id, created_at never change; rows are never deleted;
+--   * current_version only moves +1, to an existing version row, and the new
+--     version starts unlocked;
+--   * locked becomes true only when a signature for the current version exists,
+--     and becomes false only together with a version increment;
+--   * voided only goes false -> true, never on a locked entry; voided_at and
+--     void_logged are set in that same update and are frozen afterwards;
+--   * once voided, the head state is final.
+CREATE OR REPLACE FUNCTION guard_flight_entry_head() RETURNS trigger AS $$
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    RAISE EXCEPTION 'flight_entries rows cannot be deleted; void the entry instead';
+  END IF;
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.current_version <> 0 OR NEW.locked OR NEW.locked_at IS NOT NULL
+       OR NEW.voided OR NEW.voided_at IS NOT NULL OR NEW.void_logged THEN
+      RAISE EXCEPTION 'A new entry must start at version 0, unlocked and not voided';
+    END IF;
+    RETURN NEW;
+  END IF;
+
+  IF NEW.id <> OLD.id OR NEW.pilot_id <> OLD.pilot_id OR NEW.created_at IS DISTINCT FROM OLD.created_at THEN
+    RAISE EXCEPTION 'flight_entries.id, pilot_id and created_at are immutable';
+  END IF;
+
+  IF OLD.voided THEN
+    IF NEW.voided IS DISTINCT FROM OLD.voided OR NEW.voided_at IS DISTINCT FROM OLD.voided_at
+       OR NEW.void_logged IS DISTINCT FROM OLD.void_logged OR NEW.current_version <> OLD.current_version
+       OR NEW.locked IS DISTINCT FROM OLD.locked OR NEW.locked_at IS DISTINCT FROM OLD.locked_at THEN
+      RAISE EXCEPTION 'Entry % is voided; its state is final', OLD.id;
+    END IF;
+    RETURN NEW;
+  END IF;
+
+  IF NEW.current_version <> OLD.current_version THEN
+    IF NEW.current_version <> OLD.current_version + 1 THEN
+      RAISE EXCEPTION 'current_version of entry % may only advance by one', OLD.id;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM flight_entry_versions WHERE entry_id = NEW.id AND version_no = NEW.current_version) THEN
+      RAISE EXCEPTION 'Version % of entry % does not exist', NEW.current_version, OLD.id;
+    END IF;
+    IF NEW.locked THEN
+      RAISE EXCEPTION 'A new version of entry % cannot start locked', OLD.id;
+    END IF;
+  END IF;
+
+  IF NEW.locked AND NOT OLD.locked THEN
+    IF NOT EXISTS (SELECT 1 FROM signatures WHERE entry_id = NEW.id AND version_no = NEW.current_version) THEN
+      RAISE EXCEPTION 'Entry % cannot be locked without a signature on its current version', OLD.id;
+    END IF;
+  END IF;
+  IF OLD.locked AND NOT NEW.locked AND NEW.current_version = OLD.current_version THEN
+    RAISE EXCEPTION 'Signed entry % can only be reopened by a new version', OLD.id;
+  END IF;
+  IF NEW.locked = OLD.locked AND NEW.locked_at IS DISTINCT FROM OLD.locked_at THEN
+    RAISE EXCEPTION 'locked_at of entry % cannot change without a lock transition', OLD.id;
+  END IF;
+
+  IF NEW.voided AND NOT OLD.voided THEN
+    IF OLD.locked OR NEW.locked THEN
+      RAISE EXCEPTION 'Signed entry % cannot be voided', OLD.id;
+    END IF;
+    IF NEW.current_version <> OLD.current_version THEN
+      RAISE EXCEPTION 'Voiding entry % cannot also change its version', OLD.id;
+    END IF;
+  ELSIF NEW.voided_at IS DISTINCT FROM OLD.voided_at OR NEW.void_logged IS DISTINCT FROM OLD.void_logged THEN
+    RAISE EXCEPTION 'voided_at / void_logged of entry % can only be set when voiding it', OLD.id;
+  END IF;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS trg_flight_entries_guard ON flight_entries;
+CREATE TRIGGER trg_flight_entries_guard
+  BEFORE INSERT OR UPDATE OR DELETE ON flight_entries
+  FOR EACH ROW EXECUTE FUNCTION guard_flight_entry_head();
+
+-- ---- Signature inserts (S6, S12) ----------------------------------------------
+-- A signature attests the entry's current version (matching content hash) of
+-- an entry that is neither voided nor already signed.
+CREATE OR REPLACE FUNCTION check_signature_insert() RETURNS trigger AS $$
+DECLARE head record; vhash text;
+BEGIN
+  SELECT current_version, locked, voided INTO head FROM flight_entries WHERE id = NEW.entry_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Entry % does not exist', NEW.entry_id;
+  END IF;
+  IF head.voided THEN
+    RAISE EXCEPTION 'Entry % is voided and cannot be signed', NEW.entry_id;
+  END IF;
+  IF head.locked THEN
+    RAISE EXCEPTION 'Entry % is already signed', NEW.entry_id;
+  END IF;
+  IF NEW.version_no <> head.current_version THEN
+    RAISE EXCEPTION 'A signature must attest the current version of entry %', NEW.entry_id;
+  END IF;
+  SELECT content_hash INTO vhash FROM flight_entry_versions WHERE entry_id = NEW.entry_id AND version_no = NEW.version_no;
+  IF vhash IS DISTINCT FROM NEW.content_hash THEN
+    RAISE EXCEPTION 'Signature content hash does not match version % of entry %', NEW.version_no, NEW.entry_id;
+  END IF;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS trg_signature_insert_check ON signatures;
+CREATE TRIGGER trg_signature_insert_check
+  BEFORE INSERT ON signatures
+  FOR EACH ROW EXECUTE FUNCTION check_signature_insert();
+
+-- ---- Ledger appends: contiguous seq, correct prev_hash -------------------------
+CREATE OR REPLACE FUNCTION check_ledger_append() RETURNS trigger AS $$
+DECLARE last record;
+BEGIN
+  SELECT seq, record_hash INTO last FROM audit_ledger ORDER BY seq DESC LIMIT 1;
+  IF NOT FOUND THEN
+    IF NEW.seq <> 0 OR NEW.prev_hash <> repeat('0', 64) THEN
+      RAISE EXCEPTION 'The first ledger record must have seq 0 and the genesis prev_hash';
+    END IF;
+  ELSIF NEW.seq <> last.seq + 1 OR NEW.prev_hash <> last.record_hash THEN
+    RAISE EXCEPTION 'Ledger append out of sequence (expected seq %)', last.seq + 1;
+  END IF;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS trg_ledger_append_check ON audit_ledger;
+CREATE TRIGGER trg_ledger_append_check
+  BEFORE INSERT ON audit_ledger
+  FOR EACH ROW EXECUTE FUNCTION check_ledger_append();
+
+-- ---- TRUNCATE bypasses row triggers: forbid it on append-only tables (S13) -----
+CREATE OR REPLACE FUNCTION forbid_truncate() RETURNS trigger AS $$
+BEGIN
+  RAISE EXCEPTION 'Table % is append-only; TRUNCATE is not permitted', TG_TABLE_NAME;
+END;
+$$ LANGUAGE plpgsql;
+
+DO $$
+DECLARE t text;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['flight_entries','flight_entry_versions','signatures','audit_ledger',
+                           'audit_checkpoints','account_events','stripe_events','entry_imports',
+                           'role_changes','signoff_requests','signoff_request_entries'] LOOP
+    IF to_regclass('public.' || t) IS NOT NULL THEN
+      EXECUTE format('DROP TRIGGER IF EXISTS %I ON public.%I', 'trg_' || t || '_no_truncate', t);
+      EXECUTE format('CREATE TRIGGER %I BEFORE TRUNCATE ON public.%I FOR EACH STATEMENT EXECUTE FUNCTION forbid_truncate()',
+                     'trg_' || t || '_no_truncate', t);
+    END IF;
+  END LOOP;
+END
+$$;
+
+-- ---- Row-level security and API-role grants (S14) ------------------------------
+-- Supabase exposes the public schema through PostgREST to the anon and
+-- authenticated roles. The app never uses that path: it connects as the table
+-- owner, which bypasses RLS. Enabling RLS with no policies therefore denies the
+-- API roles everything without affecting the app. Covers every table in public,
+-- including the unused legacy tables (flights, flight_legs, ...). Keep this
+-- block LAST in schema.sql so tables created above are included on first run.
+-- See docs/database-roles.sql for a least-privilege application role.
+DO $$
+DECLARE r record; api_role text;
+BEGIN
+  FOR r IN SELECT tablename FROM pg_tables WHERE schemaname = 'public' LOOP
+    BEGIN
+      EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', r.tablename);
+    EXCEPTION WHEN insufficient_privilege THEN
+      RAISE WARNING 'Could not enable RLS on public.% (not owner)', r.tablename;
+    END;
+  END LOOP;
+  FOREACH api_role IN ARRAY ARRAY['anon', 'authenticated'] LOOP
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = api_role) THEN
+      EXECUTE format('REVOKE ALL ON ALL TABLES IN SCHEMA public FROM %I', api_role);
+      EXECUTE format('REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM %I', api_role);
+      EXECUTE format('REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM %I', api_role);
+      EXECUTE format('ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES FROM %I', api_role);
+      EXECUTE format('ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON SEQUENCES FROM %I', api_role);
+      EXECUTE format('ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON FUNCTIONS FROM %I', api_role);
+    END IF;
+  END LOOP;
+END
+$$;
+-- ===== END fix/sign =====

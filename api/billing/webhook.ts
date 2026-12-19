@@ -2,11 +2,11 @@ import type { VercelRequest, VercelResponse } from "@vercel/node";
 import type { Stripe as StripeNs } from "stripe";
 import { getStripe, getStripeConfig, StripeNotConfiguredError } from "../../src/billing/stripe.js";
 import {
-  applyStripeSubscription,
+  claimStripeEvent,
   findUserByStripeCustomer,
   markStripeEventProcessed,
-  recordStripeEvent,
 } from "../../src/db/subscriptionRepository.js";
+import { processEvent } from "../../src/billing/webhookEvents.js";
 
 /**
  * Stripe webhook endpoint.
@@ -15,11 +15,22 @@ import {
  * Stripe.webhooks.constructEvent for signature verification - a parsed body
  * would have its key order and whitespace altered, breaking the signature.
  *
- * The event is recorded in stripe_events (idempotency: a Stripe retry of
- * the same event_id short-circuits to a 200), the subscription state on
- * the holder row is updated from the event, and the row is finally marked
- * processed. Any thrown error during processing flips the row's result
- * column to 'error' but the handler still returns 5xx so Stripe retries.
+ * Stripe does not guarantee delivery order, so an event's payload is never
+ * applied directly (an older "subscription.updated" arriving late, or an event
+ * about a superseded subscription, would otherwise win). Instead, any event
+ * about a customer's subscription or invoices is a trigger to RECONCILE that
+ * customer from live Stripe state (reconcileSubscriptionFromStripe), the same
+ * path the "Refresh status" button and the daily cron use.
+ *
+ * Every delivery is recorded in stripe_events. Results:
+ *   applied         reconciled from Stripe
+ *   no_subscription the customer has no subscriptions at all; nothing changed
+ *   unresolved      the customer is not linked to any pilot (kept for
+ *                   inspection / later retry; NOT silently "applied")
+ *   ignored         an event type we don't act on, or no customer on it
+ *   error           processing failed; 500 so Stripe retries
+ * A redelivery of an event that ended as error/unresolved is processed again;
+ * one that ended applied/ignored short-circuits to 200.
  */
 export const config = {
   api: { bodyParser: false },
@@ -64,59 +75,39 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
   let event: StripeNs.Event;
   try {
     event = stripe.webhooks.constructEvent(raw, signature, cfg.webhookSecret);
-  } catch (err) {
-    res.status(400).json({ error: err instanceof Error ? `Webhook signature verification failed: ${err.message}` : "Bad signature." });
+  } catch {
+    res.status(400).json({ error: "Webhook signature verification failed." });
     return;
   }
 
-  const userId = await resolveUserId(event);
-  // Idempotency: if Stripe has retried this event, we recorded it already.
-  const fresh = await recordStripeEvent(event.id, event.type, userId, event as unknown);
-  if (!fresh) {
+  const customerId = customerIdOf(event);
+  const userId = customerId ? await findUserByStripeCustomer(customerId) : null;
+  // Idempotency: a redelivery of an event that already reached a final result
+  // short-circuits; one that errored or was unresolved is processed again.
+  const claim = await claimStripeEvent(event.id, event.type, userId, event as unknown);
+  if (claim === "duplicate") {
     res.status(200).json({ duplicate: true });
     return;
   }
 
   try {
-    switch (event.type) {
-      case "customer.subscription.created":
-      case "customer.subscription.updated":
-      case "customer.subscription.deleted": {
-        const sub = event.data.object as StripeNs.Subscription;
-        if (!userId) break; // can't apply without a known holder
-        await applyStripeSubscription(userId, sub as unknown as Parameters<typeof applyStripeSubscription>[1]);
-        break;
-      }
-      case "invoice.paid":
-      case "invoice.payment_failed": {
-        // The subsequent subscription.updated event carries the canonical
-        // status; we don't need to mirror invoice-level state. Recorded
-        // for audit only.
-        break;
-      }
-      default:
-        // Unhandled events are still recorded for audit; the handler returns 200.
-        break;
-    }
-    await markStripeEventProcessed(event.id, "applied");
-    res.status(200).json({ received: true });
+    const result = await processEvent(event.type, customerId, userId);
+    await markStripeEventProcessed(event.id, result);
+    res.status(200).json({ received: true, result });
   } catch (err) {
     await markStripeEventProcessed(event.id, "error");
     // Surface 5xx so Stripe retries; the row is now marked error and ops can
-    // inspect stripe_events.payload to see what happened.
-    res.status(500).json({ error: err instanceof Error ? err.message : "Webhook processing failed." });
+    // inspect stripe_events.payload to see what happened. The error detail is
+    // logged, not returned.
+    console.error("stripe webhook processing failed", event.id, err);
+    res.status(500).json({ error: "Webhook processing failed." });
   }
 }
 
-/**
- * Map an incoming Stripe event back to a pilot row via the customer id that
- * lives on every event of interest. We persist the customer id on first
- * checkout, so by the time the first subscription event arrives the lookup
- * has the row to update.
- */
-async function resolveUserId(event: StripeNs.Event): Promise<string | null> {
-  const obj = event.data.object as unknown as { customer?: string | { id?: string } };
-  const customerId = typeof obj.customer === "string" ? obj.customer : obj.customer?.id;
-  if (!customerId) return null;
-  return findUserByStripeCustomer(customerId);
+/** The Stripe customer id carried on the event's object, if any. */
+function customerIdOf(event: StripeNs.Event): string | null {
+  const obj = event.data.object as unknown as { customer?: string | { id?: string } | null };
+  const c = obj?.customer;
+  if (typeof c === "string") return c;
+  return c?.id ?? null;
 }

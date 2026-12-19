@@ -41,7 +41,7 @@ function entryFor(pilotId: string, picName = "SELF"): FlightEntryInput {
     ],
     picName,
     landings: { day: 1, night: 0 },
-    conditions: { night: 0, ifr: 20 },
+    conditions: { night: 0, ifr: 0 }, // partial IFR needs a Y/Z flag now (D8)
     function: { primary: "SPIC", instructor: 0 },
     remarks: "skill test",
   };

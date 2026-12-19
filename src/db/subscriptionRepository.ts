@@ -7,8 +7,10 @@
  * the state machine only covers the free-trial side, which is enough to gate
  * writes and surface the countdown banner.
  *
- * States that allow writes (logging flights, signing off, exporting PDF,
- * accepting imports): trialing, active, past_due, cancelled-before-period-end.
+ * States that allow writes (logging flights, signing off, accepting imports):
+ * trialing (until trial end), active, cancelled (until period end), and
+ * past_due only within a grace of PAST_DUE_GRACE_DAYS after the paid period
+ * ended. Stripe's unpaid / incomplete / incomplete_expired map to read_only.
  * Read-only blocks every write but never blocks reads or voiding existing
  * entries; the holder can always clean up and view their own data.
  */
@@ -65,20 +67,60 @@ export async function getSubscription(userId: string): Promise<SubscriptionSnaps
   return rows[0] ? snapshotFromRow(rows[0]) : null;
 }
 
+/** Days of write access a past_due account keeps after its paid period ended. */
+export const PAST_DUE_GRACE_DAYS = 14;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 /**
- * Capability check used by every write endpoint. The states that allow writes
- * are kept in one place so adding new endpoints can't accidentally bypass the
- * trial gate. read_only is the only state that blocks writes today; once the
- * payment integration lands, past_due will keep writes during the 14-day
- * grace and cancelled will keep writes until the period ends.
+ * State-only capability check: whether a state can EVER allow writes. Kept for
+ * callers that only have the state; the time-aware decision is
+ * {@link canWriteAt}, which is what {@link userCanWrite} (and therefore
+ * requireWriteCapability) uses.
  */
 export function canWrite(state: SubscriptionState): boolean {
   return state === "trialing" || state === "active" || state === "past_due" || state === "cancelled";
 }
 
+/**
+ * Time-aware write decision, the single place the rules live:
+ *  - active: yes.
+ *  - trialing: until trial_ends_at (no end date = grandfathered/legacy: yes);
+ *    the daily cron flips an ended trial to read_only, this closes the gap.
+ *  - cancelled (cancel at period end): until subscription_period_end; the
+ *    reconcile cron flips it afterwards.
+ *  - past_due: only until subscription_period_end + PAST_DUE_GRACE_DAYS. With
+ *    no recorded period end there is no basis for a grace, so no.
+ *  - read_only (incl. Stripe unpaid/incomplete/incomplete_expired/canceled): no.
+ */
+export function canWriteAt(
+  s: Pick<SubscriptionSnapshot, "state" | "trialEndsAt" | "subscriptionPeriodEnd">,
+  now: Date = new Date(),
+): boolean {
+  const t = now.getTime();
+  const ts = (iso: string | null) => (iso ? new Date(iso).getTime() : null);
+  switch (s.state) {
+    case "active":
+      return true;
+    case "trialing": {
+      const end = ts(s.trialEndsAt);
+      return end === null || t < end;
+    }
+    case "cancelled": {
+      const end = ts(s.subscriptionPeriodEnd);
+      return end === null || t < end;
+    }
+    case "past_due": {
+      const end = ts(s.subscriptionPeriodEnd);
+      return end !== null && t < end + PAST_DUE_GRACE_DAYS * DAY_MS;
+    }
+    default:
+      return false;
+  }
+}
+
 export async function userCanWrite(userId: string): Promise<boolean> {
   const s = await getSubscription(userId);
-  return s ? canWrite(s.state) : false;
+  return s ? canWriteAt(s) : false;
 }
 
 /**
@@ -233,6 +275,30 @@ export async function setStripeIds(
   );
 }
 
+/**
+ * Store a newly created Stripe customer id on the holder row only if none is
+ * stored yet (`WHERE stripe_customer_id IS NULL`), and return the id that is
+ * stored afterwards. When two checkouts race, the first write wins and the
+ * loser gets the winner's id back (re-read), so every caller attaches to the
+ * same Stripe customer.
+ */
+export async function claimStripeCustomerId(userId: string, customerId: string): Promise<string> {
+  const { rows } = await getPool().query(
+    `UPDATE pilots SET stripe_customer_id = $2
+      WHERE id = $1 AND stripe_customer_id IS NULL
+      RETURNING stripe_customer_id`,
+    [userId, customerId],
+  );
+  if (rows[0]) return rows[0].stripe_customer_id as string;
+  const { rows: cur } = await getPool().query(
+    `SELECT stripe_customer_id FROM pilots WHERE id = $1`,
+    [userId],
+  );
+  const stored = cur[0]?.stripe_customer_id as string | null | undefined;
+  if (!stored) throw new Error("Account not found while storing the Stripe customer.");
+  return stored;
+}
+
 export async function findUserByStripeCustomer(customerId: string): Promise<string | null> {
   const { rows } = await getPool().query(
     `SELECT id FROM pilots WHERE stripe_customer_id = $1`,
@@ -244,6 +310,11 @@ export async function findUserByStripeCustomer(customerId: string): Promise<stri
 /**
  * Translate a Stripe subscription's status into our subscription_state. The
  * Stripe lifecycle is richer than what we use; this picks the closest match.
+ *
+ * Only `past_due` (a renewal payment failed and Stripe is still retrying)
+ * keeps a bounded write grace (see canWriteAt). `unpaid` (retries exhausted),
+ * `incomplete` (the first payment never succeeded), `incomplete_expired`,
+ * `canceled`, `paused` and anything unknown are read_only.
  */
 export function stripeStatusToState(
   stripeStatus: string,
@@ -255,9 +326,7 @@ export function stripeStatusToState(
   if (stripeStatus === "active" || stripeStatus === "trialing") {
     return cancelAtPeriodEnd ? "cancelled" : "active";
   }
-  if (stripeStatus === "past_due" || stripeStatus === "unpaid") return "past_due";
-  if (stripeStatus === "canceled" || stripeStatus === "incomplete_expired") return "read_only";
-  if (stripeStatus === "incomplete") return "past_due";
+  if (stripeStatus === "past_due") return "past_due";
   return "read_only";
 }
 
@@ -307,6 +376,40 @@ export async function applyStripeSubscription(
     [userId, state, sub.id, priceId, start, end],
   );
   return state;
+}
+
+/** Final results that mean "done, a redelivery has nothing left to do". */
+export const FINAL_STRIPE_EVENT_RESULTS = ["applied", "ignored"] as const;
+
+/**
+ * Record a Stripe event delivery and decide whether to process it. Returns
+ * "new" on first delivery, "retry" when the event was seen before but did not
+ * reach a final result (error / unresolved / never finished), and "duplicate"
+ * when it was already applied or ignored. A retry refreshes the user_id in case
+ * the customer has since been linked to a pilot.
+ */
+export async function claimStripeEvent(
+  stripeEventId: string,
+  type: string,
+  userId: string | null,
+  payload: unknown,
+): Promise<"new" | "retry" | "duplicate"> {
+  const { rowCount } = await getPool().query(
+    `INSERT INTO stripe_events (stripe_event_id, type, user_id, payload)
+       VALUES ($1, $2, $3, $4)
+       ON CONFLICT (stripe_event_id) DO NOTHING`,
+    [stripeEventId, type, userId, payload],
+  );
+  if ((rowCount ?? 0) > 0) return "new";
+  const { rows } = await getPool().query(
+    `UPDATE stripe_events
+        SET user_id = COALESCE($2, user_id)
+      WHERE stripe_event_id = $1
+        AND (result IS NULL OR result <> ALL($3::text[]))
+      RETURNING stripe_event_id`,
+    [stripeEventId, userId, [...FINAL_STRIPE_EVENT_RESULTS]],
+  );
+  return rows.length > 0 ? "retry" : "duplicate";
 }
 
 /**

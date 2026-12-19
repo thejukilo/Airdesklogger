@@ -115,3 +115,25 @@ describe("capzlog combined (multi-category) PDF import", () => {
     });
   });
 });
+
+describe("capzlog PDF input caps (B4)", async () => {
+  const mod = await import("../src/import/capzlogPdf.js");
+
+  it("handles very large item arrays without a stack overflow (no Math.max spread)", () => {
+    const items = Array.from({ length: 200_000 }, (_, i) => ({ str: "w", x: 500, y: i % 700, page: 1 }));
+    expect(() => mod.extractCapzlogPdf(items)).not.toThrow();
+  });
+
+  it("rejects malformed or oversized items and rows", () => {
+    expect(mod.CapzlogTextItemsSchema.safeParse([{ str: "a", x: 1, y: 2 }]).success).toBe(true);
+    expect(mod.CapzlogTextItemsSchema.safeParse([{ str: "a", x: Infinity, y: 2 }]).success).toBe(false);
+    expect(mod.CapzlogTextItemsSchema.safeParse([{ str: "a".repeat(mod.MAX_ITEM_STR + 1), x: 1, y: 2 }]).success).toBe(false);
+    expect(mod.CapzlogTextItemsSchema.safeParse(Array.from({ length: mod.MAX_PDF_ITEMS + 1 }, () => ({ str: "a", x: 1, y: 1 }))).success).toBe(false);
+    const rows = mod.capzlogPdfRowsSchema(2);
+    expect(rows.safeParse([{ category: "airplane", cells: { date: "1/1/2026" } }]).success).toBe(true);
+    expect(rows.safeParse([{ category: "airplane", cells: { date: 5 } }]).success).toBe(false);
+    expect(rows.safeParse([{ category: "airplane", cells: {} }, { category: "airplane", cells: {} }, { category: "airplane", cells: {} }]).success).toBe(false);
+    const manyCells = Object.fromEntries(Array.from({ length: mod.MAX_CELLS_PER_ROW + 1 }, (_, i) => [`c${i}`, "x"]));
+    expect(rows.safeParse([{ category: "airplane", cells: manyCells }]).success).toBe(false);
+  });
+});

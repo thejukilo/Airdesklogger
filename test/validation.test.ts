@@ -16,7 +16,9 @@ function baseEntry(over: Partial<FlightEntryInput> = {}): FlightEntryInput {
     ],
     picName: "SELF",
     landings: { day: 1, night: 0 },
-    conditions: { night: 0, ifr: 30 },
+    // A full IFR flight. (Was a partial 30 min without a Y/Z flag, which the
+    // server now rejects - review finding D8.)
+    conditions: { night: 0, ifr: 90 },
     function: { primary: "PIC", instructor: 0 },
     remarks: "",
     ...over,
@@ -37,6 +39,7 @@ describe("entry validation & column derivation", () => {
     const r = validateEntry(
       baseEntry({
         aircraft: { makeModelVariant: "Cameron Z-90", registration: "HB-QXX", engineClass: "SE", multiPilot: false, category: "BALLOON" },
+        conditions: { night: 0, ifr: 0 },
         balloonFlightType: "TETHERED",
       }),
     );
@@ -53,6 +56,7 @@ describe("entry validation & column derivation", () => {
     const r = validateEntry(
       baseEntry({
         aircraft: { makeModelVariant: "ASK 21", registration: "HB-3XXX", engineClass: "SE", multiPilot: false, category: "SAILPLANE" },
+        conditions: { night: 0, ifr: 0 },
         launchMethod: "WINCH",
       }),
     );
@@ -72,6 +76,7 @@ describe("entry validation & column derivation", () => {
     const r = validateEntry(
       baseEntry({
         aircraft: { makeModelVariant: "Cameron Z-90", registration: "HB-QXX", engineClass: "SE", multiPilot: false, category: "BALLOON" },
+        conditions: { night: 0, ifr: 0 },
         balloonFlightType: "FREE",
         inflations: 2,
       }),
@@ -96,7 +101,7 @@ describe("entry validation & column derivation", () => {
     expect(d.multiEngine).toBe(0);
     expect(d.multiPilot).toBe(0);
     expect(d.pic).toBe(90);
-    expect(d.ifr).toBe(30);
+    expect(d.ifr).toBe(90);
     expect(d.isMultiFlight).toBe(false);
   });
 
@@ -130,6 +135,7 @@ describe("entry validation & column derivation", () => {
             arrivalTime: new Date("2026-05-25T10:45:00Z"),
           },
         ],
+        conditions: { night: 0, ifr: 0 },
       }),
     );
     expect(r.valid).toBe(true);
@@ -162,7 +168,10 @@ describe("entry validation & column derivation", () => {
 
   it("does not credit instructor time from the jump seat", () => {
     const r = validateEntry(
-      baseEntry({ function: { primary: "CO_PILOT", instructor: 0, instructorPosition: "JUMP_SEAT" } }),
+      baseEntry({
+        aircraft: { makeModelVariant: "A320", registration: "G-EZAB", engineClass: "ME", multiPilot: true },
+        function: { primary: "CO_PILOT", instructor: 0, instructorPosition: "JUMP_SEAT" },
+      }),
     );
     expect(r.valid).toBe(true);
     expect(r.derived!.instructor).toBe(0);
@@ -183,12 +192,21 @@ describe("entry validation & column derivation", () => {
   });
 
   it("logs a safety pilot's time only when they took control (FOCA 2.3.5)", () => {
+    // Took control: only the explicit time in control is logged, as PIC (the old
+    // behaviour credited the whole block time - review finding D7).
     const tookControl = validateEntry(
-      baseEntry({ function: { primary: "SAFETY_PILOT", instructor: 0, tookControl: true } }),
+      baseEntry({ function: { primary: "SAFETY_PILOT", instructor: 0, tookControl: true, timeInControl: 25 } }),
     );
     expect(tookControl.valid).toBe(true);
-    expect(tookControl.derived!.total).toBe(90); // block time, logged as PIC
-    expect(tookControl.derived!.pic).toBe(90);
+    expect(tookControl.derived!.total).toBe(25);
+    expect(tookControl.derived!.pic).toBe(25);
+    expect(tookControl.derived!.ifr).toBeLessThanOrEqual(25);
+
+    const missing = validateEntry(
+      baseEntry({ function: { primary: "SAFETY_PILOT", instructor: 0, tookControl: true } }),
+    );
+    expect(missing.valid).toBe(false);
+    expect(missing.issues.some((i) => i.field === "function.timeInControl")).toBe(true);
 
     const noControl = validateEntry(
       baseEntry({ function: { primary: "SAFETY_PILOT", instructor: 0, tookControl: false } }),
@@ -212,6 +230,7 @@ describe("entry validation & column derivation", () => {
     const onSailplane = validateEntry(
       baseEntry({
         aircraft: { makeModelVariant: "ASK-21", registration: "G-GLID", engineClass: "SE", multiPilot: false, category: "SAILPLANE" },
+        conditions: { night: 0, ifr: 0 },
         launchMethod: "WINCH",
       }),
     );
@@ -227,8 +246,8 @@ describe("entry validation & column derivation", () => {
     expect(r.derived!.total).toBe(60);
     expect(r.derived!.singleEngine).toBe(60);
     expect(r.derived!.flightTimeMinutes).toBe(60);
-    // IFR was 30 (<= 60), so it is unaffected and still within the reduced total.
-    expect(r.derived!.ifr).toBe(30);
+    // IFR was the full 90 minutes; it is capped at the reduced total.
+    expect(r.derived!.ifr).toBe(60);
   });
 
   it("rejects a reduced flight time without the series-of-flights attribute", () => {
@@ -244,7 +263,12 @@ describe("entry validation & column derivation", () => {
   });
 
   it("logs a cruise-relief co-pilot in the co-pilot column (AMC1 FCL.050)", () => {
-    const r = validateEntry(baseEntry({ function: { primary: "CRUISE_RELIEF", instructor: 0 } }));
+    const r = validateEntry(
+      baseEntry({
+        aircraft: { makeModelVariant: "A320", registration: "G-EZAB", engineClass: "ME", multiPilot: true },
+        function: { primary: "CRUISE_RELIEF", instructor: 0 },
+      }),
+    );
     expect(r.valid).toBe(true);
     expect(r.derived!.coPilot).toBe(r.derived!.total);
     expect(r.derived!.pic).toBe(0);
@@ -256,5 +280,93 @@ describe("entry validation & column derivation", () => {
     expect(r.valid).toBe(true);
     expect(r.derived!.ifr).toBe(40);
     expect(r.derived!.total).toBe(90);
+  });
+
+  // ---- Function-time rules (review findings D5-D9) ----
+  const MPA = { makeModelVariant: "A320", registration: "G-EZAB", engineClass: "ME" as const, multiPilot: true };
+  const GLIDER = { makeModelVariant: "ASK 21", registration: "HB-3XXX", engineClass: "SE" as const, multiPilot: false, category: "SAILPLANE" as const };
+  const BALLOON = { makeModelVariant: "Cameron Z-90", registration: "HB-QXX", engineClass: "SE" as const, multiPilot: false, category: "BALLOON" as const };
+  const fieldOf = (r: ReturnType<typeof validateEntry>) => r.issues.map((i) => i.field);
+
+  it("D5: PICUS and co-pilot only on a multi-pilot aircraft", () => {
+    for (const primary of ["PICUS", "CO_PILOT", "CRUISE_RELIEF"] as const) {
+      const sp = validateEntry(baseEntry({ function: { primary, instructor: 0 } }));
+      expect(sp.valid, primary).toBe(false);
+      expect(fieldOf(sp)).toContain("function.primary");
+      const mp = validateEntry(baseEntry({ aircraft: MPA, function: { primary, instructor: 0 } }));
+      expect(mp.valid, primary).toBe(true);
+    }
+  });
+
+  it("D5: no PICUS / co-pilot / SPIC / IFR on sailplanes and balloons", () => {
+    for (const aircraft of [GLIDER, BALLOON]) {
+      for (const primary of ["PICUS", "CO_PILOT", "SPIC"] as const) {
+        const r = validateEntry(baseEntry({ aircraft, conditions: { night: 0, ifr: 0 }, function: { primary, instructor: 0 } }));
+        expect(r.valid, `${aircraft.category} ${primary}`).toBe(false);
+      }
+      const ifr = validateEntry(baseEntry({ aircraft, conditions: { night: 0, ifr: 90 } }));
+      expect(ifr.valid).toBe(false);
+      expect(fieldOf(ifr)).toContain("conditions.ifr");
+    }
+  });
+
+  it("D6: a supervising instructor logs no time (LOFT 2.3.2)", () => {
+    const r = validateEntry(baseEntry({ function: { primary: "PIC", instructor: 0, instructorPosition: "SUPERVISING" } }));
+    expect(r.valid).toBe(true);
+    expect(r.derived!.total).toBe(0);
+    expect(r.derived!.pic).toBe(0);
+    expect(r.derived!.instructor).toBe(0);
+    expect(r.derived!.ifr).toBe(0);
+  });
+
+  it("D6: DUAL (or another trainee capacity) cannot be combined with an instructor position", () => {
+    for (const pos of ["PILOT_SEAT", "SUPERVISING", "EXAMINER", "JUMP_SEAT"] as const) {
+      const r = validateEntry(baseEntry({ picName: "Jane Doe", function: { primary: "DUAL", instructor: 0, instructorPosition: pos } }));
+      expect(r.valid, pos).toBe(false);
+      expect(fieldOf(r)).toContain("function.instructorPosition");
+    }
+    const spic = validateEntry(baseEntry({ function: { primary: "SPIC", instructor: 0, instructorPosition: "PILOT_SEAT" } }));
+    expect(spic.valid).toBe(false);
+  });
+
+  it("D6: an examiner in a pilot seat logs PIC and instructor time", () => {
+    const r = validateEntry(baseEntry({ function: { primary: "PIC", instructor: 0, instructorPosition: "EXAMINER" } }));
+    expect(r.valid).toBe(true);
+    expect(r.derived!.pic).toBe(90);
+    expect(r.derived!.instructor).toBe(90);
+  });
+
+  it("D7: time in control is capped by the block time and only for a safety pilot", () => {
+    const over = validateEntry(baseEntry({ function: { primary: "SAFETY_PILOT", instructor: 0, tookControl: true, timeInControl: 91 } }));
+    expect(over.valid).toBe(false);
+    const notSafety = validateEntry(baseEntry({ function: { primary: "PIC", instructor: 0, timeInControl: 10 } }));
+    expect(notSafety.valid).toBe(false);
+    const noControl = validateEntry(baseEntry({ function: { primary: "SAFETY_PILOT", instructor: 0, tookControl: false, timeInControl: 10 } }));
+    expect(noControl.valid).toBe(false);
+  });
+
+  it("D8: IFR time is validated server-side", () => {
+    // Partial IFR on a single flight needs the Y/Z indication.
+    const partial = validateEntry(baseEntry({ conditions: { night: 0, ifr: 30 } }));
+    expect(partial.valid).toBe(false);
+    expect(fieldOf(partial)).toContain("conditions.ifr");
+    // A Y/Z flight must have a partial value.
+    const yzFull = validateEntry(baseEntry({ attributes: ["yz_flight"], conditions: { night: 0, ifr: 90 } }));
+    expect(yzFull.valid).toBe(false);
+    // More than the block time is rejected.
+    const tooMuch = validateEntry(baseEntry({ conditions: { night: 0, ifr: 91 } }));
+    expect(tooMuch.valid).toBe(false);
+    // A VFR flight is fine.
+    expect(validateEntry(baseEntry({ conditions: { night: 0, ifr: 0 } })).valid).toBe(true);
+  });
+
+  it("D9: solo is PIC with no instructor and needs the instructor's countersignature", () => {
+    const solo = validateEntry(baseEntry({ attributes: ["solo"] }));
+    expect(solo.valid).toBe(true);
+    expect(solo.derived!.signatureRequired).toBe(true);
+    const dualSolo = validateEntry(baseEntry({ picName: "Jane Doe", attributes: ["solo"], function: { primary: "DUAL", instructor: 0 } }));
+    expect(dualSolo.valid).toBe(false);
+    const training = validateEntry(baseEntry({ attributes: ["training_flight"] }));
+    expect(training.derived!.signatureRequired).toBe(true);
   });
 });

@@ -84,7 +84,6 @@ src/
 api/               Vercel serverless functions. Thin handlers over the domain logic.
   health.ts          Liveness check.
   validate.ts        Validates one entry and returns the derived columns.
-  logbook-pdf.ts     Renders entries to a PDF.
   auth/[action].ts   Register, login and verify-email (one function, path-dispatched).
   auth/mfa/[action].ts  MFA setup and activate (one function).
   entries/           Create, list, read, amend and sign-off endpoints.
@@ -237,6 +236,8 @@ Walk through the whole lifecycle and produce a sample PDF (`logbook-sample.pdf`)
 npm run demo
 ```
 
+To run the whole app locally (API, web app, test accounts and a mail catcher for emailed links), see [docs/local-development.md](docs/local-development.md): `npm run dev:setup`, then `npm run dev:api` and `npm run dev:web`.
+
 For a local database during development you can run a throwaway PostgreSQL on a Unix socket and talk to it like this:
 
 ```
@@ -253,7 +254,7 @@ npm run typecheck
 
 The `web` folder is a Vite + React single-page app, styled with Tailwind, kept as a separate workspace so the audited backend and the user interface stay cleanly apart. It talks to the same API over relative `/api` paths and keeps the session token in the browser. The screens are sign-in and registration; the logbook list, shown as a wide table that lays out every recorded column (date, aircraft, route, block off and on, total, function, the PIC, co-pilot, dual and instructor splits, night, IFR and landings) with a PDF export button; a form to record a flight; an entry view that lays out the full detail of the flight (every time column, the function and operating role, crew, instructor seat, launch method and the structured attributes) alongside the change history and the sign-offs; an account page that holds the profile and certificates, lets the holder pick the export paper size (A4 or US Letter), and enrols the second factor (a TOTP QR code); and a countersigning panel where an instructor or examiner draws their signature, presents a code, and locks the entry.
 
-The flight form follows the order of the paper logbook. The date comes first, then the aircraft, which fills itself in from the registration as the pilot types (the lookup runs in the background, with no button to press). Departure and arrival are entered as ICAO codes with the matched airport name shown beside each so a typo is obvious. Block off and block on are entered as clock times against the flight date, and the pilot chooses whether those times are UTC or local; a local entry is converted to UTC before it is stored, because the record itself is always UTC. The pilot function is a dropdown (PIC, co-pilot, dual, PICUS, SPIC and safety pilot) with the operating role kept as a separate field, since whether a pilot was flying or monitoring is independent of the capacity they logged. Instructor time has its own field, the flight rules select between VFR and IFR, and the structured FOCA attributes (skill test, proficiency check, cross country and the rest) are a grid of checkboxes so a check that needs a sign-off is recorded as a value rather than buried in the remarks. A user becomes a signer by declaring an instructor or examiner certificate on their profile, and that certificate number is recorded on every sign-off they make. The certificate is self-declared and not yet verified against the authority, which is a deliberate, documented choice; the recorded number keeps every sign-off attributable and auditable. It is web first; a React Native app for iOS and Android can later reuse the same API and the domain types.
+The flight form follows the order of the paper logbook. The date comes first, then the aircraft, which fills itself in from the registration as the pilot types (the lookup runs in the background, with no button to press). Departure and arrival are entered as ICAO codes with the matched airport name shown beside each so a typo is obvious. Block off and block on are entered as clock times against the flight date, and the pilot chooses whether those times are UTC or local; a local entry is converted to UTC before it is stored, because the record itself is always UTC. The pilot function is a dropdown (PIC, co-pilot, dual, PICUS, SPIC and safety pilot) with the operating role kept as a separate field, since whether a pilot was flying or monitoring is independent of the capacity they logged. Instructor time has its own field, the flight rules select between VFR and IFR, and the structured FOCA attributes (skill test, proficiency check, cross country and the rest) are a grid of checkboxes so a check that needs a sign-off is recorded as a value rather than buried in the remarks. Instructors and examiners do not need an account to sign: the holder sends a sign-off request to the signer's email (the link is only ever emailed to the signer, never shown to the holder) or hands over their device for an in-person signature. The signer reviews the full entry, types name and licence, draws the signature, and the platform seals the signature image, identity fields and signing evidence (IP address, device, approximate location, confirmation method, time) into a platform-attested signature (FOCA GM/INFO 2.4.3-2.4.5). Signing inside the app with a personal signing key requires an account whose signer role (instructor, examiner, ATO, ...) an administrator has granted after checking the certificate; declaring a certificate number on the profile does not grant any role. It is web first; a React Native app for iOS and Android can later reuse the same API and the domain types.
 
 Run it in development against a running API by pointing the dev proxy at that API:
 
@@ -312,8 +313,7 @@ The functions in `api/` are deliberately thin. They parse and check the request,
 Open endpoints (no database needed):
 
 - `GET /api/health` reports that the service is running and returns the current UTC time.
-- `POST /api/validate` takes one flight entry as JSON, validates it, and returns the twelve derived column values. A time that is not in UTC comes back as a 400. A rule failure (for example a multi-flight grouping that does not return to its origin) comes back as a 422 with the list of issues.
-- `POST /api/logbook-pdf` takes a holder name and a list of entries and returns a PDF in the EASA layout. Every entry is validated first, so an invalid entry stops the render and names the row that failed.
+- `POST /api/validate` (login required) takes one flight entry as JSON and runs the full server-side validation as a dry run (reference data, function-time rules, night computation), returning the derived column values without storing anything. Local times are converted to UTC using the aerodrome time zone; if that is not possible the request comes back as a 422. A rule failure (for example a multi-flight grouping that does not return to its origin) comes back as a 422 with the list of issues.
 
 Account endpoints:
 
@@ -370,6 +370,8 @@ A note on the function count. Every file under `api/` is one serverless function
 Set the auth secrets. Two environment variables are required for anything beyond the open endpoints, and the service refuses to use weak values: `AUTH_JWT_SECRET` (at least 32 characters, signs session tokens) and `AUTH_SIGNING_MASTER_KEY` (exactly 64 hex characters, wraps each signer's private key). An optional `ADMIN_BOOTSTRAP_TOKEN` lets a registration request grant elevated roles. The `.env.example` file shows how to generate each one. These come from the environment, never the database.
 
 Keep signing keys out of reach. Private signing keys are wrapped under the master key before they are stored, and the master key lives only in the environment, so a database leak alone does not expose a usable key.
+
+Address autocomplete (optional). The sign-up and profile pages can suggest addresses through Google Places. Set `VITE_GOOGLE_MAPS_API_KEY` at build time (in Vercel, as an environment variable available to the build) to enable it; restrict the key by HTTP referer to your domain(s) and to the Maps JavaScript and Places APIs in the Google Cloud console. When it is unset, the address fields are plain inputs and no Google script is loaded. The key is never committed to the repository.
 
 ## How an auditor can check the data
 

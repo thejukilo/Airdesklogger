@@ -57,7 +57,7 @@ export async function sendSignoffEmail(m: SignoffEmail): Promise<boolean> {
     `  Route:    ${m.flight.route}\n` +
     `  Total:    ${m.flight.total}\n\n` +
     `To review the entry and add your signature, open this link:\n${m.link}\n\n` +
-    `The link works once and will expire. If you were not expecting this, you can ignore the message.\n\n` +
+    `The link works once and will expire. Please do not forward it: whoever opens it can sign. If you were not expecting this, you can ignore the message.\n\n` +
     `Sent by Airdeck Log on behalf of ${m.holderName}.`;
 
   const html =
@@ -70,8 +70,8 @@ export async function sendSignoffEmail(m: SignoffEmail): Promise<boolean> {
     row("Route", m.flight.route) +
     row("Total", m.flight.total) +
     `</table>` +
-    `<p><a href="${m.link}" style="color:#1a1a1a">Review the entry and add your signature</a></p>` +
-    `<p style="color:#666;font-size:13px">The link works once and will expire. If you were not expecting this, you can ignore the message.</p>` +
+    `<p><a href="${escapeHtml(m.link)}" style="color:#1a1a1a">Review the entry and add your signature</a></p>` +
+    `<p style="color:#666;font-size:13px">The link works once and will expire. Please do not forward it: whoever opens it can sign. If you were not expecting this, you can ignore the message.</p>` +
     `<p style="color:#666;font-size:13px">Sent by Airdeck Log on behalf of ${escapeHtml(m.holderName)}.</p>` +
     `</div>`;
 
@@ -115,7 +115,7 @@ export async function sendVerificationEmail(m: { to: string; name: string; link:
   const text =
     `Hello ${greetingName},\n\n` +
     `Welcome to Airdeck Log. Please confirm this email address to activate your account.\n\n` +
-    `Open this link to confirm:\n${m.link}\n\n` +
+    `Open this link to confirm (it is valid for 48 hours):\n${m.link}\n\n` +
     `If you did not create an account, you can ignore this message.\n\n` +
     `Sent by Airdeck Log.`;
 
@@ -124,7 +124,7 @@ export async function sendVerificationEmail(m: { to: string; name: string; link:
     `<p>Hello ${escapeHtml(greetingName)},</p>` +
     `<p>Welcome to Airdeck Log. Please confirm this email address to activate your account.</p>` +
     `<p><a href="${m.link}" style="color:#1a1a1a">Confirm my email address</a></p>` +
-    `<p style="color:#666;font-size:13px">If you did not create an account, you can ignore this message.</p>` +
+    `<p style="color:#666;font-size:13px">The link is valid for 48 hours. If you did not create an account, you can ignore this message.</p>` +
     `<p style="color:#666;font-size:13px">Sent by Airdeck Log.</p>` +
     `</div>`;
 
@@ -240,7 +240,7 @@ export async function sendEntryReopenedEmail(m: {
     `<ul style="margin:0 0 12px 0;padding-left:18px;color:#1a1a1a">` +
     changeLines.map((c) => `<li>${escapeHtml(c)}</li>`).join("") +
     `</ul>` +
-    `<p><a href="${m.link}" style="display:inline-block;background:#2563eb;color:#fff;padding:9px 16px;border-radius:8px;text-decoration:none">Review and sign the entry</a></p>` +
+    `<p><a href="${escapeHtml(m.link)}" style="display:inline-block;background:#2563eb;color:#fff;padding:9px 16px;border-radius:8px;text-decoration:none">Review and sign the entry</a></p>` +
     `<p style="color:#666;font-size:13px">The link works once and will expire. Sent by Airdeck Log on behalf of ${escapeHtml(m.holderName)}.</p>` +
     `</div>`;
 
@@ -265,6 +265,91 @@ export async function sendEntryReopenedEmail(m: {
     console.error("entry-reopened email failed:", err);
     return false;
   }
+}
+
+/** Send a plain transactional message; false when SMTP is off or sending fails. */
+async function sendPlain(m: { to: string; subject: string; text: string; html: string; what: string }): Promise<boolean> {
+  if (!emailConfigured()) return false;
+  try {
+    const transport = nodemailer.createTransport({
+      host: process.env.SMTP_HOST,
+      port: Number(process.env.SMTP_PORT ?? "587"),
+      secure: process.env.SMTP_SECURE === "true",
+      ...(process.env.SMTP_USER
+        ? { auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS ?? "" } }
+        : {}),
+    });
+    await transport.sendMail({ from: process.env.SMTP_FROM, to: m.to, subject: m.subject, text: m.text, html: m.html });
+    return true;
+  } catch (err) {
+    console.error(`${m.what} email failed:`, err);
+    return false;
+  }
+}
+
+/**
+ * Sent instead of a verification email when someone registers with an address
+ * that already has an account, so the registration response can be identical
+ * either way (no account enumeration) while the owner still learns what happened.
+ */
+export async function sendAccountExistsEmail(m: { to: string; name: string; loginLink: string; resetLink: string }): Promise<boolean> {
+  const greetingName = m.name?.trim() || "there";
+  const text =
+    `Hello ${greetingName},\n\n` +
+    `Someone (hopefully you) just tried to create an Airdeck Log account with this email address, but you already have one.\n\n` +
+    `Sign in: ${m.loginLink}\n` +
+    `Forgot your password? ${m.resetLink}\n\n` +
+    `If this was not you, you can ignore this message; nothing has changed on your account.\n\n` +
+    `Sent by Airdeck Log.`;
+  const html =
+    `<div style="font-family:system-ui,Arial,sans-serif;font-size:15px;color:#1a1a1a;line-height:1.5">` +
+    `<p>Hello ${escapeHtml(greetingName)},</p>` +
+    `<p>Someone (hopefully you) just tried to create an Airdeck Log account with this email address, but you already have one.</p>` +
+    `<p><a href="${m.loginLink}" style="color:#1a1a1a">Sign in</a> &middot; <a href="${m.resetLink}" style="color:#1a1a1a">Reset your password</a></p>` +
+    `<p style="color:#666;font-size:13px">If this was not you, you can ignore this message; nothing has changed on your account.</p>` +
+    `<p style="color:#666;font-size:13px">Sent by Airdeck Log.</p>` +
+    `</div>`;
+  return sendPlain({ to: m.to, subject: "You already have an Airdeck Log account", text, html, what: "account-exists" });
+}
+
+/** Best-effort notice of a security-relevant change (MFA, password, sessions). */
+export async function sendSecurityNoticeEmail(m: { to: string; name: string; change: string }): Promise<boolean> {
+  const greetingName = m.name?.trim() || "there";
+  const text =
+    `Hello ${greetingName},\n\n` +
+    `A security setting on your Airdeck Log account was just changed:\n  ${m.change}\n\n` +
+    `If you made this change, no action is needed. If you did not, reset your password immediately and contact support.\n\n` +
+    `Sent by Airdeck Log.`;
+  const html =
+    `<div style="font-family:system-ui,Arial,sans-serif;font-size:15px;color:#1a1a1a;line-height:1.5">` +
+    `<p>Hello ${escapeHtml(greetingName)},</p>` +
+    `<p>A security setting on your Airdeck Log account was just changed:</p>` +
+    `<p><strong>${escapeHtml(m.change)}</strong></p>` +
+    `<p style="color:#666;font-size:13px">If you made this change, no action is needed. If you did not, reset your password immediately and contact support.</p>` +
+    `<p style="color:#666;font-size:13px">Sent by Airdeck Log.</p>` +
+    `</div>`;
+  return sendPlain({ to: m.to, subject: "Security change on your Airdeck Log account", text, html, what: "security-notice" });
+}
+
+/**
+ * The one-time code for in-person signing (SIGNOFF_INPERSON_OTP=true), sent to
+ * the address stored on the sign-off request.
+ */
+export async function sendSignoffCodeEmail(m: { to: string; signerName: string; code: string }): Promise<boolean> {
+  const greetingName = m.signerName?.trim() || "there";
+  const text =
+    `Hello ${greetingName},\n\n` +
+    `Your code to countersign the logbook entry in front of you is: ${m.code}\n\n` +
+    `It is valid for 10 minutes. If you are not signing a logbook right now, do not share this code and ignore this message.\n\n` +
+    `Sent by Airdeck Log.`;
+  const html =
+    `<div style="font-family:system-ui,Arial,sans-serif;font-size:15px;color:#1a1a1a;line-height:1.5">` +
+    `<p>Hello ${escapeHtml(greetingName)},</p>` +
+    `<p>Your code to countersign the logbook entry in front of you is:</p>` +
+    `<p style="font-size:24px;font-weight:600;letter-spacing:4px">${escapeHtml(m.code)}</p>` +
+    `<p style="color:#666;font-size:13px">It is valid for 10 minutes. If you are not signing a logbook right now, do not share this code and ignore this message.</p>` +
+    `</div>`;
+  return sendPlain({ to: m.to, subject: `Your Airdeck Log signing code: ${m.code}`, text, html, what: "sign-off code" });
 }
 
 function escapeHtml(s: string): string {

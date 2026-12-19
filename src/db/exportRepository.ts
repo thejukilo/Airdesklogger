@@ -10,12 +10,13 @@
  */
 
 import { getPool } from "./pool.js";
-import { verifySignature } from "../domain/signature.js";
+import { verifyStoredSignature } from "../domain/signature.js";
 import type { SignerRole } from "../domain/signature.js";
 import type { DerivedColumns } from "../domain/types.js";
 import type { LogbookEntryForPdf } from "../pdf/logbook.js";
 import { timezoneAt } from "../http/timezone.js";
 import { isNoLocationIndicator } from "../domain/icao.js";
+import { rowValues, zeroTotals, addInto, type ColumnTotals } from "../domain/totals.js";
 
 export interface ExportSignature {
   signerName: string;
@@ -25,6 +26,14 @@ export interface ExportSignature {
   signedPlace: string | null;
   signatureImage: string | null;
   valid: boolean;
+  /** fix/sign: how the signer was verified (account_mfa | email_link | in_person | email_otp; null = legacy). */
+  verificationMethod?: string | null;
+  /** fix/sign: false = platform-attested, email-confirmed (no signer account key). */
+  signerKeySigned?: boolean;
+  /** fix/sign: the signer email is an admin-verified signer for the capacity. */
+  signerVerified?: boolean | null;
+  /** fix/sign: anomaly flag (signing IP used by the holder, or same email/domain). */
+  samePartySuspected?: boolean;
 }
 
 export interface ExportVersion {
@@ -78,6 +87,8 @@ function toRow(
   // stored UTC instant back to local wall-clock when the holder originally
   // entered the time in local civil time. ZZZZ legs have no tz.
   const tz = airportTzByIcao.get(String(columns.departurePlace ?? "").toUpperCase());
+  // The arrival time is shown in the ARRIVAL aerodrome's local time (D14).
+  const arrTz = airportTzByIcao.get(String(columns.arrivalPlace ?? "").toUpperCase());
   const primaryFunction = (content.function as { primary?: string } | undefined)?.primary;
   return {
     ...columns,
@@ -89,6 +100,7 @@ function toRow(
     ...(primaryFunction ? { pilotFunction: primaryFunction } : {}),
     signed,
     ...(tz ? { airportTz: tz } : {}),
+    ...(arrTz ? { arrivalTz: arrTz } : {}),
     signatureMissing,
   };
 }
@@ -157,7 +169,7 @@ export async function loadLogbookForExport(
         AND v.content->'columns'->>'date' >= COALESCE($2, '0000-01-01')
         AND v.content->'columns'->>'date' <= COALESCE($3, '9999-12-31')
         AND ($4::uuid[] IS NULL OR e.id = ANY($4::uuid[]))
-      ORDER BY v.content->'columns'->>'date' ASC, e.created_at ASC`,
+      ORDER BY COALESCE(v.content->'columns'->>'departureTime', v.content->'columns'->>'date') ASC, e.created_at ASC`,
     [pilotId, range.from ?? null, range.to ?? null, filterIds],
   );
   if (entryRows.length === 0) return [];
@@ -166,7 +178,10 @@ export async function loadLogbookForExport(
 
   const { rows: sigRows } = await pool.query(
     `SELECT s.entry_id, s.version_no, s.signer_role, s.content_hash, s.signature, s.public_key, s.signed_at,
-            s.signer_id, s.payload_signer_id, s.signature_image,
+            s.signer_id, s.payload_signer_id, s.signature_image, s.payload_version, s.signer_email,
+            s.verification_method, s.signer_verified, s.same_party_suspected, s.signer_ip, s.signer_user_agent,
+            s.signer_geo_country, s.signer_geo_region, s.signer_geo_city, s.attestation_key_id,
+            s.signer_name AS raw_signer_name, COALESCE(p.signing_public_key, p.public_key) AS registered_key,
             COALESCE(s.signer_name, p.name) AS signer_name, s.signer_license, s.signed_place
        FROM signatures s LEFT JOIN pilots p ON p.id = s.signer_id
       WHERE s.entry_id = ANY($1::uuid[])
@@ -188,18 +203,10 @@ export async function loadLogbookForExport(
   const currentValid = new Set<string>();
   for (const s of sigRows) {
     anySignature.add(s.entry_id);
-    // payload_signer_id is the exact string that was hashed at signing time
-    // (a UUID for an account signer, "link:<reqId>" for an external one).
-    // Fall back to signer_id for legacy rows the backfill missed.
-    const valid = verifySignature({
-      entryId: s.entry_id,
-      contentHash: s.content_hash,
-      signerId: (s.payload_signer_id as string) ?? (s.signer_id as string) ?? "",
-      signerRole: s.signer_role,
-      signedAt: new Date(s.signed_at).toISOString().replace(/\.\d{3}Z$/, "Z"),
-      signature: s.signature,
-      publicKey: s.public_key,
-    });
+    // Rebuild the exact signed payload (v1 or v2) from the row and verify it
+    // against the trusted key: the signer's REGISTERED key, or the platform
+    // attestation key for account-less signers (fix/sign S8/S9).
+    const valid = verifyStoredSignature({ ...s, signer_name: s.raw_signer_name });
     // Only a signature on the current version counts as a present sign-off; a
     // signature on a superseded version was invalidated by a later edit.
     const isCurrent = Number(s.version_no) === currentVersionByEntry.get(s.entry_id);
@@ -214,6 +221,10 @@ export async function loadLogbookForExport(
       signedPlace: (s.signed_place as string) ?? null,
       signatureImage: (s.signature_image as string) ?? null,
       valid,
+      verificationMethod: (s.verification_method as string) ?? null,
+      signerKeySigned: Boolean(s.signer_id),
+      signerVerified: s.signer_verified === null ? null : Boolean(s.signer_verified),
+      samePartySuspected: Boolean(s.same_party_suspected),
     });
     signaturesByEntry.set(s.entry_id, list);
   }
@@ -252,14 +263,17 @@ export async function loadLogbookForExport(
     for (const r of acRows) icaoTypeByReg.set(String(r.norm), String(r.icao_type));
   }
 
-  // Same trick for departure-aerodrome timezones: gather every distinct ICAO
-  // appearing on a stored column, pull its coords from the airports table in
-  // one query, then resolve to an IANA timezone via the existing tz-lookup
-  // wrapper. The PDF uses this to project stored UTC back to local wall-clock
-  // when the holder originally entered the time in local civil time.
+  // Same trick for aerodrome timezones: gather every distinct departure and
+  // arrival ICAO appearing on a stored column, pull its coords from the
+  // airports table in one query, then resolve to an IANA timezone via the
+  // existing tz-lookup wrapper. The PDF uses this to project stored UTC back to
+  // local wall-clock when the holder entered the time in local civil time.
   const icaos = Array.from(new Set(
     entryRows
-      .map((e) => String(((e.content as { columns?: { departurePlace?: string } }).columns?.departurePlace) ?? "").toUpperCase())
+      .flatMap((e) => {
+        const c = (e.content as { columns?: { departurePlace?: string; arrivalPlace?: string } }).columns;
+        return [String(c?.departurePlace ?? "").toUpperCase(), String(c?.arrivalPlace ?? "").toUpperCase()];
+      })
       .filter((i) => i.length === 4 && !isNoLocationIndicator(i)),
   ));
   const airportTzByIcao = new Map<string, string>();
@@ -289,4 +303,40 @@ export async function loadLogbookForExport(
       history: historyByEntry.get(e.id) ?? [],
     };
   });
+}
+
+/** The totals key of a stored entry: its aircraft category, or FSTD. */
+export function totalsCategory(columns: { kind?: string; category?: string } | undefined): string {
+  if (columns?.kind === "FSTD") return "FSTD";
+  return String(columns?.category ?? "AEROPLANE");
+}
+
+/**
+ * Per-category sums of every summable column over the holder's non-voided
+ * entries, optionally only those dated strictly before `before` (yyyy-mm-dd).
+ * Used for the brought-forward line of a period extract (D11) and for the
+ * complete-logbook totals printed on a selection extract's summary.
+ */
+export async function loadCategoryTotals(
+  pilotId: string,
+  opts: { before?: string | undefined } = {},
+): Promise<{ totals: Record<string, ColumnTotals>; counts: Record<string, number> }> {
+  const { rows } = await getPool().query(
+    `SELECT v.content->'columns' AS columns
+       FROM flight_entries e
+       JOIN flight_entry_versions v ON v.entry_id = e.id AND v.version_no = e.current_version
+      WHERE e.pilot_id = $1 AND e.voided = false
+        AND ($2::text IS NULL OR v.content->'columns'->>'date' < $2::text)`,
+    [pilotId, opts.before ?? null],
+  );
+  const totals: Record<string, ColumnTotals> = {};
+  const counts: Record<string, number> = {};
+  for (const r of rows) {
+    const cols = (r.columns ?? {}) as Record<string, unknown>;
+    const key = totalsCategory(cols as { kind?: string; category?: string });
+    const acc = totals[key] ?? (totals[key] = zeroTotals());
+    addInto(acc, rowValues(cols as unknown as DerivedColumns));
+    counts[key] = (counts[key] ?? 0) + 1;
+  }
+  return { totals, counts };
 }

@@ -34,14 +34,29 @@ function sha256Hex(s: string): string {
   return createHash("sha256").update(s, "utf8").digest("hex");
 }
 
-/** Deterministic JSON: object keys sorted recursively so hashing is stable. */
+/**
+ * Deterministic JSON: object keys sorted recursively so hashing is stable.
+ *
+ * Only JSON data (plain objects, arrays, strings, numbers, booleans, null) is
+ * accepted. A Date, Map, class instance or similar would otherwise serialise as
+ * "{}" (or via toJSON) and silently hash to something other than what is later
+ * read back from the database, so those are rejected outright.
+ */
 export function canonicalJson(value: unknown): string {
   return JSON.stringify(sortDeep(value));
 }
 
 function sortDeep(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(sortDeep);
+  if (typeof value === "bigint" || typeof value === "function" || typeof value === "symbol") {
+    throw new TypeError(`canonicalJson: unsupported value of type ${typeof value}`);
+  }
   if (value && typeof value === "object") {
+    const proto = Object.getPrototypeOf(value);
+    if (proto !== Object.prototype && proto !== null) {
+      const name = (value as { constructor?: { name?: string } }).constructor?.name ?? "object";
+      throw new TypeError(`canonicalJson: only plain objects can be hashed (got ${name})`);
+    }
     const out: Record<string, unknown> = {};
     for (const k of Object.keys(value as Record<string, unknown>).sort()) {
       out[k] = sortDeep((value as Record<string, unknown>)[k]);

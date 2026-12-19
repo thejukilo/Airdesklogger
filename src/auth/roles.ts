@@ -75,3 +75,54 @@ export function canSignAs(roles: readonly Role[], capacity: SignerCapacity): boo
       return roles.includes("ADMIN");
   }
 }
+
+/**
+ * Signer roles. These are never self-assigned: an administrator grants one after
+ * checking the person's certificate or approval, and every grant/revoke is
+ * recorded in the append-only role_changes table (product decision 1).
+ */
+export const SIGNER_ROLES: readonly Role[] = ["INSTRUCTOR", "EXAMINER", "ATO", "DTO", "HOT", "AIRPORT"];
+
+export function isSignerRole(value: string): value is Role {
+  return (SIGNER_ROLES as readonly string[]).includes(value);
+}
+
+/**
+ * Capacities a holder may address a sign-off request to. "OTHER" is not
+ * requestable: every countersignature must come from a verified signer role
+ * (or, for SUPERVISING_PIC, a verified pilot account).
+ */
+export const REQUESTABLE_CAPACITIES = [
+  "INSTRUCTOR",
+  "EXAMINER",
+  "SUPERVISING_PIC",
+  "ATO",
+  "DTO",
+  "HOT",
+  "AIRPORT",
+] as const satisfies readonly SignerCapacity[];
+
+/** The account facts that decide whether someone may sign at all. */
+export interface SignerAccountFacts {
+  roles: readonly Role[];
+  emailVerified: boolean;
+  mfaEnabled: boolean;
+  mfaSecretWrapped: string | null;
+  signingPublicKey: string | null;
+  signingKeyWrapped: string | null;
+  deletedAt: string | null;
+}
+
+/**
+ * Why this account cannot sign in the capacity, or null when it can. A signer
+ * needs a live, email-verified account with MFA, a provisioned persistent
+ * signing key, and the role the capacity requires.
+ */
+export function signerIneligibility(user: SignerAccountFacts, capacity: SignerCapacity): string | null {
+  if (user.deletedAt) return "This account has been closed.";
+  if (!user.emailVerified) return "The signer must verify their email address first.";
+  if (!canSignAs(user.roles, capacity)) return `The signer's account is not verified for signing as ${capacity}.`;
+  if (!user.mfaEnabled || !user.mfaSecretWrapped) return "The signer must enable two-factor authentication before signing.";
+  if (!user.signingPublicKey || !user.signingKeyWrapped) return "No signing key is provisioned for the signer's account.";
+  return null;
+}

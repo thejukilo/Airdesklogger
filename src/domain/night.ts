@@ -1,155 +1,237 @@
 /**
- * Night time, computed rather than typed (FOCA 2.3.4 requires the time values to
- * be calculated automatically). EASA night is the period between the end of
- * evening civil twilight and the beginning of morning civil twilight, that is
- * when the centre of the sun is more than 6 degrees below the horizon.
+ * Night time, computed rather than typed (FOCA GM/INFO "Accepted Logbook
+ * Formats" 2.3.4 requires time values to be calculated automatically).
  *
- * We compute the civil twilight times for the departure aerodrome on the day of
- * the leg using the standard sunrise equation, and measure how much of the leg
- * falls in night. Using the departure position for the whole leg is an
- * approximation that is accurate for the short legs that make up the vast
- * majority of a logbook; a leg with no known position contributes no night time.
+ * EASA night (Regulation (EU) No 965/2012 Annex I, "night") is the period
+ * between the end of evening civil twilight and the beginning of morning civil
+ * twilight, i.e. when the geometric centre of the sun is more than 6 degrees
+ * below the horizon. Whether it is night therefore depends on the instant AND
+ * on where the aircraft is at that instant.
+ *
+ * Earlier versions computed one dawn/dusk pair per UTC calendar day at the
+ * departure aerodrome. That is wrong whenever the local night straddles UTC
+ * midnight (e.g. the Americas or Australia: a Sydney flight at 22-23Z in June
+ * was counted as 60 min of night although it is 08-09 local) and it ignored the
+ * aircraft's movement. This module instead evaluates the sun's elevation
+ * directly (NOAA solar-position algorithm, accuracy ~0.01 deg, far better than
+ * the 1-minute sampling resolution) at the aircraft's estimated position, which
+ * is interpolated along the great circle from the departure to the arrival
+ * aerodrome in proportion to elapsed time. The leg is sampled once per minute
+ * (at the middle of each minute), so the night figure is a whole number of
+ * minutes that can never exceed the (rounded) block time of the leg. Polar day
+ * and polar night fall out naturally: the elevation simply never crosses -6.
  */
 
 const RAD = Math.PI / 180;
-const CIVIL_ALTITUDE = -6; // degrees below the horizon
+const DEG = 180 / Math.PI;
+/** Civil twilight: the centre of the sun 6 degrees below the horizon. */
+export const CIVIL_TWILIGHT_ELEVATION = -6;
+const MINUTE_MS = 60_000;
 const DAY_MS = 86_400_000;
-const J2000 = 2451545.0;
 
-function toJulian(ms: number): number {
-  return ms / DAY_MS + 2440587.5;
-}
-function fromJulian(j: number): number {
-  return (j - 2440587.5) * DAY_MS;
-}
-
-interface DayLight {
-  /** Beginning of morning civil twilight (UTC ms), if the sun crosses -6 deg. */
-  dawn: number | null;
-  /** End of evening civil twilight (UTC ms), if the sun crosses -6 deg. */
-  dusk: number | null;
-  /** True when the sun stays below -6 deg all day (continuous civil darkness). */
-  polarNight: boolean;
+export interface LatLon {
+  latitude: number;
+  longitude: number;
 }
 
 /**
- * Civil twilight bounds for a calendar day (taken at UTC noon of that day) at a
- * given position, via the sunrise equation with a -6 degree altitude.
+ * Elevation of the centre of the sun above the (geometric) horizon, in degrees,
+ * at a UTC instant and position. NOAA "General Solar Position" equations
+ * (Meeus, Astronomical Algorithms, low-precision series); no refraction, since
+ * the civil-twilight definition uses the geometric position.
  */
-function civilTwilight(dayUtcMs: number, latDeg: number, lonDeg: number): DayLight {
-  const jdate = toJulian(dayUtcMs);
-  const n = Math.round(jdate - J2000 + 0.0008);
-  const meanSolarTime = n - lonDeg / 360;
-  const M = (357.5291 + 0.98560028 * meanSolarTime) % 360;
+export function solarElevation(instant: Date | number, coords: LatLon): number {
+  const ms = typeof instant === "number" ? instant : instant.getTime();
+  const jd = ms / DAY_MS + 2440587.5;
+  const T = (jd - 2451545.0) / 36525; // Julian centuries since J2000.0
+
+  const L0 = (((280.46646 + T * (36000.76983 + T * 0.0003032)) % 360) + 360) % 360; // mean longitude
+  const M = 357.52911 + T * (35999.05029 - 0.0001537 * T); // mean anomaly
+  const e = 0.016708634 - T * (0.000042037 + 0.0000001267 * T); // orbit eccentricity
   const Mr = M * RAD;
-  const C = 1.9148 * Math.sin(Mr) + 0.02 * Math.sin(2 * Mr) + 0.0003 * Math.sin(3 * Mr);
-  const lambda = ((M + C + 180 + 102.9372) % 360) * RAD;
-  const jTransit = J2000 + meanSolarTime + 0.0053 * Math.sin(Mr) - 0.0069 * Math.sin(2 * lambda);
-  const sinDecl = Math.sin(lambda) * Math.sin(23.44 * RAD);
-  const decl = Math.asin(sinDecl);
-  const lat = latDeg * RAD;
-  const cosH =
-    (Math.sin(CIVIL_ALTITUDE * RAD) - Math.sin(lat) * sinDecl) / (Math.cos(lat) * Math.cos(decl));
+  const C =
+    Math.sin(Mr) * (1.914602 - T * (0.004817 + 0.000014 * T)) +
+    Math.sin(2 * Mr) * (0.019993 - 0.000101 * T) +
+    Math.sin(3 * Mr) * 0.000289; // equation of centre
+  const trueLong = L0 + C;
+  const omega = 125.04 - 1934.136 * T;
+  const lambda = (trueLong - 0.00569 - 0.00478 * Math.sin(omega * RAD)) * RAD; // apparent longitude
+  const eps0 = 23 + (26 + (21.448 - T * (46.815 + T * (0.00059 - T * 0.001813))) / 60) / 60;
+  const eps = (eps0 + 0.00256 * Math.cos(omega * RAD)) * RAD; // corrected obliquity
+  const decl = Math.asin(Math.sin(eps) * Math.sin(lambda));
 
-  if (cosH > 1) return { dawn: null, dusk: null, polarNight: true }; // sun never rises above -6
-  if (cosH < -1) return { dawn: null, dusk: null, polarNight: false }; // sun never sets below -6
+  // Equation of time, in minutes.
+  const y = Math.tan(eps / 2) ** 2;
+  const L0r = L0 * RAD;
+  const eqTime =
+    4 *
+    DEG *
+    (y * Math.sin(2 * L0r) -
+      2 * e * Math.sin(Mr) +
+      4 * e * y * Math.sin(Mr) * Math.cos(2 * L0r) -
+      0.5 * y * y * Math.sin(4 * L0r) -
+      1.25 * e * e * Math.sin(2 * Mr));
 
-  const H = Math.acos(cosH) / RAD / 360; // in fractions of a day
+  const minutesOfDay = (((ms % DAY_MS) + DAY_MS) % DAY_MS) / MINUTE_MS;
+  const trueSolarMinutes = (((minutesOfDay + eqTime + 4 * coords.longitude) % 1440) + 1440) % 1440;
+  const hourAngle = (trueSolarMinutes / 4 - 180) * RAD;
+
+  const lat = coords.latitude * RAD;
+  const cosZenith = Math.sin(lat) * Math.sin(decl) + Math.cos(lat) * Math.cos(decl) * Math.cos(hourAngle);
+  return 90 - Math.acos(Math.max(-1, Math.min(1, cosZenith))) * DEG;
+}
+
+/**
+ * The point a fraction (0..1) of the way along the great circle from `from` to
+ * `to` (spherical linear interpolation). Handles the antimeridian and the poles
+ * because it works on unit vectors rather than on raw lat/lon.
+ */
+export function greatCirclePosition(from: LatLon, to: LatLon, fraction: number): LatLon {
+  const toVec = (p: LatLon): [number, number, number] => {
+    const la = p.latitude * RAD;
+    const lo = p.longitude * RAD;
+    return [Math.cos(la) * Math.cos(lo), Math.cos(la) * Math.sin(lo), Math.sin(la)];
+  };
+  const a = toVec(from);
+  const b = toVec(to);
+  const dot = Math.max(-1, Math.min(1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2]));
+  const omega = Math.acos(dot);
+  if (omega < 1e-9) return { latitude: from.latitude, longitude: from.longitude };
+  const s = Math.sin(omega);
+  const wa = Math.sin((1 - fraction) * omega) / s;
+  const wb = Math.sin(fraction * omega) / s;
+  const x = wa * a[0] + wb * b[0];
+  const yv = wa * a[1] + wb * b[1];
+  const z = wa * a[2] + wb * b[2];
   return {
-    dawn: fromJulian(jTransit - H),
-    dusk: fromJulian(jTransit + H),
-    polarNight: false,
+    latitude: Math.atan2(z, Math.sqrt(x * x + yv * yv)) * DEG,
+    longitude: Math.atan2(yv, x) * DEG,
   };
 }
 
-function overlap(aStart: number, aEnd: number, bStart: number, bEnd: number): number {
-  return Math.max(0, Math.min(aEnd, bEnd) - Math.max(aStart, bStart));
+/**
+ * Whether a single instant falls in night (sun more than 6 degrees below the
+ * horizon) at a position. Used to classify a landing as day or night at the
+ * arrival aerodrome and arrival time of the leg. Returns false when no position
+ * is known.
+ */
+export function isNightAt(instant: Date, coords: LatLon | null | undefined): boolean {
+  if (!coords) return false;
+  return solarElevation(instant, coords) < CIVIL_TWILIGHT_ELEVATION;
+}
+
+/** The known track of one leg; either end may be unknown (ZZZZ, free text). */
+export interface LegTrack {
+  departureTime: Date;
+  arrivalTime: Date;
+  from: LatLon | null | undefined;
+  to: LatLon | null | undefined;
 }
 
 /**
- * Minutes of the interval [departure, arrival] that fall in night, at the given
- * position. Returns 0 when no position is known.
+ * One boolean per whole minute of the leg (true = night), sampled at the middle
+ * of each minute at the interpolated position. Null when neither end of the leg
+ * has a known position. When only one end is known, that position is used for
+ * the whole leg (the best available estimate).
  */
-export function nightMinutes(
-  departure: Date,
-  arrival: Date,
-  coords: { latitude: number; longitude: number } | null | undefined,
-): number {
-  if (!coords) return 0;
-  const start = departure.getTime();
-  const end = arrival.getTime();
-  if (!(end > start)) return 0;
-
-  // The leg can span more than one calendar day; consider each UTC day it touches.
-  let dayMs = 0;
-  const firstDay = Math.floor(start / DAY_MS) * DAY_MS;
-  for (let day = firstDay; day < end; day += DAY_MS) {
-    const noon = day + DAY_MS / 2;
-    const { dawn, dusk, polarNight } = civilTwilight(noon, coords.latitude, coords.longitude);
-    if (polarNight) continue; // whole day is night, so no daylight to subtract
-    if (dawn === null || dusk === null) {
-      // Sun never goes below civil twilight: the whole day is daylight.
-      dayMs += overlap(start, end, day, day + DAY_MS);
-      continue;
-    }
-    dayMs += overlap(start, end, dawn, dusk);
+function legSamples(leg: LegTrack): boolean[] | null {
+  const from = leg.from ?? leg.to ?? null;
+  const to = leg.to ?? leg.from ?? null;
+  if (!from || !to) return null;
+  const start = leg.departureTime.getTime();
+  const end = leg.arrivalTime.getTime();
+  if (!(end > start)) return [];
+  const n = Math.round((end - start) / MINUTE_MS);
+  const out: boolean[] = new Array<boolean>(n);
+  const span = end - start;
+  for (let i = 0; i < n; i++) {
+    const frac = (i + 0.5) / n;
+    const t = start + frac * span;
+    const pos = greatCirclePosition(from, to, frac);
+    out[i] = solarElevation(t, pos) < CIVIL_TWILIGHT_ELEVATION;
   }
-
-  const nightMs = end - start - dayMs;
-  return Math.round(Math.max(0, nightMs) / 60_000);
+  return out;
 }
 
-/**
- * The day/night pattern of a flight as a dash-joined sequence of D and N
- * segments (e.g. "D", "N", "D-N", "N-D-N", "D-N-D"), found by walking the
- * civil-twilight crossings between departure and arrival. Like nightMinutes it
- * uses the departure position for the whole flight, so the segments line up with
- * the computed night time. Returns null when the position is unknown.
- */
-export function dayNightPattern(
-  departure: Date,
-  arrival: Date,
-  coords: { latitude: number; longitude: number } | null | undefined,
-): string | null {
-  if (!coords) return null;
-  const start = departure.getTime();
-  const end = arrival.getTime();
-  if (!(end > start)) return null;
-
-  const transitions: Array<{ t: number; to: "D" | "N" }> = [];
-  const firstDay = Math.floor(start / DAY_MS) * DAY_MS;
-  for (let day = firstDay; day < end; day += DAY_MS) {
-    const { dawn, dusk } = civilTwilight(day + DAY_MS / 2, coords.latitude, coords.longitude);
-    if (dawn !== null && dawn > start && dawn < end) transitions.push({ t: dawn, to: "D" });
-    if (dusk !== null && dusk > start && dusk < end) transitions.push({ t: dusk, to: "N" });
-  }
-  transitions.sort((a, b) => a.t - b.t);
-
-  let state: "D" | "N" = isNightAt(departure, coords) ? "N" : "D";
-  const seq: Array<"D" | "N"> = [state];
-  for (const tr of transitions) {
-    if (tr.to !== state) {
-      state = tr.to;
-      seq.push(state);
-    }
+function patternOf(samples: readonly boolean[]): string {
+  const seq: string[] = [];
+  for (const s of samples) {
+    const v = s ? "N" : "D";
+    if (seq[seq.length - 1] !== v) seq.push(v);
   }
   return seq.join("-");
 }
 
 /**
- * Whether a single instant falls in night (sun more than 6 degrees below the
- * horizon) at a position. Used to classify a landing as day or night. Returns
- * false when no position is known.
+ * Minutes of the leg [departure, arrival] that fall in night. `from`/`to` are
+ * the departure and arrival positions; when `to` is omitted the departure
+ * position is used for the whole leg. Returns 0 when no position is known.
  */
-export function isNightAt(
-  instant: Date,
-  coords: { latitude: number; longitude: number } | null | undefined,
-): boolean {
-  if (!coords) return false;
-  const t = instant.getTime();
-  const day = Math.floor(t / DAY_MS) * DAY_MS;
-  const { dawn, dusk, polarNight } = civilTwilight(day + DAY_MS / 2, coords.latitude, coords.longitude);
-  if (polarNight) return true;
-  if (dawn === null || dusk === null) return false; // sun never sets below civil twilight: daylight
-  return t < dawn || t >= dusk;
+export function nightMinutes(
+  departure: Date,
+  arrival: Date,
+  from: LatLon | null | undefined,
+  to?: LatLon | null,
+): number {
+  const samples = legSamples({ departureTime: departure, arrivalTime: arrival, from, to: to === undefined ? from : to });
+  return samples ? samples.filter(Boolean).length : 0;
+}
+
+/**
+ * The day/night pattern of a leg as a dash-joined sequence of D and N segments
+ * (e.g. "D", "N", "D-N", "N-D-N"), from the same per-minute samples as
+ * nightMinutes so the two always agree. Null when the position is unknown.
+ */
+export function dayNightPattern(
+  departure: Date,
+  arrival: Date,
+  from: LatLon | null | undefined,
+  to?: LatLon | null,
+): string | null {
+  const samples = legSamples({ departureTime: departure, arrivalTime: arrival, from, to: to === undefined ? from : to });
+  if (!samples || samples.length === 0) return null;
+  return patternOf(samples);
+}
+
+export interface LegNightInfo {
+  /** Night minutes on this leg. */
+  night: number;
+  /** Whether any minute of the leg is day / night. */
+  anyDay: boolean;
+  anyNight: boolean;
+  /** False when neither end of the leg has a known position. */
+  known: boolean;
+}
+
+export interface LegsNight {
+  /** Total night minutes over all legs (ground time between legs excluded). */
+  nightMinutes: number;
+  /** Day/night pattern over the airborne legs, or null if any leg has no position. */
+  pattern: string | null;
+  legs: LegNightInfo[];
+}
+
+/** Night time and day/night pattern for a whole (possibly multi-leg) entry. */
+export function computeLegsNight(legs: readonly LegTrack[]): LegsNight {
+  let total = 0;
+  let allKnown = true;
+  const all: boolean[] = [];
+  const perLeg: LegNightInfo[] = [];
+  for (const leg of legs) {
+    const s = legSamples(leg);
+    if (!s) {
+      allKnown = false;
+      perLeg.push({ night: 0, anyDay: false, anyNight: false, known: false });
+      continue;
+    }
+    const n = s.filter(Boolean).length;
+    total += n;
+    for (const v of s) all.push(v);
+    perLeg.push({ night: n, anyDay: n < s.length, anyNight: n > 0, known: true });
+  }
+  return {
+    nightMinutes: total,
+    pattern: allKnown && all.length > 0 ? patternOf(all) : null,
+    legs: perLeg,
+  };
 }

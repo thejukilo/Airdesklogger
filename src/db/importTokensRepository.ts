@@ -11,11 +11,17 @@
  */
 
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import type { PoolClient } from "pg";
 import { getPool } from "./pool.js";
 
 const TOKEN_PREFIX = "airdesk_pat_";
 const RAW_BYTES = 32; // 256-bit secret, base64url encoded
 const PREFIX_DISPLAY_LEN = TOKEN_PREFIX.length + 8;
+
+/** Token lifetime: default one year, selectable at creation within bounds. */
+export const DEFAULT_TOKEN_TTL_DAYS = 365;
+export const MIN_TOKEN_TTL_DAYS = 1;
+export const MAX_TOKEN_TTL_DAYS = 730;
 
 export type SourceTimeZone = "UTC" | "LOCAL";
 export type StoreTimeZone = "UTC" | "LOCAL";
@@ -36,6 +42,10 @@ export interface ImportTokenRow extends ImportTokenPrefs {
   lastUsedAt: string | null;
   revokedAt: string | null;
   createdAt: string;
+  /** When the token stops working. */
+  expiresAt: string;
+  /** Convenience: expiresAt is in the past. */
+  expired: boolean;
 }
 
 export interface CreatedImportToken {
@@ -50,9 +60,10 @@ function hashToken(token: string): string {
 
 const COLUMNS =
   "id, user_id, name, token_prefix, scope, last_used_at, revoked_at, created_at, " +
-  "source_time_zone, store_time_zone, tmg_category";
+  "source_time_zone, store_time_zone, tmg_category, expires_at";
 
 function rowFromDb(r: Record<string, unknown>): ImportTokenRow {
+  const expiresAt = new Date(r.expires_at as string);
   return {
     id: r.id as string,
     userId: r.user_id as string,
@@ -65,6 +76,8 @@ function rowFromDb(r: Record<string, unknown>): ImportTokenRow {
     sourceTimeZone: r.source_time_zone as SourceTimeZone,
     storeTimeZone: r.store_time_zone as StoreTimeZone,
     tmgCategory: r.tmg_category as TmgCategoryFiling,
+    expiresAt: expiresAt.toISOString(),
+    expired: expiresAt.getTime() <= Date.now(),
   };
 }
 
@@ -72,7 +85,12 @@ export async function createImportToken(
   userId: string,
   name: string,
   prefs: ImportTokenPrefs,
+  opts: { expiresInDays?: number } = {},
 ): Promise<CreatedImportToken> {
+  const days = opts.expiresInDays ?? DEFAULT_TOKEN_TTL_DAYS;
+  if (!Number.isInteger(days) || days < MIN_TOKEN_TTL_DAYS || days > MAX_TOKEN_TTL_DAYS) {
+    throw new RangeError(`expiresInDays must be an integer between ${MIN_TOKEN_TTL_DAYS} and ${MAX_TOKEN_TTL_DAYS}.`);
+  }
   const raw = randomBytes(RAW_BYTES).toString("base64url");
   const token = `${TOKEN_PREFIX}${raw}`;
   const tokenHash = hashToken(token);
@@ -80,10 +98,10 @@ export async function createImportToken(
   const { rows } = await getPool().query(
     `INSERT INTO import_tokens
        (user_id, name, token_hash, token_prefix,
-        source_time_zone, store_time_zone, tmg_category)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)
+        source_time_zone, store_time_zone, tmg_category, expires_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, now() + make_interval(days => $8::int))
        RETURNING ${COLUMNS}`,
-    [userId, name, tokenHash, tokenPrefix, prefs.sourceTimeZone, prefs.storeTimeZone, prefs.tmgCategory],
+    [userId, name, tokenHash, tokenPrefix, prefs.sourceTimeZone, prefs.storeTimeZone, prefs.tmgCategory, days],
   );
   return { row: rowFromDb(rows[0]), token };
 }
@@ -144,7 +162,7 @@ export interface ActiveImportToken extends ImportTokenPrefs {
 
 /**
  * Resolve a raw bearer token to its active row, or null if it does not match,
- * has been revoked, or is malformed. Hash comparison is timing-safe even though
+ * has been revoked, has expired, or is malformed. Hash comparison is timing-safe even though
  * the lookup itself is by indexed hash (defensive — both branches feel the same
  * to a remote observer).
  */
@@ -153,7 +171,8 @@ export async function findActiveTokenByRaw(raw: string): Promise<ActiveImportTok
   const tokenHash = hashToken(raw);
   const { rows } = await getPool().query(
     `SELECT id, user_id, name, scope, token_hash, revoked_at,
-            source_time_zone, store_time_zone, tmg_category
+            source_time_zone, store_time_zone, tmg_category,
+            (expires_at <= now()) AS expired
        FROM import_tokens
       WHERE token_hash = $1`,
     [tokenHash],
@@ -166,6 +185,7 @@ export async function findActiveTokenByRaw(raw: string): Promise<ActiveImportTok
   const computed = Buffer.from(tokenHash, "hex");
   if (stored.length !== computed.length || !timingSafeEqual(stored, computed)) return null;
   if (r.revoked_at) return null;
+  if (r.expired) return null;
   return {
     id: r.id as string,
     userId: r.user_id as string,
@@ -207,36 +227,46 @@ export async function findImportByExternalId(
   };
 }
 
-export async function recordImport(
-  tokenId: string,
-  externalId: string,
-  entryId: string,
-): Promise<void> {
-  await getPool().query(
-    `INSERT INTO entry_imports (token_id, external_id, entry_id)
-       VALUES ($1, $2, $3)`,
-    [tokenId, externalId, entryId],
-  );
+/** Thrown inside the creating transaction when another request already holds
+ * the (token, externalId) slot; the transaction (and the entry) rolls back. */
+export class ImportSlotTakenError extends Error {
+  constructor() {
+    super("Import slot already taken by a concurrent request.");
+    this.name = "ImportSlotTakenError";
+  }
 }
 
 /**
- * Redirect an existing (token, externalId) mapping to a newly-created entry.
- * Used when the holder has voided the previously-imported entry and the
- * external system re-pushes the corrected flight — the new entry stands on
- * its own audit chain, while the voided entry remains in the ledger.
- *
- * entry_imports rows are immutable except for this redirect path, which the
- * forbid_mutation trigger explicitly allows (see schema.sql).
+ * Claim the (token, externalId) idempotency slot for a newly created entry,
+ * INSIDE the transaction that creates the entry. Either inserts the mapping
+ * (first import) or, when `previousEntryId` is given (the earlier import was
+ * voided by the holder), forwards it from that exact entry to the new one.
+ * If a concurrent request got there first (PK conflict, or the mapping no
+ * longer points at previousEntryId) it throws ImportSlotTakenError, so the
+ * caller's transaction rolls back and no duplicate entry is left behind.
  */
-export async function replaceImportTarget(
+export async function claimImportSlot(
+  client: PoolClient,
   tokenId: string,
   externalId: string,
-  newEntryId: string,
+  entryId: string,
+  previousEntryId: string | null,
 ): Promise<void> {
-  await getPool().query(
-    `UPDATE entry_imports
-        SET entry_id = $3, imported_at = now()
-      WHERE token_id = $1 AND external_id = $2`,
-    [tokenId, externalId, newEntryId],
+  if (previousEntryId) {
+    const { rowCount } = await client.query(
+      `UPDATE entry_imports
+          SET entry_id = $3, imported_at = now()
+        WHERE token_id = $1 AND external_id = $2 AND entry_id = $4`,
+      [tokenId, externalId, entryId, previousEntryId],
+    );
+    if ((rowCount ?? 0) === 0) throw new ImportSlotTakenError();
+    return;
+  }
+  const { rowCount } = await client.query(
+    `INSERT INTO entry_imports (token_id, external_id, entry_id)
+       VALUES ($1, $2, $3)
+       ON CONFLICT (token_id, external_id) DO NOTHING`,
+    [tokenId, externalId, entryId],
   );
+  if ((rowCount ?? 0) === 0) throw new ImportSlotTakenError();
 }

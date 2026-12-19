@@ -3,6 +3,8 @@
  *
  * An entry may represent a single flight or a "multi-flight" grouping of legs
  * (see multiFlight.ts). All times are UTC instants; all durations are minutes.
+ * (Legacy entries flagged `timesLocal` stored local wall-clock in the instant
+ * fields; new entries always store true UTC.)
  */
 
 import type { EntryAttribute } from "./attributes.js";
@@ -88,8 +90,14 @@ export interface FunctionTime {
   instructor: number;
   /** Where the instructor/examiner sat, when applicable (FOCA 2.2.4). */
   instructorPosition?: InstructorPosition | undefined;
-  /** For a safety pilot, whether they took control (FOCA 2.3.5). */
+  /** For a safety pilot, whether they took control (FOCA LOFT 2.3.5). */
   tookControl?: boolean | undefined;
+  /**
+   * For a safety pilot who took control: the minutes during which they had
+   * control. FOCA GM/INFO "Logging of Flight Time" 2.3.5: a safety pilot "may
+   * log only the flight time in the event he/she has taken control".
+   */
+  timeInControl?: number | undefined;
 }
 
 /**

@@ -1,4 +1,5 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
+import { cronAuthorized } from "../../src/config.js";
 import {
   findEndedCancellations,
   expireEndedCancellations,
@@ -7,6 +8,7 @@ import {
 } from "../../src/db/subscriptionRepository.js";
 import { reconcileSubscriptionFromStripe } from "../../src/billing/reconcile.js";
 import { getStripe, StripeNotConfiguredError } from "../../src/billing/stripe.js";
+import { verifyAndCheckpoint } from "../../src/db/audit.js";
 
 /**
  * Daily safety-net reconcile. The webhook (api/billing/webhook.ts) is still the
@@ -38,15 +40,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     res.status(405).json({ error: "Use POST or GET." });
     return;
   }
-  const secret = process.env.CRON_SECRET;
-  // Vercel attaches Authorization: Bearer <CRON_SECRET> automatically for a
-  // crons[] entry; a manual hit must carry the same header.
-  if (secret) {
-    const auth = req.headers.authorization;
-    if (auth !== `Bearer ${secret}`) {
-      res.status(401).json({ error: "Bad cron secret." });
-      return;
-    }
+  // Vercel attaches Authorization: Bearer <CRON_SECRET> for a crons[] entry.
+  // Fails closed: with CRON_SECRET unset every call is refused (except under
+  // the test runner). Compared in constant time.
+  if (!cronAuthorized(req)) {
+    res.status(401).json({ error: "Unauthorized." });
+    return;
   }
 
   const dryRun = req.query.dryRun === "1" || req.query.dryRun === "true";
@@ -68,7 +67,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
 
     const reconciled: Array<{
       id: string;
-      email: string | null;
       from: SubscriptionState;
       stripeStatus: string | null;
       to: SubscriptionState | null;
@@ -84,7 +82,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
           const r = await reconcileSubscriptionFromStripe(c.id, c.stripeCustomerId, { dryRun });
           reconciled.push({
             id: c.id,
-            email: c.email,
             from: c.state,
             stripeStatus: r.stripeStatus,
             to: r.newState,
@@ -95,26 +92,44 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
           // One customer's Stripe error must not abort the whole sweep.
           reconciled.push({
             id: c.id,
-            email: c.email,
             from: c.state,
             stripeStatus: null,
             to: null,
             changed: false,
             applied: false,
-            error: err instanceof Error ? err.message : String(err),
+            error: "Stripe reconcile failed (see server log).",
           });
+          console.error(`reconcile ${c.id} failed:`, err);
         }
       }
+    }
+
+    // Pass 3: daily integrity check of the whole audit trail. When intact, a
+    // signed checkpoint of the chain head is recorded, so later truncation or
+    // rewriting of the ledger is detectable. Failures are logged loudly and
+    // reported, but never block the billing passes above.
+    let audit: { valid: boolean; checkpointSeq: number | null; problems: number } | { error: string };
+    try {
+      const v = dryRun ? null : await verifyAndCheckpoint("cron");
+      audit = v
+        ? { valid: v.valid, checkpointSeq: v.checkpoint?.seq ?? null, problems: v.errors.length }
+        : { valid: true, checkpointSeq: null, problems: 0 };
+      if (v && !v.valid) console.error("AUDIT TRAIL INTEGRITY CHECK FAILED", JSON.stringify(v).slice(0, 4000));
+    } catch (err) {
+      console.error("audit verification failed:", err);
+      audit = { error: "Audit verification failed (see server log)." };
     }
 
     res.status(200).json({
       ok: true,
       dryRun,
+      audit,
       ranAt: new Date().toISOString(),
       stripeConfigured,
       backstop: {
         count: backstop.length,
-        accounts: backstop,
+        // Account ids only: the response never carries personal data.
+        accounts: backstop.map((b) => ({ id: b.id, subscriptionPeriodEnd: b.subscriptionPeriodEnd })),
       },
       reconcile: {
         checked: reconciled.length,
@@ -124,6 +139,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       },
     });
   } catch (err) {
-    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : String(err) });
+    console.error("cron failed:", err);
+    res.status(500).json({ ok: false, error: "Cron run failed." });
   }
 }

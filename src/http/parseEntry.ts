@@ -34,8 +34,11 @@ const EntryShape = z.object({
   aircraft: z.object({
     makeModelVariant: z.string().min(1),
     registration: z.string().min(1),
-    engineClass: z.enum(["SE", "ME"]),
-    multiPilot: z.boolean(),
+    // Engine class and pilot mode come from the aircraft reference database
+    // (validateReferences.resolveAircraftReference); a client value is
+    // accepted for backward compatibility but always overwritten there.
+    engineClass: z.enum(["SE", "ME"]).optional(),
+    multiPilot: z.boolean().optional(),
     category: z.enum(["AEROPLANE", "HELICOPTER", "SAILPLANE", "BALLOON"]).optional(),
     /** Balloon envelope-volume group (A/B/C/D); kept on the entry verbatim. */
     balloonGroup: z.string().optional(),
@@ -55,6 +58,8 @@ const EntryShape = z.object({
     instructor: z.number().int().nonnegative(),
     instructorPosition: z.enum(["PILOT_SEAT", "JUMP_SEAT", "SUPERVISING", "EXAMINER"]).optional(),
     tookControl: z.boolean().optional(),
+    /** Safety pilot: minutes during which they actually had control (LOFT 2.3.5). */
+    timeInControl: z.number().int().nonnegative().optional(),
   }),
   remarks: z.string(),
   operatingRole: z.enum(["PILOT_FLYING", "PILOT_MONITORING"]).optional(),
@@ -172,12 +177,25 @@ export function parseEntryRequest(body: unknown): FlightEntryInput {
     });
     return {
       pilotId: data.pilotId,
-      aircraft: data.aircraft,
+      aircraft: {
+        makeModelVariant: data.aircraft.makeModelVariant,
+        registration: data.aircraft.registration,
+        engineClass: data.aircraft.engineClass ?? "SE",
+        multiPilot: data.aircraft.multiPilot ?? false,
+        ...(data.aircraft.category !== undefined ? { category: data.aircraft.category } : {}),
+        ...(data.aircraft.balloonGroup !== undefined ? { balloonGroup: data.aircraft.balloonGroup } : {}),
+      },
       legs,
       picName: data.picName,
       landings: data.landings,
       conditions: data.conditions,
-      function: data.function,
+      function: {
+        primary: data.function.primary,
+        instructor: data.function.instructor,
+        ...(data.function.instructorPosition !== undefined ? { instructorPosition: data.function.instructorPosition } : {}),
+        ...(data.function.tookControl !== undefined ? { tookControl: data.function.tookControl } : {}),
+        ...(data.function.timeInControl !== undefined ? { timeInControl: data.function.timeInControl } : {}),
+      },
       remarks: data.remarks,
       ...(data.operatingRole !== undefined ? { operatingRole: data.operatingRole } : {}),
       ...(data.launchMethod !== undefined ? { launchMethod: data.launchMethod } : {}),

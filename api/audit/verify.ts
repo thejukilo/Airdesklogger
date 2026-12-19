@@ -1,32 +1,32 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
-import { getLedger } from "../../src/db/repository.js";
-import { verifyChain } from "../../src/domain/hashChain.js";
-import { requireUser, AuthError } from "../../src/http/auth.js";
+import { verifyAndCheckpoint } from "../../src/db/audit.js";
+import { sendAuthFailure } from "../../src/http/auth.js";
+import { requireAdminStepUp } from "../../src/auth/stepUp.js";
 
 /**
- * Verify the integrity of the whole audit ledger. The ledger spans every
- * holder's activity, so this is restricted to administrators. It recomputes the
- * hash chain and reports whether it is intact, and if not, where it broke.
+ * Verify the integrity of the whole audit trail (administrators only; the
+ * ledger spans every holder's activity). Beyond the hash chain this recomputes
+ * every version's content hash, matches the ledger to versions and signatures,
+ * re-verifies every signature against the signer's registered key, re-derives
+ * the entries' head state from the ledger and checks signed checkpoints for
+ * tail truncation. When everything is intact a new signed checkpoint of the
+ * chain head is recorded. The response includes the head (seq + hash) so it
+ * can be noted outside the system as an external anchor.
  */
 export default async function handler(req: VercelRequest, res: VercelResponse): Promise<void> {
-  if (req.method !== "GET") {
-    res.status(405).json({ error: "Use GET." });
+  if (req.method !== "GET" && req.method !== "POST") {
+    res.status(405).json({ error: "Use GET or POST." });
     return;
   }
   try {
-    const claims = await requireUser(req);
-    if (!claims.roles.includes("ADMIN")) {
-      res.status(403).json({ error: "Administrator role required." });
-      return;
-    }
-    const ledger = await getLedger();
-    const result = verifyChain(ledger);
-    res.status(200).json({ records: ledger.length, ...result });
+    // ADMIN from the database plus an MFA step-up (code or 5-minute step-up token).
+    const { stepUpToken } = await requireAdminStepUp(req);
+    if (stepUpToken) res.setHeader("X-Admin-Step-Up", stepUpToken);
+    const result = await verifyAndCheckpoint("admin-verify");
+    res.status(200).json(result);
   } catch (err) {
-    if (err instanceof AuthError) {
-      res.status(err.status).json({ error: err.message });
-      return;
-    }
-    throw err;
+    if (sendAuthFailure(res, err)) return;
+    console.error("audit verify error:", err);
+    res.status(500).json({ error: "Could not verify the audit trail." });
   }
 }

@@ -7,3 +7,6 @@ web/dist/
 coverage/
 /tmp/
 *.pdf
+
+# Local development state (TOTP secrets, downloaded data)
+.dev/

@@ -70,3 +70,19 @@ describe("hash-chained audit ledger", () => {
     expect(v.valid).toBe(false);
   });
 });
+
+describe("canonicalJson input validation (fix/sign S15)", () => {
+  it("rejects non-plain objects instead of hashing them as {}", () => {
+    expect(() => canonicalJson({ at: new Date() })).toThrow(/plain objects/);
+    expect(() => canonicalJson([new Map()])).toThrow(/plain objects/);
+    class Foo { x = 1; }
+    expect(() => hashContent({ foo: new Foo() })).toThrow(/plain objects/);
+    expect(() => canonicalJson({ n: 1n })).toThrow(/bigint/);
+  });
+  it("still accepts plain data and null-prototype objects", () => {
+    const o = Object.create(null) as Record<string, unknown>;
+    o.b = 1;
+    o.a = [1, "x", null, { c: true }];
+    expect(canonicalJson(o)).toBe('{"a":[1,"x",null,{"c":true}],"b":1}');
+  });
+});

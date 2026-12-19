@@ -109,6 +109,55 @@ export async function upsertAircraft(a: AircraftRecord): Promise<string> {
   return rows[0].id as string;
 }
 
+/**
+ * Add an aircraft to the shared registry ONLY when no record exists for the
+ * registration (matched normalized, so "HB-PNT" and "HBPNT" are the same tail).
+ * Never updates an existing row: the registry is shared by every pilot, so a
+ * user-supplied record (a logbook import) must not be able to change the
+ * category, engine class or single/multi-pilot classification another pilot's
+ * entries are validated against. The row is flagged with its `source` and the
+ * user who supplied it, so the provider can review it. Returns true when a row
+ * was inserted, false when the registration was already on file.
+ */
+export async function insertAircraftIfMissing(
+  a: AircraftRecord,
+  meta: { source: "import"; createdBy: string },
+): Promise<boolean> {
+  return withTransaction(async (client) => {
+    const key = normalizeRegistration(a.registration);
+    // Serialize concurrent inserts of the same tail (dashed vs undashed forms
+    // would not collide on the (registration, valid_from) unique key).
+    await client.query("SELECT pg_advisory_xact_lock(hashtext('aircraft-reg:' || $1))", [key]);
+    const { rows: existing } = await client.query(
+      `SELECT 1 FROM aircraft WHERE regexp_replace(upper(registration), '[^A-Z0-9]', '', 'g') = $1 LIMIT 1`,
+      [key],
+    );
+    if (existing.length > 0) return false;
+    const { rowCount } = await client.query(
+      `INSERT INTO aircraft
+         (registration, model, icao_type, variant, category, engine_type, engine_count, multi_pilot,
+          balloon_group, valid_from, source, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9, COALESCE($10::date, '1970-01-01'), $11, $12)
+       ON CONFLICT (registration, valid_from) DO NOTHING`,
+      [
+        a.registration.toUpperCase(),
+        a.model,
+        a.icaoType ?? null,
+        a.variant ?? null,
+        a.category,
+        a.engineType ?? null,
+        a.engineCount ?? null,
+        a.multiPilot ?? false,
+        a.balloonGroup ?? null,
+        a.validFrom ?? null,
+        meta.source,
+        meta.createdBy,
+      ],
+    );
+    return (rowCount ?? 0) > 0;
+  });
+}
+
 /** The aircraft record for a registration current on or before the given date. */
 export async function getAircraftForFlight(
   registration: string,

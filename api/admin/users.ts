@@ -1,62 +1,87 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
-import { requireUser, AuthError } from "../../src/http/auth.js";
+import { z } from "zod";
+import { sendAuthFailure } from "../../src/http/auth.js";
+import { requireAdminStepUp } from "../../src/auth/stepUp.js";
 import { listUsersForAdmin } from "../../src/db/subscriptionRepository.js";
-import { getUserById } from "../../src/db/authRepository.js";
-import { verifyTotp } from "../../src/auth/totp.js";
-import { unwrapPrivateKey } from "../../src/auth/signingKeys.js";
-import { getSigningMasterKey } from "../../src/config.js";
+import {
+  grantSignerRole,
+  revokeSignerRole,
+  listSignerCredentials,
+  RoleChangeError,
+} from "../../src/db/roleRepository.js";
+import { SIGNER_ROLES } from "../../src/auth/roles.js";
 
 /**
- * Admin: list every user with their subscription state, trial countdown,
- * flight count, last activity, and MFA status. Two-stage gate:
+ * Admin: users, and the signer-role workflow (product decision 1).
  *
- *   1. Caller's session must carry the ADMIN role.
- *   2. Caller must present a current TOTP code in the X-MFA-Code header.
- *      MFA must be enrolled on the admin account; if it isn't, the endpoint
- *      refuses with 428 so the SPA prompts enrolment first.
+ *   GET   every user with subscription state, trial countdown, flight count,
+ *         last activity, MFA status, roles and the certificate numbers on file.
+ *   POST  { action: "grantRole" | "revokeRole", userId, role, certificate?, reason? }
+ *         grants or revokes a signer role (INSTRUCTOR, EXAMINER, ATO, DTO, HOT,
+ *         AIRPORT) after the admin has checked the certificate. Every change is
+ *         recorded in the append-only role_changes table with the admin's id and
+ *         the certificate reference checked.
  *
- * The TOTP secret is unwrapped from the admin's account row and verified
- * exactly the same way the sign-off step-up does it, so the security profile
- * is the same as countersigning an entry. No "remember this device" — every
- * admin GET re-prompts for the code.
+ * Both require the ADMIN role (from the database), enrolled MFA and either a
+ * current single-use TOTP code (X-MFA-Code) or the short-lived step-up token
+ * issued by a previous successful step-up (X-Admin-Step-Up, 5 minutes).
  */
+const RoleBody = z.object({
+  action: z.enum(["grantRole", "revokeRole"]),
+  userId: z.string().uuid(),
+  role: z.enum(SIGNER_ROLES as unknown as [string, ...string[]]),
+  certificate: z.string().trim().max(100).optional(),
+  reason: z.string().trim().max(500).optional(),
+});
+
 export default async function handler(req: VercelRequest, res: VercelResponse): Promise<void> {
-  if (req.method !== "GET") {
-    res.status(405).json({ error: "Use GET." });
+  if (req.method !== "GET" && req.method !== "POST") {
+    res.status(405).json({ error: "Use GET or POST." });
     return;
   }
   try {
-    const claims = await requireUser(req);
-    if (!claims.roles.includes("ADMIN")) {
-      res.status(403).json({ error: "Administrator access required." });
+    // ADMIN from the DB, enrolled MFA, and a single-use code (X-MFA-Code) or a
+    // still-valid 5-minute step-up token (X-Admin-Step-Up) from a previous call.
+    const { user: me, stepUpToken } = await requireAdminStepUp(req);
+    if (stepUpToken) res.setHeader("X-Admin-Step-Up", stepUpToken);
+
+    if (req.method === "GET") {
+      const [users, creds] = await Promise.all([listUsersForAdmin(), listSignerCredentials()]);
+      res.status(200).json({
+        users: users.map((u) => ({
+          ...u,
+          licenseNumber: creds.get(u.id)?.licenseNumber ?? null,
+          instructorCertificate: creds.get(u.id)?.instructorCertificate ?? null,
+          examinerCertificate: creds.get(u.id)?.examinerCertificate ?? null,
+        })),
+      });
       return;
     }
-    const me = await getUserById(claims.sub);
-    if (!me) {
-      res.status(404).json({ error: "Account not found." });
+
+    let body: unknown;
+    try {
+      body = typeof req.body === "string" ? JSON.parse(req.body) : req.body;
+    } catch {
+      body = {};
+    }
+    const parsed = RoleBody.safeParse(body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message ?? "Invalid request." });
       return;
     }
-    if (!me.mfaEnabled || !me.mfaSecretWrapped) {
-      res.status(428).json({ error: "Enroll in two-factor authentication before opening the admin area." });
-      return;
-    }
-    const code = String(req.headers["x-mfa-code"] ?? "").trim();
-    if (!/^\d{6}$/.test(code)) {
-      res.status(401).json({ error: "Provide a 6-digit code from your authenticator." });
-      return;
-    }
-    const secret = unwrapPrivateKey(me.mfaSecretWrapped, getSigningMasterKey());
-    if (!verifyTotp(code, secret)) {
-      res.status(401).json({ error: "That code did not match. Try again with the current one." });
-      return;
-    }
-    const users = await listUsersForAdmin();
-    res.status(200).json({ users });
+    const { action, userId, role, certificate, reason } = parsed.data;
+    const roles =
+      action === "grantRole"
+        ? await grantSignerRole({ userId, role, adminId: me.id, certificate, reason })
+        : await revokeSignerRole({ userId, role, adminId: me.id, reason });
+    res.status(200).json({ userId, roles });
   } catch (err) {
-    if (err instanceof AuthError) {
+    if (sendAuthFailure(res, err)) return; // AuthError (incl. stepUpRequired) and RateLimitError (429)
+    if (err instanceof RoleChangeError) {
       res.status(err.status).json({ error: err.message });
       return;
     }
-    res.status(500).json({ error: err instanceof Error ? err.message : "Could not load users." });
+    console.error("admin users error:", err);
+    res.status(500).json({ error: "Could not complete the request." });
   }
 }

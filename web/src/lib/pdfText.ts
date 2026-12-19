@@ -16,7 +16,8 @@ export async function extractPdfTextItems(
   pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 
   const data = await file.arrayBuffer();
-  const pdf = await pdfjs.getDocument({ data }).promise;
+  const task = pdfjs.getDocument({ data });
+  const pdf = await task.promise;
   const items: CapzlogTextItem[] = [];
   try {
     for (let p = 1; p <= pdf.numPages; p++) {
@@ -31,7 +32,8 @@ export async function extractPdfTextItems(
       }
     }
   } finally {
-    await pdf.destroy();
+    // pdfjs v5+: the loading task owns the document lifecycle.
+    await task.destroy();
   }
   return items;
 }
