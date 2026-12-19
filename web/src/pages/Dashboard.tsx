@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import * as api from "../api";
+import { repo, syncNow, subscribeChange } from "../lib/offline";
+import { SyncIndicator } from "../components/SyncIndicator";
 import { Alert } from "../components/ui";
 
 /**
@@ -17,11 +19,28 @@ export function Dashboard() {
   const [exporting, setExporting] = useState(false);
 
   useEffect(() => {
-    api
-      .listEntries()
-      .then((r) => setEntries(r.entries))
-      .catch((e) => setError(e instanceof Error ? e.message : "Could not load your logbook."))
-      .finally(() => setLoading(false));
+    let alive = true;
+    const load = () =>
+      repo
+        .listEntries()
+        .then((r) => {
+          if (alive) setEntries(r.entries);
+        })
+        .catch((e) => {
+          if (alive) setError(e instanceof Error ? e.message : "Could not load your logbook.");
+        })
+        .finally(() => {
+          if (alive) setLoading(false);
+        });
+    // Show the cached logbook immediately, refresh from the server in the
+    // background, and re-read whenever a sync updates the local cache.
+    load();
+    void syncNow();
+    const unsub = subscribeChange(load);
+    return () => {
+      alive = false;
+      unsub();
+    };
   }, []);
 
   const stats = useMemo(() => computeStats(entries), [entries]);
@@ -72,7 +91,10 @@ export function Dashboard() {
       {/* Page header */}
       <div className="mb-6 flex items-baseline justify-between gap-4">
         <h1 className="font-archivo text-2xl font-bold tracking-[-0.02em] text-[#0C1F3F]">Overview</h1>
-        <span className="flex-none font-mono text-[12px] text-[#5F636A]">{status}</span>
+        <div className="flex flex-none items-center gap-2.5">
+          <SyncIndicator />
+          <span className="font-mono text-[12px] text-[#5F636A]">{status}</span>
+        </div>
       </div>
 
       {error && (

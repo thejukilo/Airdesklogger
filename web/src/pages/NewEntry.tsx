@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import * as api from "../api";
+import { repo } from "../lib/offline";
+import { useAuth } from "../auth";
 import { Button, Field, NumberStepperField, Pill, Select } from "../components/ui";
 import { SEVERE_SKEW_MS, useClockSkew } from "../lib/clockSkew";
 import { spansTwilight, zonedWallClockToUtc } from "../lib/twilight";
@@ -804,6 +806,7 @@ function BottomSheetSelect({
 export function NewEntry() {
   const navigate = useNavigate();
   const location = useLocation();
+  const { user } = useAuth();
   const { id: editId } = useParams();
   const editing = Boolean(editId);
   // A wildly wrong system clock would otherwise pre-fill the "now" defaults
@@ -1381,7 +1384,11 @@ export function NewEntry() {
         await api.amendEntry(editId, amendPayload as never);
         navigate(`/entry/${editId}`);
       } else {
-        await api.createEntry(payload as never);
+        // Local-first create: written to the device and queued, so it works
+        // offline and syncs (idempotently) when a connection returns. pilotId is
+        // only for the local estimate; the server derives the holder from the
+        // session. This page is behind RequireAuth, so user is present.
+        await repo.createEntry(payload as never, { pilotId: user?.id ?? "" });
         if (saveNext.current) {
           // Save & Next: keep the aircraft, date and pilot; start the next leg
           // from this flight's arrival. Everything else resets.

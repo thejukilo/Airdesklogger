@@ -2,6 +2,8 @@ import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "
 import { createPortal } from "react-dom";
 import { Link, useNavigate } from "react-router-dom";
 import * as api from "../api";
+import { repo, syncNow, subscribeChange } from "../lib/offline";
+import { SyncIndicator } from "../components/SyncIndicator";
 import { useAuth } from "../auth";
 import { Alert, Button, Field } from "../components/ui";
 import { FilterBar } from "../components/FilterBar";
@@ -63,6 +65,22 @@ function StatusBadge({ entry }: { entry: api.EntryRow }) {
     return (
       <span className="inline-flex items-center rounded-[4px] border border-[#E2E4E9] bg-[#F6F7F9] px-2 py-0.5 font-mono text-[11px] text-[#8A5A00]">
         Deleted{entry.voided_at ? ` ${entry.voided_at.slice(0, 10)}` : ""}
+      </span>
+    );
+  }
+  // Offline-sync state takes precedence for an entry logged on this device: its
+  // primary status is whether it has reached the server yet.
+  if (entry.syncStatus === "error") {
+    return (
+      <span className="inline-flex items-center rounded-[4px] border border-red-200 bg-red-50 px-2 py-0.5 font-mono text-[11px] text-red-700">
+        Not synced
+      </span>
+    );
+  }
+  if (entry.syncStatus === "pending") {
+    return (
+      <span className="inline-flex items-center rounded-[4px] border border-amber-200 bg-amber-50 px-2 py-0.5 font-mono text-[11px] text-amber-700">
+        Pending sync
       </span>
     );
   }
@@ -364,12 +382,28 @@ export function Logbook() {
   const activeFilterTotal = nActiveFilters + (categoryFilter ? 1 : 0) + (sourceFilter ? 1 : 0) + (search.trim() ? 1 : 0);
 
   useEffect(() => {
+    let alive = true;
     setLoading(true);
-    api
-      .listEntries({ includeVoided: showDeleted })
-      .then((r) => setEntries(r.entries))
-      .catch((e) => setError(e instanceof Error ? e.message : "Could not load entries."))
-      .finally(() => setLoading(false));
+    const load = () =>
+      repo
+        .listEntries({ includeVoided: showDeleted })
+        .then((r) => {
+          if (alive) setEntries(r.entries);
+        })
+        .catch((e) => {
+          if (alive) setError(e instanceof Error ? e.message : "Could not load entries.");
+        })
+        .finally(() => {
+          if (alive) setLoading(false);
+        });
+    // Cached logbook first, then a background sync; re-read on any cache change.
+    load();
+    void syncNow();
+    const unsub = subscribeChange(load);
+    return () => {
+      alive = false;
+      unsub();
+    };
   }, [showDeleted]);
 
   async function exportPdf() {
@@ -415,6 +449,7 @@ export function Logbook() {
           </p>
         </div>
         <div className="flex items-center gap-2.5">
+          <SyncIndicator />
           <Link to="/import" className={SECONDARY_BTN}>Import</Link>
           <button type="button" className={SECONDARY_BTN} onClick={exportPdf} disabled={exporting || filteredEntries.length === 0}>
             {exporting ? "Preparing..." : "Export PDF"}

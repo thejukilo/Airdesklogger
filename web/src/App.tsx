@@ -2,6 +2,7 @@ import { Navigate, Route, Routes, Link, useLocation } from "react-router-dom";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Capacitor } from "@capacitor/core";
 import { useAuth } from "./auth";
+import { initOffline, shutdownOffline } from "./lib/offline";
 import { getBiometry, runBiometric } from "./lib/biometric";
 import { ClockSkewBanner } from "./components/ClockSkewBanner";
 import { SubscriptionBanner } from "./components/SubscriptionBanner";
@@ -476,6 +477,14 @@ function MaybeLandingOrShell() {
 }
 
 function AppShell() {
+  const { user } = useAuth();
+  // Prepare the offline store and start syncing once a holder is signed in; stop
+  // (without wiping) on sign-out. Keyed on the user id so a user switch re-runs.
+  useEffect(() => {
+    if (user?.id) void initOffline(user.id);
+    else shutdownOffline();
+  }, [user?.id]);
+
   return (
     <Shell>
       <Routes>
