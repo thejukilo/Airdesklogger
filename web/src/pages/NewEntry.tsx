@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import * as api from "../api";
-import { repo } from "../lib/offline";
+import { repo, ref } from "../lib/offline";
 import { useAuth } from "../auth";
 import { Button, Field, NumberStepperField, Pill, Select } from "../components/ui";
 import { SEVERE_SKEW_MS, useClockSkew } from "../lib/clockSkew";
@@ -541,7 +541,7 @@ function resolveAirport(code: string, setName: (n: string | null) => void): () =
   }
   const t = setTimeout(async () => {
     try {
-      const { airports } = await api.searchAirports(code);
+      const { airports } = await ref.searchAirports(code);
       const exact = airports.find((a) => a.icao === code);
       setName(exact ? exact.name : "Unknown ICAO code");
     } catch {
@@ -929,7 +929,7 @@ export function NewEntry() {
     let cancelled = false;
     const icao = f.arrivalPlace.trim().toUpperCase();
     if (icao.length !== 4 || icao === "ZZZZ") { setArrivalAirport(null); return; }
-    api.findAirport(icao)
+    ref.findAirport(icao)
       .then((row) => {
         if (cancelled) return;
         if (row && row.latitude != null && row.longitude != null) {
@@ -1067,7 +1067,7 @@ export function NewEntry() {
     setAircraftLookingUp(true);
     const t = setTimeout(async () => {
       try {
-        const { match, subtype, allowedCategories } = await api.lookupAircraft(reg);
+        const { match, subtype, allowedCategories } = await ref.lookupAircraft(reg);
         if (cancelled) return;
         if (match) {
           const known = ["AEROPLANE", "HELICOPTER", "SAILPLANE", "BALLOON"].includes(match.category)

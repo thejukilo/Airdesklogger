@@ -10,8 +10,10 @@
 
 import { ensureUserScope } from "./db";
 import { startSync, stopSync, syncNow } from "./sync";
+import { ensureReferenceData } from "./reference";
 
 export * as repo from "./repo";
+export * as ref from "./reference";
 export { subscribeChange } from "./db";
 export { syncNow } from "./sync";
 export type { SyncStatus, LocalEntry } from "./db";
@@ -25,6 +27,10 @@ export async function initOffline(userId: string): Promise<void> {
   await ensureUserScope(userId);
   startSync();
   void syncNow();
+  // Load the bundled airport/aircraft reference data for offline lookups. Runs
+  // in the background (first run only, or after an app update changes the data);
+  // the form falls back to the server until it is ready.
+  void ensureReferenceData();
 }
 
 /**
