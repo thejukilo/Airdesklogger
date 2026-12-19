@@ -4,6 +4,8 @@ web/dist/
 *.log
 .env
 .env.local
+.env.staging
+.env.*.local
 coverage/
 /tmp/
 *.pdf

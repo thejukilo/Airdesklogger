@@ -20,7 +20,7 @@
  */
 
 import Dexie, { type Table } from "dexie";
-import type { EntryRow, NewEntryRequest } from "../../api";
+import type { EntryDetail, EntryRow, NewEntryRequest } from "../../api";
 
 export type SyncStatus = "synced" | "pending" | "error";
 
@@ -55,10 +55,23 @@ export interface MetaRow {
   value: unknown;
 }
 
+/**
+ * The full server detail of an entry (current version + change history +
+ * signatures), cached so the entry page can be viewed offline. Written when the
+ * page is opened online; the list cache (entries) is enough to synthesize a
+ * read-only view for entries never opened online.
+ */
+export interface DetailRow {
+  id: string;
+  detail: EntryDetail;
+  cachedAt: string;
+}
+
 class OfflineDb extends Dexie {
   entries!: Table<LocalEntry, string>;
   outbox!: Table<OutboxOp, string>;
   meta!: Table<MetaRow, string>;
+  details!: Table<DetailRow, string>;
 
   constructor() {
     super("airdeck-offline");
@@ -68,6 +81,13 @@ class OfflineDb extends Dexie {
       entries: "id, syncStatus, deviceCreatedAt",
       outbox: "opId, status, createdAt",
       meta: "key",
+    });
+    // v2 adds the per-entry detail cache for offline viewing of the entry page.
+    this.version(2).stores({
+      entries: "id, syncStatus, deviceCreatedAt",
+      outbox: "opId, status, createdAt",
+      meta: "key",
+      details: "id",
     });
   }
 }
@@ -94,9 +114,10 @@ export async function setMeta(key: string, value: unknown): Promise<void> {
 export async function ensureUserScope(userId: string): Promise<boolean> {
   const stored = await getMeta<string>(USER_KEY);
   if (stored === userId) return false;
-  await db.transaction("rw", db.entries, db.outbox, db.meta, async () => {
+  await db.transaction("rw", db.entries, db.outbox, db.meta, db.details, async () => {
     await db.entries.clear();
     await db.outbox.clear();
+    await db.details.clear();
     await db.meta.clear();
     await db.meta.put({ key: USER_KEY, value: userId });
   });
@@ -105,9 +126,10 @@ export async function ensureUserScope(userId: string): Promise<boolean> {
 
 /** Remove all local data (used on sign-out). */
 export async function clearAll(): Promise<void> {
-  await db.transaction("rw", db.entries, db.outbox, db.meta, async () => {
+  await db.transaction("rw", db.entries, db.outbox, db.meta, db.details, async () => {
     await db.entries.clear();
     await db.outbox.clear();
+    await db.details.clear();
     await db.meta.clear();
   });
 }

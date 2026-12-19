@@ -9,7 +9,7 @@
  * results back into the cache.
  */
 
-import type { EntryRow, NewEntryRequest } from "../../api";
+import type { EntryDetail, EntryRow, NewEntryRequest } from "../../api";
 import { db, notifyChange, type LocalEntry, type OutboxOp } from "./db";
 import { estimateEntryRow } from "./estimate";
 import { syncNow } from "./sync";
@@ -124,10 +124,26 @@ export async function retryOne(entryId: string): Promise<void> {
 export async function discardLocal(entryId: string): Promise<void> {
   const e = await db.entries.get(entryId);
   if (e && e.syncStatus === "synced") return;
-  await db.transaction("rw", db.entries, db.outbox, async () => {
+  await db.transaction("rw", db.entries, db.outbox, db.details, async () => {
     await db.entries.delete(entryId);
+    await db.details.delete(entryId);
     const ops = (await db.outbox.toArray()).filter((o) => o.entryId === entryId);
     for (const op of ops) await db.outbox.delete(op.opId);
   });
   notifyChange();
+}
+
+/** The cached list row for one entry (used to synthesize an offline detail view). */
+export async function getLocal(entryId: string): Promise<LocalEntry | undefined> {
+  return db.entries.get(entryId);
+}
+
+/** The cached full detail of an entry, if it was fetched while online before. */
+export async function getLocalDetail(entryId: string): Promise<EntryDetail | undefined> {
+  return (await db.details.get(entryId))?.detail;
+}
+
+/** Cache an entry's full detail after a successful online fetch, for offline viewing. */
+export async function putLocalDetail(entryId: string, detail: EntryDetail): Promise<void> {
+  await db.details.put({ id: entryId, detail, cachedAt: new Date().toISOString() });
 }

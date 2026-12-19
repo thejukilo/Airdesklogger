@@ -6,9 +6,11 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -p tsconfig.json --noEmit && vite build",
+    "build:staging": "tsc -p tsconfig.json --noEmit && vite build --mode staging",
     "preview": "vite preview",
     "cap:add:ios": "cap add ios",
     "cap:sync": "npm run build && cap sync ios",
+    "cap:sync:staging": "npm run build:staging && cap sync ios",
     "cap:open": "cap open ios"
   },
   "dependencies": {

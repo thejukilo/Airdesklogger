@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "../auth";
 import * as api from "../api";
+import { repo } from "../lib/offline";
 import { Alert, Button, Card, Field, Select } from "../components/ui";
 import { SignaturePad, type SignaturePadHandle } from "../components/SignaturePad";
 import { TrackMap } from "../components/TrackMap";
@@ -45,6 +46,21 @@ const ROLE_LABELS: Record<string, string> = {
   OTHER: "Other",
 };
 
+function isOnlineNow(): boolean {
+  return typeof navigator === "undefined" ? true : navigator.onLine !== false;
+}
+
+/** A read-only detail view synthesized from the cached list row, for an entry
+ * never opened online. The flight content is shown; history and signatures are
+ * empty until a connection lets the full record load. */
+function synthesizeDetail(row: api.EntryRow): api.EntryDetail {
+  return {
+    current: { version_no: 1, content: row.content, content_hash: "", locked: row.locked },
+    history: [],
+    signatures: [],
+  };
+}
+
 function capabilitiesFor(roles: string[]): string[] {
   const caps = new Set<string>();
   if (roles.includes("EXAMINER")) ["EXAMINER", "INSTRUCTOR", "SUPERVISING_PIC"].forEach((c) => caps.add(c));
@@ -63,8 +79,16 @@ export function EntryDetail() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [deleting, setDeleting] = useState(false);
+  // True when the view was served from the on-device cache (offline, or the
+  // server was unreachable): the flight is shown read-only and the change
+  // history and signatures may be incomplete until a connection returns.
+  const [fromCache, setFromCache] = useState(false);
 
   async function deleteEntry() {
+    if (!isOnlineNow()) {
+      setError("Deleting an entry needs a connection.");
+      return;
+    }
     if (!window.confirm("Delete this entry? It will be removed from your logbook.")) return;
     setDeleting(true);
     try {
@@ -99,6 +123,10 @@ export function EntryDetail() {
   // Mint the single-use link up front with no email; the holder then shares it
   // by email, copies it, or opens it here for the instructor to sign now.
   async function generateSignoffLink() {
+    if (!isOnlineNow()) {
+      setReqErr("Creating a signing link needs a connection.");
+      return;
+    }
     setReqErr(null);
     setRequesting(true);
     try {
@@ -153,15 +181,39 @@ export function EntryDetail() {
     navigate(`/sign/${reqLink.token}`);
   }
 
-  function load() {
+  async function load() {
     setLoading(true);
-    api
-      .getEntry(id)
-      .then(setEntry)
-      .catch((e) => setError(e instanceof Error ? e.message : "Could not load the entry."))
-      .finally(() => setLoading(false));
+    setError(null);
+    if (isOnlineNow()) {
+      try {
+        const detail = await api.getEntry(id);
+        setEntry(detail);
+        setFromCache(false);
+        void repo.putLocalDetail(id, detail); // cache for offline viewing
+        setLoading(false);
+        return;
+      } catch {
+        // Fall through to the cache: the server may be unreachable.
+      }
+    }
+    const cached = await repo.getLocalDetail(id);
+    if (cached) {
+      setEntry(cached);
+      setFromCache(true);
+    } else {
+      const row = await repo.getLocal(id);
+      if (row) {
+        setEntry(synthesizeDetail(row));
+        setFromCache(true);
+      } else {
+        setError("This entry isn't available offline yet. Reconnect to load it.");
+      }
+    }
+    setLoading(false);
   }
-  useEffect(load, [id]);
+  useEffect(() => {
+    void load();
+  }, [id]);
 
   if (loading) return <p className="text-sm text-slate-500">Loading...</p>;
   if (error) return <Alert>{error}</Alert>;
@@ -182,6 +234,10 @@ export function EntryDetail() {
 
   async function submitSignoff() {
     setSignError(null);
+    if (!isOnlineNow()) {
+      setSignError("Signing needs a connection.");
+      return;
+    }
     if (!signedPlace.trim()) {
       setSignError("The place where you are signing is required.");
       return;
@@ -202,7 +258,7 @@ export function EntryDetail() {
       setSignedPlace("");
       setHasSignature(false);
       pad.current?.clear();
-      load();
+      void load();
     } catch (err) {
       setSignError(err instanceof Error ? err.message : "Could not sign the entry.");
     } finally {
@@ -212,6 +268,12 @@ export function EntryDetail() {
 
   return (
     <div className="mx-auto max-w-2xl space-y-4">
+      {fromCache && (
+        <div className="rounded border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+          Showing the saved copy of this flight. Change history and signatures need a connection, and
+          editing or signing is unavailable offline.
+        </div>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-xl font-semibold">Flight entry</h1>
         <div className="flex items-center gap-4 text-sm">
