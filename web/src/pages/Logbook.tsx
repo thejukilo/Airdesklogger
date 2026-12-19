@@ -743,12 +743,14 @@ export function Logbook() {
                             </span>
                             <span className="flex-none text-[14px] font-semibold tabular-nums text-ink">{total}</span>
                           </span>
-                          {/* Line 2: block · function · status */}
-                          <span className="mt-1.5 flex items-center gap-x-2 whitespace-nowrap text-[12px] tabular-nums text-ink-2">
-                            <span>{c?.date}</span>
-                            {block && <><span aria-hidden="true" className="text-line-strong">·</span><span>{block}</span></>}
-                            {fn && <><span aria-hidden="true" className="text-line-strong">·</span><span>{fn.label}</span></>}
-                            <span className="ml-auto"><EntryStatus entry={e} /></span>
+                          {/* Line 2: date · block · function (truncates) + status */}
+                          <span className="mt-1.5 flex items-center gap-x-2 text-[12px] tabular-nums text-ink-2">
+                            <span className="min-w-0 flex-1 truncate">
+                              <span>{c?.date}</span>
+                              {block && <><span aria-hidden="true" className="px-1 text-line-strong">·</span><span>{block}</span></>}
+                              {fn && <><span aria-hidden="true" className="px-1 text-line-strong">·</span><span>{fn.label}</span></>}
+                            </span>
+                            <span className="flex-none"><EntryStatus entry={e} /></span>
                           </span>
                         </span>
                         {!selectMode && <span className="mt-0.5 flex-none"><Caret open={open} /></span>}
@@ -986,8 +988,8 @@ function BulkSignoffDialog({
   onClose: () => void;
   onSuccess: () => void;
 }) {
-  return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center bg-slate-900/40 p-4" onClick={onClose}>
+  return createPortal(
+    <div className="safe-top safe-bottom fixed inset-0 z-50 flex items-center justify-center bg-night/50 p-4" onClick={onClose}>
       <div
         className="w-full max-w-md rounded-[4px] border border-rule bg-surface p-5 shadow-xl"
         onClick={(e) => e.stopPropagation()}
@@ -1001,6 +1003,7 @@ function BulkSignoffDialog({
           <SignoffRequestForm entryIds={entryIds} onDone={onSuccess} onCancel={onClose} />
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
