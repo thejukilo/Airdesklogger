@@ -533,6 +533,47 @@ function blockMinutes(date: string, start: string, end: string): number {
   return Math.round((e - s) / 60_000);
 }
 
+/** Zero-pad a "H:MM"/"HH:MM" time so it parses as a wall clock; passthrough otherwise. */
+function padHHMM(t: string): string {
+  const m = /^(\d{1,2}):(\d{1,2})$/.exec(t.trim());
+  return m ? `${m[1]!.padStart(2, "0")}:${m[2]!.padStart(2, "0")}` : t.trim();
+}
+
+/**
+ * Block time computed the way the server computes it. For a local-time entry
+ * across timezones the naive wall-clock gap is wrong (e.g. Frankfurt 10:00 to
+ * Sydney 05:23 next day looks like 19:23 but is really 09:23), so each end is
+ * resolved to a true UTC instant through its own aerodrome's IANA timezone
+ * before the difference is taken, using the same next-day heuristic for the
+ * arrival date that the saved payload uses. UTC-mode entries are already
+ * absolute instants, and when either timezone is unknown the server can only
+ * treat the wall clock as UTC as well, so both fall back to the plain
+ * wall-clock difference. Keeping this in step with the server is what stops a
+ * spurious "IFR time must be 0..block time." rejection on the auto-filled IFR
+ * time for a cross-timezone flight.
+ */
+function blockMinutesTz(
+  date: string,
+  start: string,
+  end: string,
+  mode: TimeMode,
+  depTz: string | null,
+  arrTz: string | null,
+): number {
+  if (mode === "local" && depTz && arrTz) {
+    const s = padHHMM(start);
+    const e = padHHMM(end);
+    const arrDate = e > s ? date : nextDay(date);
+    const dep = zonedWallClockToUtc(`${date}T${s}`, depTz);
+    const arr = zonedWallClockToUtc(`${arrDate}T${e}`, arrTz);
+    if (dep && arr) {
+      const minutes = Math.round((arr.getTime() - dep.getTime()) / 60_000);
+      if (minutes > 0) return minutes;
+    }
+  }
+  return blockMinutes(date, start, end);
+}
+
 /** Debounced ICAO lookup that sets a friendly airport name. Returns a cleanup. */
 function resolveAirport(code: string, setName: (n: string | null) => void): () => void {
   if (code.length !== 4) {
@@ -892,9 +933,73 @@ export function NewEntry() {
   const has = (key: string) => f.attributes.includes(key);
   const isSeries = has("series_of_flights");
 
-  // Calculated flight time from the block times, used as the ceiling for a
-  // series of flights (which may only be logged with a reduced time).
-  const computedBlock = f.blockStart && f.blockEnd ? blockMinutes(f.date || "1970-01-01", f.blockStart, f.blockEnd) : 0;
+  // Departure and arrival aerodrome coordinates + IANA timezone, fetched lazily
+  // on each ICAO change (local-first from the offline reference data, with an
+  // online fallback). Both ends are needed so block time and the civil-twilight
+  // split are computed the way the server does: each wall-clock time is resolved
+  // to a true UTC instant through its own aerodrome's timezone, so a flight that
+  // crosses timezones reports the real elapsed block time.
+  const [departureAirport, setDepartureAirport] = useState<{
+    coords: { latitude: number; longitude: number };
+    timezone: string | null;
+  } | null>(null);
+  const [arrivalAirport, setArrivalAirport] = useState<{
+    coords: { latitude: number; longitude: number };
+    timezone: string | null;
+  } | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    const icao = f.departurePlace.trim().toUpperCase();
+    if (icao.length !== 4 || icao === "ZZZZ") { setDepartureAirport(null); return; }
+    ref.findAirport(icao)
+      .then((row) => {
+        if (cancelled) return;
+        if (row && row.latitude != null && row.longitude != null) {
+          setDepartureAirport({
+            coords: { latitude: row.latitude, longitude: row.longitude },
+            timezone: row.timezone ?? null,
+          });
+        } else {
+          setDepartureAirport(null);
+        }
+      })
+      .catch(() => { if (!cancelled) setDepartureAirport(null); });
+    return () => { cancelled = true; };
+  }, [f.departurePlace]);
+  useEffect(() => {
+    let cancelled = false;
+    const icao = f.arrivalPlace.trim().toUpperCase();
+    if (icao.length !== 4 || icao === "ZZZZ") { setArrivalAirport(null); return; }
+    ref.findAirport(icao)
+      .then((row) => {
+        if (cancelled) return;
+        if (row && row.latitude != null && row.longitude != null) {
+          setArrivalAirport({
+            coords: { latitude: row.latitude, longitude: row.longitude },
+            timezone: row.timezone ?? null,
+          });
+        } else {
+          setArrivalAirport(null);
+        }
+      })
+      .catch(() => { if (!cancelled) setArrivalAirport(null); });
+    return () => { cancelled = true; };
+  }, [f.arrivalPlace]);
+
+  // Calculated flight time from the block times. Used as the ceiling for a
+  // series of flights (which may only be logged with a reduced time) and to
+  // auto-fill the IFR time, so it must match the block time the server will
+  // store: timezone-aware once both aerodromes resolve (see blockMinutesTz).
+  const computedBlock = f.blockStart && f.blockEnd
+    ? blockMinutesTz(
+        f.date || "1970-01-01",
+        f.blockStart,
+        f.blockEnd,
+        timeMode,
+        departureAirport?.timezone ?? null,
+        arrivalAirport?.timezone ?? null,
+      )
+    : 0;
   // Arrival earlier than departure => the flight crossed midnight (next-day
   // arrival); surfaced as a "+1d" badge on the block-on field.
   const overnight = (() => {
@@ -920,30 +1025,7 @@ export function NewEntry() {
   // Civil-twilight detection: if the flight starts during the day and lands at
   // night (or vice versa) at the arrival aerodrome, the landings field splits
   // into day and night inputs so the pilot can record intermediate landings
-  // accurately. arrivalCoords is fetched lazily on each ICAO change.
-  const [arrivalAirport, setArrivalAirport] = useState<{
-    coords: { latitude: number; longitude: number };
-    timezone: string | null;
-  } | null>(null);
-  useEffect(() => {
-    let cancelled = false;
-    const icao = f.arrivalPlace.trim().toUpperCase();
-    if (icao.length !== 4 || icao === "ZZZZ") { setArrivalAirport(null); return; }
-    ref.findAirport(icao)
-      .then((row) => {
-        if (cancelled) return;
-        if (row && row.latitude != null && row.longitude != null) {
-          setArrivalAirport({
-            coords: { latitude: row.latitude, longitude: row.longitude },
-            timezone: row.timezone ?? null,
-          });
-        } else {
-          setArrivalAirport(null);
-        }
-      })
-      .catch(() => { if (!cancelled) setArrivalAirport(null); });
-    return () => { cancelled = true; };
-  }, [f.arrivalPlace]);
+  // accurately. Uses the arrival aerodrome resolved above.
   const splitLandings = (() => {
     if (!arrivalAirport) return false;
     if (!f.blockStart || !f.blockEnd || !f.date) return false;
@@ -1315,7 +1397,14 @@ export function NewEntry() {
     setBusy(true);
     try {
       const arrivalDate = f.blockEnd > f.blockStart ? f.date : nextDay(f.date);
-      const submitBlock = blockMinutes(f.date, f.blockStart, f.blockEnd);
+      const submitBlock = blockMinutesTz(
+        f.date,
+        f.blockStart,
+        f.blockEnd,
+        timeMode,
+        departureAirport?.timezone ?? null,
+        arrivalAirport?.timezone ?? null,
+      );
       const ifr = !isPowered
         ? 0
         : f.flightRules === "IFR"
