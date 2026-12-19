@@ -98,3 +98,36 @@ export async function retryFailed(): Promise<void> {
   notifyChange();
   void syncNow();
 }
+
+/** Entries the server rejected, with their reason, so the holder can resolve them. */
+export async function listErrors(): Promise<LocalEntry[]> {
+  return db.entries.where("syncStatus").equals("error").toArray();
+}
+
+/** Re-queue one rejected entry and try again (useful once the cause is fixed). */
+export async function retryOne(entryId: string): Promise<void> {
+  await db.transaction("rw", db.outbox, db.entries, async () => {
+    const ops = (await db.outbox.toArray()).filter((o) => o.entryId === entryId);
+    for (const op of ops) await db.outbox.update(op.opId, { status: "pending", lastError: undefined });
+    const e = await db.entries.get(entryId);
+    if (e) await db.entries.update(entryId, { syncStatus: "pending", syncError: undefined });
+  });
+  notifyChange();
+  void syncNow();
+}
+
+/**
+ * Discard a local entry that never reached the server (a rejected or still-pending
+ * one), removing it and its queued op. Refuses to touch a synced, server-backed
+ * entry; those are deleted through the normal online delete path.
+ */
+export async function discardLocal(entryId: string): Promise<void> {
+  const e = await db.entries.get(entryId);
+  if (e && e.syncStatus === "synced") return;
+  await db.transaction("rw", db.entries, db.outbox, async () => {
+    await db.entries.delete(entryId);
+    const ops = (await db.outbox.toArray()).filter((o) => o.entryId === entryId);
+    for (const op of ops) await db.outbox.delete(op.opId);
+  });
+  notifyChange();
+}

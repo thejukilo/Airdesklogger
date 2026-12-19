@@ -4,6 +4,7 @@ import { Link, useNavigate } from "react-router-dom";
 import * as api from "../api";
 import { repo, syncNow, subscribeChange } from "../lib/offline";
 import { SyncIndicator } from "../components/SyncIndicator";
+import { SyncErrorsBanner } from "../components/SyncErrorsBanner";
 import { useAuth } from "../auth";
 import { Alert, Button, Field } from "../components/ui";
 import { FilterBar } from "../components/FilterBar";
@@ -438,6 +439,7 @@ export function Logbook() {
 
   return (
     <div>
+      <SyncErrorsBanner />
       {/* Header: title + inline totals on the left, secondary actions on the right. */}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>

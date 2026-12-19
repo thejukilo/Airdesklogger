@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import * as api from "../api";
 import { repo, syncNow, subscribeChange } from "../lib/offline";
 import { SyncIndicator } from "../components/SyncIndicator";
+import { SyncErrorsBanner } from "../components/SyncErrorsBanner";
 import { Alert } from "../components/ui";
 
 /**
@@ -88,6 +89,7 @@ export function Dashboard() {
 
   return (
     <div>
+      <SyncErrorsBanner />
       {/* Page header */}
       <div className="mb-6 flex items-baseline justify-between gap-4">
         <h1 className="font-archivo text-2xl font-bold tracking-[-0.02em] text-[#0C1F3F]">Overview</h1>
