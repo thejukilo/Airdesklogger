@@ -1,10 +1,11 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { z } from "zod";
-import { createSignoffRequest, getEntryMeta, getCurrentVersion } from "../../../src/db/repository.js";
+import { createSignoffRequest, getCurrentVersion, EntryRuleError, inPersonOtpRequired } from "../../../src/db/repository.js";
 import { getUserById } from "../../../src/db/authRepository.js";
 import { sendSignoffEmail, emailConfigured } from "../../../src/http/email.js";
 import { requireUser, AuthError } from "../../../src/http/auth.js";
 
+import { appBaseUrl } from "../../../src/config.js";
 function hhmm(v: unknown): string {
   const m = Number(v ?? 0);
   if (!Number.isFinite(m) || m <= 0) return "00:00";
@@ -12,23 +13,33 @@ function hhmm(v: unknown): string {
 }
 
 /**
- * The holder asks an external instructor or examiner (someone without an
- * account) to countersign one or more of their entries. One signing link covers
- * the whole batch, so the signer countersigns everything at once.
+ * The holder asks an instructor/examiner (name + email + capacity) to
+ * countersign one or more entries. The request pins the current version of
+ * every entry; amending or deleting an entry invalidates it.
+ *
+ *   - Emailed (default): a single-use link is emailed to the signer. The token
+ *     is NEVER returned to the holder.
+ *   - In person (inPerson: true): no email. The response carries a short-lived
+ *     (15 min), single-use handle so this device can open the signing page for
+ *     the instructor, who types their name and licence and draws the signature
+ *     (FOCA GM/INFO 2.4.3). With SIGNOFF_INPERSON_OTP=true the page also asks
+ *     for a code emailed to the signer.
+ *
+ * A registered signer addressed by their account email can also sign in the
+ * app with their own key and MFA.
  *
  * POST /api/entries/{id}/request-signoff      one entry (the path id)
  * POST /api/entries/batch/request-signoff     bulk (entryIds in the body)
  */
 const Body = z.object({
-  signerName: z.string().min(1).optional(),
-  signerEmail: z.string().email().optional(),
+  signerName: z.string().trim().min(1, "Enter the signer's name.").max(200),
+  signerEmail: z.string().trim().email("Enter the signer's email address.").max(320),
   capacity: z.enum(["INSTRUCTOR", "EXAMINER", "SUPERVISING_PIC", "ATO", "DTO", "HOT", "AIRPORT", "OTHER"]),
-  entryIds: z.array(z.string().uuid()).optional(),
-  // In-person: the pilot hands their device to the instructor to sign right
-  // here. No email is collected or sent; the signer fills in their name and
-  // signature on the signing page, which is what gets stored.
+  entryIds: z.array(z.string().uuid()).max(200).optional(),
   inPerson: z.boolean().optional(),
 });
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export default async function handler(req: VercelRequest, res: VercelResponse): Promise<void> {
   if (req.method !== "POST") {
@@ -40,75 +51,66 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
   try {
     const claims = await requireUser(req);
 
-    const parsed = Body.safeParse(typeof req.body === "string" ? JSON.parse(req.body) : req.body);
+    let body: unknown;
+    try {
+      body = typeof req.body === "string" ? JSON.parse(req.body) : req.body;
+    } catch {
+      body = {};
+    }
+    const parsed = Body.safeParse(body);
     if (!parsed.success) {
       res.status(400).json({ error: parsed.error.issues[0]?.message ?? "Invalid request." });
       return;
     }
-    const entryIds = batch ? parsed.data.entryIds ?? [] : [idParam];
+    const entryIds = batch ? parsed.data.entryIds ?? [] : UUID.test(idParam) ? [idParam] : [];
     if (entryIds.length === 0) {
       res.status(400).json({ error: "At least one entry is required." });
       return;
     }
-
+    const { signerName, signerEmail, capacity } = parsed.data;
     const inPerson = parsed.data.inPerson === true;
-    // For an emailed request we need who to send it to; for in-person we don't.
-    const signerName = parsed.data.signerName ?? (inPerson ? "Instructor" : undefined);
-    const signerEmail = parsed.data.signerEmail ?? (inPerson ? "" : undefined);
-    if (!inPerson && (!signerName || !signerEmail)) {
-      res.status(400).json({ error: "signerName and signerEmail are required." });
+    if (inPerson && inPersonOtpRequired() && !emailConfigured()) {
+      res.status(503).json({ error: "In-person signing needs email to send the signer a code, and email is not configured." });
       return;
     }
-    // Every entry must exist, belong to the holder, and be unlocked.
-    for (const id of entryIds) {
-      const meta = await getEntryMeta(id);
-      if (!meta) {
-        res.status(404).json({ error: "Entry not found." });
-        return;
-      }
-      if (meta.pilotId !== claims.sub && !claims.roles.includes("ADMIN")) {
-        res.status(403).json({ error: "Only the holder may request a sign-off." });
-        return;
-      }
-      if (meta.locked) {
-        res.status(409).json({ error: "One of the selected entries is already locked." });
-        return;
-      }
-    }
 
-    const { token, expiresAt } = await createSignoffRequest({
+    const { requestId, token, expiresAt, signerVerified } = await createSignoffRequest({
       entryIds,
-      signerName: signerName!,
-      signerEmail: signerEmail!,
-      capacity: parsed.data.capacity,
+      signerName,
+      signerEmail,
+      capacity,
       createdBy: claims.sub,
+      inPerson,
     });
 
-    const origin = process.env.APP_BASE_URL ?? `https://${req.headers.host}`;
-    const link = `${origin}/sign/${token}`;
-
-    // In-person: no email. Return the token so the app can open the signing
-    // page on this device for the instructor to sign immediately.
     if (inPerson) {
-      res.status(201).json({ link, token, expiresAt, emailed: false, emailConfigured: emailConfigured(), entryCount: entryIds.length });
+      // A short-lived, single-use handle for opening the signing page on this
+      // device. It is bound to this request and the pinned entry versions.
+      res.status(201).json({
+        requestId,
+        handle: token,
+        expiresAt,
+        inPerson: true,
+        otpRequired: inPersonOtpRequired(),
+        signerVerified,
+        entryCount: entryIds.length,
+      });
       return;
     }
 
-    // Gather context so the email reads as a genuine, useful request. For a
-    // bulk request we point at the first entry and note how many follow.
+    const origin = appBaseUrl(req);
     const holder = await getUserById(claims.sub);
-    const firstId = entryIds[0]!;
-    const version = await getCurrentVersion(firstId);
+    const version = await getCurrentVersion(entryIds[0]!);
     const cols = (version?.content?.columns ?? {}) as Record<string, unknown>;
     const ac = (version?.content?.aircraft ?? {}) as { makeModelVariant?: string; registration?: string };
     const more = entryIds.length > 1 ? ` (+${entryIds.length - 1} more)` : "";
 
     const emailed = await sendSignoffEmail({
-      to: signerEmail!,
-      link,
+      to: signerEmail,
+      link: `${origin}/sign/${token}`,
       holderName: holder?.name || "A pilot",
-      signerName: signerName!,
-      capacity: parsed.data.capacity,
+      signerName,
+      capacity,
       flight: {
         date: String(cols.date ?? ""),
         route: `${cols.departurePlace ?? ""} to ${cols.arrivalPlace ?? ""}${more}`,
@@ -118,12 +120,23 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       ...(claims.email ? { replyTo: claims.email } : {}),
     });
 
-    res.status(201).json({ link, expiresAt, emailed, emailConfigured: emailConfigured(), entryCount: entryIds.length });
+    // Deliberately no token or link in the response (the holder must not be
+    // able to sign on the instructor's behalf through the emailed link).
+    res.status(201).json({
+      requestId,
+      expiresAt,
+      inPerson: false,
+      emailed,
+      emailConfigured: emailConfigured(),
+      signerVerified,
+      entryCount: entryIds.length,
+    });
   } catch (err) {
-    if (err instanceof AuthError) {
+    if (err instanceof AuthError || err instanceof EntryRuleError) {
       res.status(err.status).json({ error: err.message });
       return;
     }
-    throw err;
+    console.error("request-signoff error:", err);
+    res.status(500).json({ error: "Could not create the sign-off request." });
   }
 }

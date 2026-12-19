@@ -42,11 +42,30 @@ export function setUnauthorizedHandler(fn: (() => void) | null): void {
   onUnauthorized = fn;
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+/**
+ * Admin step-up. Admin endpoints need a fresh authenticator code (X-MFA-Code);
+ * after one is accepted the server returns a short-lived step-up token in the
+ * X-Admin-Step-Up response header, kept here in memory only (never storage)
+ * and sent with later admin requests until it expires.
+ */
+let adminStepUpToken: string | null = null;
+
+function promptForAdminCode(message: string): string | null {
+  if (typeof window === "undefined" || typeof window.prompt !== "function") return null;
+  const code = window.prompt(message);
+  const clean = code?.replace(/\D/g, "") ?? "";
+  return clean.length === 6 ? clean : null;
+}
+
+async function request<T>(path: string, init: RequestInit = {}, attempt = 0): Promise<T> {
   const headers = new Headers(init.headers);
   headers.set("Content-Type", "application/json");
   const token = getToken();
   if (token) headers.set("Authorization", `Bearer ${token}`);
+  const isAdmin = path.startsWith("/admin/") || path.startsWith("/audit/");
+  // Send the step-up token whenever we hold one: the server checks it first, and
+  // TOTP codes are single-use, so re-sending a code already spent would fail.
+  if (isAdmin && adminStepUpToken) headers.set("X-Admin-Step-Up", adminStepUpToken);
 
   const startedAt = Date.now();
   const res = await fetch(`${API_ORIGIN}/api${path}`, { ...init, headers });
@@ -67,6 +86,27 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
           : `Unexpected response from the server (${res.status}).`;
       throw new ApiError(res.status, message);
     }
+  }
+  if (isAdmin) {
+    const issued = res.headers.get("X-Admin-Step-Up");
+    if (issued) adminStepUpToken = issued;
+  }
+  const extra = body as { stepUpRequired?: boolean; sessionToken?: unknown };
+  if (isAdmin && res.status === 403 && extra.stepUpRequired && attempt < 2) {
+    adminStepUpToken = null;
+    const code = promptForAdminCode(
+      `${body?.error ?? "Administrator step-up required."}\n\nEnter the 6-digit code from your authenticator app:`,
+    );
+    if (code) {
+      const retryHeaders = new Headers(init.headers);
+      retryHeaders.set("X-MFA-Code", code);
+      return request<T>(path, { ...init, headers: retryHeaders }, attempt + 1);
+    }
+  }
+  // The server re-issues the session when an action revoked the old one (MFA
+  // or role change): adopt the new token so the user stays signed in.
+  if (res.ok && typeof extra.sessionToken === "string" && extra.sessionToken) {
+    setToken(extra.sessionToken);
   }
   if (!res.ok) {
     // A 401 on a request we sent a token with means the session is no longer
@@ -126,7 +166,7 @@ export function register(input: {
   addressZip: string;
   addressCountry: string;
   licenseNumber?: string;
-}): Promise<{ id: string; email: string; emailVerificationToken?: string; emailed: boolean }> {
+}): Promise<{ ok: boolean; message?: string }> {
   return request("/auth/register", { method: "POST", body: JSON.stringify(input) });
 }
 
@@ -242,7 +282,7 @@ export interface EntryContent {
   remarks?: string;
   operatingRole?: string;
   aircraft?: { makeModelVariant?: string; registration?: string; engineClass?: "SE" | "ME"; multiPilot?: boolean; category?: string; balloonGroup?: string };
-  function?: { primary?: string; instructor?: number; tookControl?: boolean };
+  function?: { primary?: string; instructor?: number; tookControl?: boolean; timeInControl?: number };
   columns?: EntryColumns;
 }
 
@@ -284,7 +324,7 @@ export interface NewEntryRequest {
   picName: string;
   landings: { day: number; night: number };
   conditions: { night: number; ifr: number };
-  function: { primary: string; instructor: number; instructorPosition?: string; tookControl?: boolean };
+  function: { primary: string; instructor: number; instructorPosition?: string; tookControl?: boolean; timeInControl?: number };
   remarks: string;
   operatingRole?: string;
   launchMethod?: string;
@@ -440,7 +480,7 @@ export interface Subscription {
 
 export interface AdminUserRow {
   id: string;
-  email: string;
+  email: string | null;
   name: string;
   createdAt: string;
   emailVerified: boolean;
@@ -450,10 +490,23 @@ export interface AdminUserRow {
   flightCount: number;
   lastFlightAt: string | null;
   lastLoginAt: string | null;
+  licenseNumber?: string | null;
+  instructorCertificate?: string | null;
+  examinerCertificate?: string | null;
 }
 
 export function adminListUsers(mfaCode: string): Promise<{ users: AdminUserRow[] }> {
   return request("/admin/users", { method: "GET", headers: { "X-MFA-Code": mfaCode } });
+}
+
+/** Signer roles an admin grants after checking the certificate (audit-logged). */
+export const SIGNER_ROLES = ["INSTRUCTOR", "EXAMINER", "ATO", "DTO", "HOT", "AIRPORT"] as const;
+
+export function adminChangeSignerRole(
+  mfaCode: string,
+  input: { action: "grantRole" | "revokeRole"; userId: string; role: string; certificate?: string; reason?: string },
+): Promise<{ userId: string; roles: string[] }> {
+  return request("/admin/users", { method: "POST", headers: { "X-MFA-Code": mfaCode }, body: JSON.stringify(input) });
 }
 
 /**
@@ -527,16 +580,52 @@ export function updateProfile(input: {
   examinerCertificate?: string;
   paperSize?: "A4" | "LETTER";
   mfaRequiredForLogin?: boolean;
+  /** Current authenticator code; required to turn mfaRequiredForLogin off. */
+  mfaCode?: string;
 }): Promise<Profile> {
   return request("/account", { method: "PATCH", body: JSON.stringify(input) });
 }
 
-export function mfaSetup(): Promise<{ secret: string; otpauthUri: string }> {
-  return request("/auth/mfa/setup", { method: "POST" });
+/**
+ * Start (or restart) authenticator enrolment. Requires the current password;
+ * replacing an already-active authenticator also requires a current code from
+ * it. The existing authenticator keeps working until mfaActivate succeeds.
+ */
+export function mfaSetup(password: string, code?: string): Promise<{ secret: string; otpauthUri: string }> {
+  return request("/auth/mfa/setup", {
+    method: "POST",
+    body: JSON.stringify({ password, ...(code ? { code } : {}) }),
+  });
 }
 
+/** Confirm the new authenticator. Other devices are signed out; this session's token is refreshed. */
 export function mfaActivate(code: string): Promise<{ mfaEnabled: boolean }> {
   return request("/auth/mfa/activate", { method: "POST", body: JSON.stringify({ code }) });
+}
+
+/** Sign out of every device and browser (revokes all sessions and biometric device tokens). */
+export function logoutAll(): Promise<{ ok: boolean }> {
+  return request("/auth/logout-all", { method: "POST" });
+}
+
+export interface EntrySignatureView {
+  signerName: string;
+  signerRole: string;
+  signedAt: string;
+  signatureImage: string | null;
+  signerLicense: string | null;
+  signedPlace: string | null;
+  signerEmail?: string | null;
+  versionNo?: number;
+  /** SUPERSEDED: the entry was amended after this signature (it no longer applies). */
+  status?: "CURRENT" | "SUPERSEDED";
+  verificationMethod?: string | null;
+  /** SIGNER_KEY: the signer's own key (account + MFA); PLATFORM: platform-attested, email-confirmed. */
+  attestation?: "SIGNER_KEY" | "PLATFORM" | "LEGACY";
+  signerVerified?: boolean | null;
+  samePartySuspected?: boolean;
+  evidence?: { ip: string | null; country: string | null; region: string | null; city: string | null };
+  valid?: boolean;
 }
 
 export interface EntryDetail {
@@ -547,85 +636,101 @@ export interface EntryDetail {
     change_reason: string | null;
     created_at: string;
   }>;
-  signatures: Array<{
-    signerName: string;
-    signerRole: string;
-    signedAt: string;
-    signatureImage: string | null;
-    signerLicense: string | null;
-    signedPlace: string | null;
-  }>;
+  signatures: EntrySignatureView[];
+  /** For a registered signer: the open request addressed to them for this entry. */
+  pendingRequest?: { requestId: string; capacity: string } | null;
 }
 
 export function getEntry(id: string): Promise<EntryDetail> {
   return request(`/entries/${id}`, { method: "GET" });
 }
 
+/** Countersign as a registered signer (own key + MFA) under a request addressed to you. */
 export function signEntry(
   id: string,
-  body: { code: string; role: string; signatureImage: string; signedPlace: string },
+  body: { code: string; contentHash: string; requestId?: string; signatureImage: string; signedPlace: string },
 ): Promise<{ locked: boolean }> {
   return request(`/entries/${id}/sign`, { method: "POST", body: JSON.stringify(body) });
 }
 
 export interface SignoffRequestResult {
-  link: string;
-  /** Present for in-person requests, for opening the signing page on this device. */
-  token?: string;
+  requestId: string;
+  /** In person only: a short-lived (15 min), single-use handle to open the signing page on this device. */
+  handle?: string;
   expiresAt: string;
-  emailed: boolean;
-  emailConfigured: boolean;
+  inPerson: boolean;
+  otpRequired?: boolean;
+  emailed?: boolean;
+  emailConfigured?: boolean;
+  /** The email belongs to an admin-verified signer for the capacity. */
+  signerVerified: boolean;
   entryCount: number;
 }
 
-export function requestSignoff(
-  entryId: string,
-  input: { signerName?: string; signerEmail?: string; capacity: string; inPerson?: boolean },
-): Promise<SignoffRequestResult> {
+export interface SignoffRequestInput {
+  signerName: string;
+  signerEmail: string;
+  capacity: string;
+  inPerson?: boolean;
+}
+
+export function requestSignoff(entryId: string, input: SignoffRequestInput): Promise<SignoffRequestResult> {
   return request(`/entries/${entryId}/request-signoff`, { method: "POST", body: JSON.stringify(input) });
 }
 
-/** Request one signing link covering multiple entries (FOCA 2.4.2 bulk sign-off). */
-export function requestSignoffBatch(
-  input: { entryIds: string[]; signerName?: string; signerEmail?: string; capacity: string; inPerson?: boolean },
-): Promise<SignoffRequestResult> {
+/** Request one sign-off covering multiple entries (FOCA 2.4.2 bulk sign-off). */
+export function requestSignoffBatch(input: SignoffRequestInput & { entryIds: string[] }): Promise<SignoffRequestResult> {
   return request(`/entries/batch/request-signoff`, { method: "POST", body: JSON.stringify(input) });
 }
 
-/** Email the branded sign-off message for an already-generated link (same token). */
-export function emailSignoffLink(
-  token: string,
-  input: { signerEmail: string; signerName?: string },
-): Promise<{ emailed: boolean; emailConfigured: boolean }> {
-  return request(`/signoff-email`, { method: "POST", body: JSON.stringify({ token, ...input }) });
+/** (Re-)send the sign-off email to the address stored on the request. The link is never shown to the holder. */
+export function resendSignoffEmail(requestId: string): Promise<{ emailed: boolean; emailConfigured: boolean }> {
+  return request(`/signoff-email`, { method: "POST", body: JSON.stringify({ requestId }) });
 }
 
 export interface PublicSignoffEntry {
   id: string;
-  date: string | null;
-  departurePlace: string | null;
-  arrivalPlace: string | null;
-  total: number | null;
-  picName: string | null;
-  aircraft: string;
+  versionNo: number;
+  /** Echoed back when signing: the server refuses if the entry changed since. */
+  contentHash: string;
+  content: EntryContent;
   locked: boolean;
+  signed: boolean;
+  /** The entry changed after the request was made; it can no longer be signed. */
+  stale: boolean;
 }
 
 export interface PublicSignoff {
   capacity: string;
   signerName: string;
+  holderName: string;
+  inPerson: boolean;
+  otpRequired: boolean;
+  expiresAt: string;
   entries: PublicSignoffEntry[];
 }
 
 export function getSignoffPublic(token: string): Promise<PublicSignoff> {
-  return request(`/signoff/${token}`, { method: "GET" });
+  return request(`/signoff/${encodeURIComponent(token)}`, { method: "GET" });
+}
+
+/** In person with SIGNOFF_INPERSON_OTP: email a one-time code to the address on the request. */
+export function sendSignoffCode(token: string, email: string): Promise<{ sent: boolean }> {
+  return request(`/signoff/${encodeURIComponent(token)}`, { method: "POST", body: JSON.stringify({ action: "sendCode", email }) });
 }
 
 export function submitSignoffPublic(
   token: string,
-  input: { signerName: string; signerLicense?: string; signatureImage: string; signedPlace: string },
+  input: {
+    signerName: string;
+    signerLicense: string;
+    signatureImage: string;
+    signedPlace: string;
+    entries: Array<{ entryId: string; contentHash: string }>;
+    code?: string;
+  },
 ): Promise<{ locked: boolean; entryIds: string[] }> {
-  return request(`/signoff/${token}`, { method: "POST", body: JSON.stringify(input) });
+  return request(`/signoff/${encodeURIComponent(token)}`, { method: "POST", body: JSON.stringify(input) });
 }
 
 export interface AdminStats {
@@ -642,7 +747,8 @@ export function adminStats(): Promise<AdminStats> {
 }
 
 export function adminBootstrap(token: string): Promise<{ token: string; user: SessionUser }> {
-  return request("/admin/bootstrap", { method: "POST", body: JSON.stringify({ token }) });
+  // Header only: the server never reads the bootstrap token from a URL or body.
+  return request("/admin/bootstrap", { method: "POST", headers: { "X-Admin-Bootstrap": token } });
 }
 
 export function adminImportAirports(): Promise<{ imported: number; source: string }> {
@@ -670,24 +776,31 @@ export function adminSeedSimulators(): Promise<{ seeded: number }> {
 }
 
 /** Recompute the tamper-evident audit-ledger hash chain (admin only). */
-export function adminVerifyAudit(): Promise<{ records: number; valid: boolean; brokenAtSeq?: number; reason?: string }> {
+export interface AuditIssue {
+  kind: string;
+  detail: string;
+  entryId?: string;
+  seq?: number;
+}
+
+export interface AuditVerification {
+  valid: boolean;
+  records: number;
+  head: { seq: number; recordHash: string; recordedAt: string } | null;
+  brokenAtSeq?: number;
+  reason?: string;
+  errors: AuditIssue[];
+  warnings: AuditIssue[];
+  checked: { entries: number; versions: number; signatures: number; checkpoints: number };
+  checkpoint: { seq: number; recordHash: string; signedAt: string; keyId: string } | null;
+}
+
+export function adminVerifyAudit(): Promise<AuditVerification> {
   return request("/audit/verify", { method: "GET" });
 }
 
 export function adminApplyBalloonGroups(csv: string): Promise<{ updated: number }> {
   return request("/admin/apply-balloon-groups", { method: "POST", body: JSON.stringify({ csv }) });
-}
-
-/**
- * DEV ONLY — wipes every flight entry, signature, sign-off request, import
- * mapping, and audit-ledger row across all pilots. Removed once the system
- * starts carrying real regulatory data.
- */
-export function adminWipeAllEntries(): Promise<{ wiped: true; before: Record<string, number> }> {
-  return request("/admin/wipe-all-entries", {
-    method: "POST",
-    body: JSON.stringify({ confirm: "WIPE_ALL_LOGS" }),
-  });
 }
 
 export type ImportTokenSourceTz = "UTC" | "LOCAL";
@@ -702,6 +815,9 @@ export interface ImportToken {
   lastUsedAt: string | null;
   revokedAt: string | null;
   createdAt: string;
+  /** When the token stops working (default one year after creation). */
+  expiresAt: string;
+  expired: boolean;
   sourceTimeZone: ImportTokenSourceTz;
   storeTimeZone: ImportTokenStoreTz;
   tmgCategory: ImportTokenTmgFiling;
@@ -720,10 +836,11 @@ export function listImportTokens(): Promise<{ tokens: ImportToken[] }> {
 export function createImportToken(
   name: string,
   prefs: ImportTokenPrefsInput = {},
+  expiresInDays?: number,
 ): Promise<{ token: string; row: ImportToken }> {
   return request("/account/import-tokens", {
     method: "POST",
-    body: JSON.stringify({ name, ...prefs }),
+    body: JSON.stringify({ name, ...prefs, ...(expiresInDays ? { expiresInDays } : {}) }),
   });
 }
 
@@ -748,10 +865,12 @@ export interface CsvImportRow {
   route: string;
   aircraft: string;
   function: string;
-  status: "ready" | "created" | "error";
+  status: "ready" | "created" | "duplicate" | "error";
   totalMinutes: number | null;
   entryId?: string;
   issues?: Array<{ field: string; message: string }>;
+  /** Informational notes (e.g. "aircraft will be added", "already in logbook"). */
+  notes?: string[];
 }
 
 export type CsvDateFormat = "auto" | "YMD" | "DMY" | "MDY";
@@ -774,7 +893,7 @@ export interface CsvImportResult {
   dateFormat?: Exclude<CsvDateFormat, "auto">;
   /** The capzlog report that was read (capzlog source). */
   report?: CapzlogReport;
-  summary: { total: number; ready: number; created: number; errors: number };
+  summary: { total: number; ready: number; created: number; duplicates?: number; errors: number };
   rows: CsvImportRow[];
 }
 
@@ -861,11 +980,14 @@ export function importLogbookPdfRows(
   });
 }
 
-/** Optional narrowing for the export: explicit entry ids and/or a date range. */
+/** Optional narrowing for the export: explicit entry ids and/or a date range.
+ * Any narrowed export is printed as an EXTRACT; `description` (the active
+ * filter, in words) is printed on every page of it. */
 export interface ExportFilter {
   ids?: string[];
   from?: string;
   to?: string;
+  description?: string;
 }
 
 export async function exportLogbookPdf(filter?: ExportFilter): Promise<Blob> {
@@ -885,6 +1007,31 @@ export async function exportLogbookPdf(filter?: ExportFilter): Promise<Blob> {
   return res.blob();
 }
 
+/** Opening balance carried over from a previous logbook (append-only, versioned). */
+export type OpeningCategory = "AEROPLANE" | "HELICOPTER" | "SAILPLANE" | "BALLOON" | "FSTD";
+export interface OpeningTotalsRecord {
+  id: string;
+  category: OpeningCategory;
+  version: number;
+  totals: Record<string, number>;
+  source: string;
+  createdAt: string;
+}
+export function getOpeningTotals(): Promise<{
+  current: OpeningTotalsRecord[];
+  history: OpeningTotalsRecord[];
+  fields: Record<OpeningCategory, string[]>;
+}> {
+  return request("/account/opening-totals", { method: "GET" });
+}
+export function addOpeningTotals(input: {
+  category: OpeningCategory;
+  totals: Record<string, number>;
+  source: string;
+}): Promise<{ record: OpeningTotalsRecord }> {
+  return request("/account/opening-totals", { method: "POST", body: JSON.stringify(input) });
+}
+
 function blobToBase64(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -901,7 +1048,8 @@ function blobToBase64(blob: Blob): Promise<string> {
  */
 export async function presentLogbookPdf(filter?: ExportFilter): Promise<void> {
   const blob = await exportLogbookPdf(filter);
-  const filename = "logbook.pdf";
+  const narrowed = Boolean(filter && ((filter.ids && filter.ids.length) || filter.from || filter.to));
+  const filename = narrowed ? "logbook-extract.pdf" : "logbook.pdf";
   if (Capacitor.isNativePlatform()) {
     const base64 = await blobToBase64(blob);
     const { Filesystem, Directory } = await import("@capacitor/filesystem");

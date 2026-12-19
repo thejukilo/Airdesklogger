@@ -1,8 +1,9 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import type Stripe from "stripe";
+import { createHash } from "node:crypto";
 import { requireUser, AuthError } from "../../src/http/auth.js";
 import { getUserById } from "../../src/db/authRepository.js";
-import { setStripeIds } from "../../src/db/subscriptionRepository.js";
+import { claimStripeCustomerId } from "../../src/db/subscriptionRepository.js";
 import { getStripe, getStripeConfig, StripeNotConfiguredError } from "../../src/billing/stripe.js";
 import { getPublicPrices, currencyForCountry } from "../../src/billing/prices.js";
 
@@ -60,15 +61,32 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
 
     // Re-use the existing Customer record when we have one, so renewals,
     // updates and the Customer Portal all attach to the same Stripe entity.
+    //
+    // Two concurrent checkouts (double click, two tabs) must not create two
+    // customers: the create call carries an idempotency key derived from the
+    // pilot id (and the params, which Stripe requires to match for a reused
+    // key), so racing requests get the SAME customer back from Stripe; the id
+    // is then stored only if none is stored yet, and a loser re-reads the
+    // winner's id. If a different customer was created anyway (e.g. after the
+    // 24 h key window), the orphan is deleted best-effort.
     let customerId = user.stripeCustomerId ?? null;
     if (!customerId) {
-      const customer = await stripe.customers.create({
+      const createParams: Stripe.CustomerCreateParams = {
         ...(user.email ? { email: user.email } : {}),
         name: user.name,
         metadata: { pilotId: user.id },
+      };
+      const paramsHash = createHash("sha256")
+        .update(JSON.stringify([user.email ?? null, user.name]))
+        .digest("hex")
+        .slice(0, 16);
+      const customer = await stripe.customers.create(createParams, {
+        idempotencyKey: `airdesk-customer-${user.id}-${paramsHash}`,
       });
-      customerId = customer.id;
-      await setStripeIds(user.id, { customerId });
+      customerId = await claimStripeCustomerId(user.id, customer.id);
+      if (customerId !== customer.id) {
+        await stripe.customers.del(customer.id).catch(() => {});
+      }
     }
 
     const origin = (req.headers.origin as string | undefined) ?? `https://${req.headers.host ?? "log.airdeck.ch"}`;
@@ -117,6 +135,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       res.status(err.status).json({ error: err.message });
       return;
     }
-    res.status(500).json({ error: err instanceof Error ? err.message : "Could not open checkout." });
+    console.error("checkout failed", err);
+    res.status(500).json({ error: "Could not open checkout." });
   }
 }

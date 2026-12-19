@@ -17,8 +17,11 @@ describe("structured entry attributes (FOCA 2.2.3)", () => {
   it("flags entries whose attributes need a sign-off (FOCA 2.4.6)", () => {
     expect(requiresSignature(["skill_test"])).toBe(true);
     expect(requiresSignature(["proficiency_check", "cross_country"])).toBe(true);
-    expect(requiresSignature(["cross_country", "solo"])).toBe(false);
-    expect(attributesRequiringSignature(["skill_test", "solo"])).toEqual(["skill_test"]);
+    expect(requiresSignature(["cross_country", "towing"])).toBe(false);
+    // Solo time must be countersigned by the instructor (AMC1 FCL.050 (b)(1)(ii),
+    // review finding D9) - it used to be treated as not needing a sign-off.
+    expect(requiresSignature(["cross_country", "solo"])).toBe(true);
+    expect(attributesRequiringSignature(["skill_test", "solo", "cross_country"])).toEqual(["skill_test", "solo"]);
   });
 });
 

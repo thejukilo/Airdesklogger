@@ -47,7 +47,11 @@ export interface AttrCategorySpec {
   groups: AttrGroup[];
 }
 
-const SOLO: AttrItem = { key: "solo", label: "Solo", note: "Solo flight: pilot alone on board, no instructor or other crew." };
+const SOLO: AttrItem = {
+  key: "solo",
+  label: "Solo",
+  note: "Solo flight: pilot alone on board, logged as PIC. Creditable once countersigned by the instructor (AMC1 FCL.050 (b)(1)(ii)).",
+};
 const CROSS_COUNTRY: AttrItem = {
   key: "cross_country",
   label: "Cross country",
@@ -103,7 +107,11 @@ const DEMO: AttrItem = {
 const OPC: AttrItem = { key: "operator_proficiency_check", label: "Operator proficiency check", note: "Operator proficiency check (Part-ORO)." };
 const OLC: AttrItem = { key: "operator_line_check", label: "Operator line check", note: "Line check under Part-ORO." };
 const REFRESHER_TRAINING: AttrItem = { key: "refresher_training", label: "Refresher training" };
-const TRAINING_FLIGHT: AttrItem = { key: "training_flight", label: "Training flight" };
+const TRAINING_FLIGHT: AttrItem = {
+  key: "training_flight",
+  label: "Training flight",
+  note: "Flight instruction is creditable once certified by the instructor (AMC1 FCL.050 (b)(4)).",
+};
 const FAMILIARIZATION: AttrItem = { key: "familiarization", label: "Familiarisation" };
 const DIFFERENCE_TRAINING: AttrItem = { key: "difference_training", label: "Difference training" };
 const ZFTT: AttrItem = { key: "zftt", label: "ZFTT", note: "Zero flight-time training." };

@@ -549,6 +549,27 @@ function resolveAirport(code: string, setName: (n: string | null) => void): () =
   return () => clearTimeout(t);
 }
 
+type AirportGeo = { coords: { latitude: number; longitude: number }; timezone: string | null } | null;
+/** Coordinates and IANA time zone of an aerodrome, fetched on each ICAO change. */
+function useAirportGeo(place: string): AirportGeo {
+  const [geo, setGeo] = useState<AirportGeo>(null);
+  useEffect(() => {
+    let cancelled = false;
+    const icao = place.trim().toUpperCase();
+    if (icao.length !== 4 || icao === "ZZZZ") { setGeo(null); return; }
+    api.findAirport(icao)
+      .then((row) => {
+        if (cancelled) return;
+        setGeo(row && row.latitude != null && row.longitude != null
+          ? { coords: { latitude: row.latitude, longitude: row.longitude }, timezone: row.timezone ?? null }
+          : null);
+      })
+      .catch(() => { if (!cancelled) setGeo(null); });
+    return () => { cancelled = true; };
+  }, [place]);
+  return geo;
+}
+
 /**
  * Pilot function as one choice. The five primary capacities map straight to the
  * domain `primary`; the instructor/examiner choices map to `primary` plus an
@@ -572,17 +593,17 @@ const POWERED_FUNCTIONS: FnOption[] = [
   { key: "DUAL", label: "Dual", primary: "DUAL" },
   { key: "FI_PILOT_SEAT", label: "Instructor (pilot seat)", primary: "PIC", instructorPosition: "PILOT_SEAT" },
   { key: "FI_JUMP_SEAT", label: "Instructor (jump seat)", primary: "CO_PILOT", instructorPosition: "JUMP_SEAT" },
-  { key: "FI_SUPERVISING", label: "Supervising instructor", primary: "PIC", instructorPosition: "SUPERVISING" },
+  { key: "FI_SUPERVISING", label: "Supervising instructor (solo/SPIC - logs no time)", primary: "PIC", instructorPosition: "SUPERVISING" },
   { key: "FE_EXAMINER", label: "Examiner", primary: "PIC", instructorPosition: "EXAMINER" },
 ];
 // Sailplanes use PIC, dual and the instructor/examiner functions (instructor
 // time is logged via these, not a separate field). Balloons stay simple.
+// (No jump seat: co-pilot time does not exist on a sailplane, AMC1 FCL.050 (b)(2).)
 const SAILPLANE_FUNCTIONS: FnOption[] = [
   { key: "PIC", label: "PIC (pilot in command)", primary: "PIC" },
   { key: "DUAL", label: "Dual", primary: "DUAL" },
   { key: "FI_PILOT_SEAT", label: "Instructor (pilot seat)", primary: "PIC", instructorPosition: "PILOT_SEAT" },
-  { key: "FI_JUMP_SEAT", label: "Instructor (jump seat)", primary: "CO_PILOT", instructorPosition: "JUMP_SEAT" },
-  { key: "FI_SUPERVISING", label: "Supervising instructor", primary: "PIC", instructorPosition: "SUPERVISING" },
+  { key: "FI_SUPERVISING", label: "Supervising instructor (solo/SPIC - logs no time)", primary: "PIC", instructorPosition: "SUPERVISING" },
   { key: "FE_EXAMINER", label: "Examiner", primary: "PIC", instructorPosition: "EXAMINER" },
 ];
 const BALLOON_FUNCTIONS: FnOption[] = [
@@ -626,6 +647,7 @@ const empty = {
   arrivalPlaceName: "",
   pilotFunction: "PIC",
   tookControl: false,
+  timeInControl: "",
   operatingRole: "",
   flightRules: "VFR",
   ifrTime: "",
@@ -666,6 +688,7 @@ function fromContent(c: api.EntryContent): typeof empty {
     arrivalPlaceName: cols?.arrivalPlaceName ?? "",
     pilotFunction: functionKey(c.function?.primary, c.columns?.instructorPosition),
     tookControl: c.function?.tookControl ?? false,
+    timeInControl: c.function?.timeInControl ? fmtHHMM(c.function.timeInControl) : "",
     operatingRole: cols?.operatingRole ?? "",
     flightRules: (cols?.attributes ?? []).includes("yz_flight")
       ? "MIXED"
@@ -914,52 +937,32 @@ export function NewEntry() {
     : computedBlock;
   const canReduceTime = isSeries || f.crewSize > 2;
 
-  // Civil-twilight detection: if the flight starts during the day and lands at
-  // night (or vice versa) at the arrival aerodrome, the landings field splits
-  // into day and night inputs so the pilot can record intermediate landings
-  // accurately. arrivalCoords is fetched lazily on each ICAO change.
-  const [arrivalAirport, setArrivalAirport] = useState<{
-    coords: { latitude: number; longitude: number };
-    timezone: string | null;
-  } | null>(null);
-  useEffect(() => {
-    let cancelled = false;
-    const icao = f.arrivalPlace.trim().toUpperCase();
-    if (icao.length !== 4 || icao === "ZZZZ") { setArrivalAirport(null); return; }
-    api.findAirport(icao)
-      .then((row) => {
-        if (cancelled) return;
-        if (row && row.latitude != null && row.longitude != null) {
-          setArrivalAirport({
-            coords: { latitude: row.latitude, longitude: row.longitude },
-            timezone: row.timezone ?? null,
-          });
-        } else {
-          setArrivalAirport(null);
-        }
-      })
-      .catch(() => { if (!cancelled) setArrivalAirport(null); });
-    return () => { cancelled = true; };
-  }, [f.arrivalPlace]);
+  // Civil-twilight detection: if the flight contains both day and night
+  // minutes along its route (same per-minute great-circle sampling as the
+  // server), the landings field splits into day and night inputs so the pilot
+  // can record intermediate landings accurately. Each aerodrome's coordinates
+  // and time zone are fetched lazily on each ICAO change.
+  const departureAirport = useAirportGeo(f.departurePlace);
+  const arrivalAirport = useAirportGeo(f.arrivalPlace);
   const splitLandings = (() => {
-    if (!arrivalAirport) return false;
+    if (!arrivalAirport && !departureAirport) return false;
     if (!f.blockStart || !f.blockEnd || !f.date) return false;
     const arrDate = f.blockEnd > f.blockStart ? f.date : nextDay(f.date);
-    // Local-mode entries are wall-clock at the aerodrome; convert through the
-    // arrival airport's IANA timezone before classifying. UTC-mode entries are
-    // already absolute instants.
+    // Local-mode entries are wall-clock at each aerodrome: the departure time
+    // converts through the departure zone, the arrival time through the
+    // arrival zone (as the server does). UTC-mode entries are absolute.
     let dep: Date | null;
     let arr: Date | null;
     if (timeMode === "local") {
-      if (!arrivalAirport.timezone) return false;
-      dep = zonedWallClockToUtc(`${f.date}T${f.blockStart}`, arrivalAirport.timezone);
+      if (!departureAirport?.timezone || !arrivalAirport?.timezone) return false;
+      dep = zonedWallClockToUtc(`${f.date}T${f.blockStart}`, departureAirport.timezone);
       arr = zonedWallClockToUtc(`${arrDate}T${f.blockEnd}`, arrivalAirport.timezone);
     } else {
       dep = new Date(`${f.date}T${f.blockStart}:00Z`);
       arr = new Date(`${arrDate}T${f.blockEnd}:00Z`);
     }
     if (!dep || !arr || Number.isNaN(dep.getTime()) || Number.isNaN(arr.getTime())) return false;
-    return spansTwilight(dep, arr, arrivalAirport.coords);
+    return spansTwilight(dep, arr, departureAirport?.coords, arrivalAirport?.coords);
   })();
   // Keep day+night in sync with the single-input total when toggling modes.
   useEffect(() => {
@@ -1355,6 +1358,8 @@ export function NewEntry() {
           instructor: 0,
           ...(fn.instructorPosition ? { instructorPosition: fn.instructorPosition } : {}),
           ...(isSafety ? { tookControl: f.tookControl } : {}),
+          // LOFT 2.3.5: a safety pilot logs only the time during which they had control.
+          ...(isSafety && f.tookControl ? { timeInControl: parseHHMM(f.timeInControl) } : {}),
         },
         ...(isPowered && f.operatingRole ? { operatingRole: f.operatingRole } : {}),
         ...(isSailplane && f.launchMethod ? { launchMethod: f.launchMethod } : {}),
@@ -1654,7 +1659,7 @@ export function NewEntry() {
                   {showErr("makeModelVariant") && <p className="mt-1 text-xs text-rose-600">{showErr("makeModelVariant")}</p>}
                 </div>
                 {isPowered && (
-                  <Select label="Engine class" value={f.engineClass} onChange={(e) => set("engineClass", e.target.value)}>
+                  <Select label="Engine class" value={f.engineClass} disabled={aircraftFound} title={aircraftFound ? "Taken from the aircraft register" : undefined} onChange={(e) => set("engineClass", e.target.value)}>
                     <option value="SE">Single-engine</option>
                     <option value="ME">Multi-engine</option>
                   </Select>
@@ -1672,6 +1677,7 @@ export function NewEntry() {
                 <input
                   type="checkbox"
                   checked={f.multiPilot}
+                  disabled={aircraftFound}
                   onChange={(e) => {
                     const checked = e.target.checked;
                     // Back to a crew of two when multi-pilot is cleared; the logged
@@ -1688,7 +1694,7 @@ export function NewEntry() {
                     }));
                   }}
                 />
-                Multi-pilot operation
+                Multi-pilot operation{aircraftFound ? " (from the aircraft register)" : ""}
               </label>
             )}
             {isPowered && f.multiPilot && (
@@ -1931,6 +1937,15 @@ export function NewEntry() {
                 <input type="checkbox" checked={f.tookControl} onChange={(e) => set("tookControl", e.target.checked)} />
                 I took control (a safety pilot logs time only if they took control)
               </label>
+            )}
+            {isSafety && f.tookControl && (
+              <Field
+                label="Time in control (HH:MM)"
+                value={f.timeInControl}
+                onChange={(e) => set("timeInControl", e.target.value)}
+                placeholder="00:30"
+                hint="Only the time you actually had control is logged (FOCA Logging of Flight Time 2.3.5)."
+              />
             )}
 
             {isPowered && (

@@ -24,14 +24,52 @@
  * explicit 1-based `page`.
  */
 
+import { z } from "zod";
+
+/**
+ * Request caps for the PDF import. The text items and the extracted rows both
+ * come from the browser, so they are untrusted input: shape-checked, bounded in
+ * count and string length, and numeric fields must be finite. A real capzlog
+ * report of several hundred flights is a few tens of thousands of words.
+ */
+export const MAX_PDF_ITEMS = 50_000;
+export const MAX_PDF_PAGES = 2_000;
+export const MAX_ITEM_STR = 500;
+export const MAX_CELL_LEN = 500;
+export const MAX_CELLS_PER_ROW = 40;
+
+const finite = z.number().finite();
+
+export const CapzlogTextItemSchema = z.object({
+  str: z.string().max(MAX_ITEM_STR),
+  x: finite,
+  y: finite,
+  w: finite.optional(),
+  page: z.number().int().min(1).max(MAX_PDF_PAGES).optional(),
+});
+
+export const CapzlogTextItemsSchema = z.array(CapzlogTextItemSchema).min(1).max(MAX_PDF_ITEMS);
+
+export const CapzlogPdfRowSchema = z.object({
+  category: z.enum(["airplane", "helicopter", "sailplane", "balloon", "simulator"]),
+  cells: z
+    .record(z.string().max(32), z.string().max(MAX_CELL_LEN))
+    .refine((c) => Object.keys(c).length <= MAX_CELLS_PER_ROW, { message: `At most ${MAX_CELLS_PER_ROW} cells per row.` }),
+});
+
+/** Row array schema; the caller passes its per-request row cap. */
+export function capzlogPdfRowsSchema(maxRows: number) {
+  return z.array(CapzlogPdfRowSchema).min(1).max(maxRows);
+}
+
 /** One positioned word, as produced by pdf.js getTextContent. */
 export interface CapzlogTextItem {
   str: string;
   x: number;
   y: number;
-  w?: number;
+  w?: number | undefined;
   /** 1-based page number; defaults to 1 when absent (single-page input). */
-  page?: number;
+  page?: number | undefined;
 }
 
 /** Report categories this importer reads (flight categories plus simulator). */
@@ -120,7 +158,10 @@ function detectHolder(items: CapzlogTextItem[]): string | null {
  * report section a page belongs to. */
 function pageTitle(pageItems: CapzlogTextItem[]): string {
   if (pageItems.length === 0) return "";
-  const maxY = Math.max(...pageItems.map((i) => i.y));
+  // A loop, not Math.max(...spread): a spread of a very large array overflows
+  // the call stack.
+  let maxY = -Infinity;
+  for (const i of pageItems) if (i.y > maxY) maxY = i.y;
   return pageItems
     .filter((i) => maxY - i.y < 5)
     .sort((a, b) => a.x - b.x)
@@ -137,8 +178,22 @@ function extractPageRows(pageItems: CapzlogTextItem[], category: CapzlogCategory
   const dateItems = pageItems.filter(
     (i) => i.x >= 10 && i.x < 45 && DATE_RE.test(i.str.trim()),
   );
+  // Items sorted by y so each date line is found by a binary search instead of
+  // a scan of the whole page (keeps a hostile page with many "date" words from
+  // costing O(n^2)).
+  const byY = [...pageItems].sort((a, b) => a.y - b.y);
   for (const d of dateItems) {
-    const line = pageItems.filter((i) => Math.abs(i.y - d.y) < 4);
+    const line: CapzlogTextItem[] = [];
+    let lo = 0;
+    let hi = byY.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (byY[mid]!.y <= d.y - 4) lo = mid + 1;
+      else hi = mid;
+    }
+    for (let k = lo; k < byY.length && byY[k]!.y < d.y + 4; k++) {
+      if (Math.abs(byY[k]!.y - d.y) < 4) line.push(byY[k]!);
+    }
     const cells: Record<string, string> = {};
     for (const field of Object.keys(model)) {
       const [min, max] = model[field]!;

@@ -128,3 +128,29 @@ export function otpauthUri(secretBase32: string, accountName: string, issuer: st
   });
   return `otpauth://totp/${label}?${params.toString()}`;
 }
+
+/**
+ * Like verifyTotp, but returns the time-step counter the code matched (or null).
+ * Used for replay protection: the caller stores the last accepted step and
+ * rejects any code whose step is not strictly newer.
+ */
+export function matchTotpStep(
+  token: string,
+  secretBase32: string,
+  opts: TotpOptions & { window?: number; nowMs?: number } = {},
+): number | null {
+  const step = opts.step ?? 30;
+  const window = opts.window ?? 1;
+  const now = opts.nowMs ?? Date.now();
+  const counter = Math.floor(now / 1000 / step);
+  const submitted = Buffer.from(token.trim());
+  let matched: number | null = null;
+  // Check every candidate (no early exit) so timing does not depend on which matched.
+  for (let w = -window; w <= window; w++) {
+    const candidate = Buffer.from(hotp(secretBase32, counter + w, opts));
+    if (candidate.length === submitted.length && timingSafeEqual(candidate, submitted)) {
+      matched = counter + w;
+    }
+  }
+  return matched;
+}

@@ -16,7 +16,12 @@ info:
 
     Idempotency: every entry carries an `externalId` from the caller's side.
     The pair `(token, externalId)` is unique. Retries with the same body are
-    safe; the response distinguishes `created` from `duplicate`.
+    safe, including concurrent retries (the entry and the idempotency record
+    are written atomically); the response distinguishes `created` from
+    `duplicate`.
+
+    Tokens expire (lifetime chosen at creation, 1 to 730 days, default
+    365 days); an expired token is rejected with 401 like a revoked one.
 
     Dry-run: add `?dryRun=1` to validate the body without writing anything.
 

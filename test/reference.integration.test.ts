@@ -68,7 +68,8 @@ describe.skipIf(!hasDb)("reference data and validation (integration)", () => {
   it("accepts a flight whose airports and aircraft are known, plus ZZZZ", async () => {
     const registration = reg();
     await upsertAirport({ icao: "EGKB", name: "Biggin Hill" });
-    await upsertAircraft({ registration, model: "C172", category: "AEROPLANE" });
+    // The engine count is required now: SE/ME comes from the reference (D4).
+    await upsertAircraft({ registration, model: "C172", category: "AEROPLANE", engineCount: 1 });
     expect(await validateFlightReferences(flight(registration, "EGKB", "EGKB"))).toEqual([]);
     // ZZZZ (no-location indicator) is allowed without being in the database.
     expect(await validateFlightReferences(flight(registration, "EGKB", "ZZZZ"))).toEqual([]);

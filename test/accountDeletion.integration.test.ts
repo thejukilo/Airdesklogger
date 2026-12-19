@@ -14,6 +14,7 @@ import {
   getUserById,
   getUserByEmail,
   verifyEmailByToken,
+  setEmailVerificationToken,
 } from "../src/db/authRepository.js";
 import { getSubscription } from "../src/db/subscriptionRepository.js";
 import { provisionSigningKeypair } from "../src/auth/signingKeys.js";
@@ -113,7 +114,8 @@ describe.skipIf(!hasDb)("account deletion (integration)", () => {
     expect(second.id).not.toBe(first.id);
 
     const token = `verify-${uniq()}`;
-    await getPool().query("UPDATE pilots SET email_verification_token = $2 WHERE id = $1", [second.id, token]);
+    // Verification tokens are stored hashed with an expiry (fix/auth A5).
+    await setEmailVerificationToken(second.id, token);
     expect(await verifyEmailByToken(token)).toBe(second.id);
   });
 });

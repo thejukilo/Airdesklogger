@@ -2,7 +2,8 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "../auth";
 import * as api from "../api";
-import { Alert, Button, Card, Field, Select } from "../components/ui";
+import { Alert, Button, Card, Field } from "../components/ui";
+import { SignoffRequestForm } from "../components/SignoffRequestForm";
 import { SignaturePad, type SignaturePadHandle } from "../components/SignaturePad";
 import { TrackMap } from "../components/TrackMap";
 import { attributeChipSuffix } from "../lib/attributeDisplay";
@@ -45,15 +46,12 @@ const ROLE_LABELS: Record<string, string> = {
   OTHER: "Other",
 };
 
-function capabilitiesFor(roles: string[]): string[] {
-  const caps = new Set<string>();
-  if (roles.includes("EXAMINER")) ["EXAMINER", "INSTRUCTOR", "SUPERVISING_PIC"].forEach((c) => caps.add(c));
-  if (roles.includes("INSTRUCTOR")) ["INSTRUCTOR", "SUPERVISING_PIC"].forEach((c) => caps.add(c));
-  if (roles.includes("PILOT")) caps.add("SUPERVISING_PIC");
-  for (const r of ["ATO", "DTO", "HOT", "AIRPORT"]) if (roles.includes(r)) caps.add(r);
-  if (roles.includes("ADMIN")) caps.add("OTHER");
-  return [...caps];
-}
+const METHOD_LABELS: Record<string, string> = {
+  account_mfa: "signed with the signer's own account key (two-factor verified)",
+  email_link: "platform-attested, email-confirmed signature (emailed link)",
+  email_otp: "platform-attested, email-confirmed signature (in person, emailed code)",
+  in_person: "platform-attested signature (signed in person on the pilot's device)",
+};
 
 export function EntryDetail() {
   const { id = "" } = useParams();
@@ -77,81 +75,11 @@ export function EntryDetail() {
   }
 
   const pad = useRef<SignaturePadHandle>(null);
-  const capabilities = capabilitiesFor(user?.roles ?? []);
-  const [role, setRole] = useState(capabilities[0] ?? "");
   const [code, setCode] = useState("");
   const [signedPlace, setSignedPlace] = useState("");
   const [hasSignature, setHasSignature] = useState(false);
   const [signError, setSignError] = useState<string | null>(null);
   const [signing, setSigning] = useState(false);
-
-  const [reqCapacity, setReqCapacity] = useState("INSTRUCTOR");
-  const [reqLink, setReqLink] = useState<{ url: string; token: string } | null>(null);
-  const [reqErr, setReqErr] = useState<string | null>(null);
-  const [reqCopied, setReqCopied] = useState(false);
-  const [reqEmailOpen, setReqEmailOpen] = useState(false);
-  const [reqSignerName, setReqSignerName] = useState("");
-  const [reqSignerEmail, setReqSignerEmail] = useState("");
-  const [reqEmailBusy, setReqEmailBusy] = useState(false);
-  const [reqEmailMsg, setReqEmailMsg] = useState<string | null>(null);
-  const [requesting, setRequesting] = useState(false);
-
-  // Mint the single-use link up front with no email; the holder then shares it
-  // by email, copies it, or opens it here for the instructor to sign now.
-  async function generateSignoffLink() {
-    setReqErr(null);
-    setRequesting(true);
-    try {
-      const r = await api.requestSignoff(id, { capacity: reqCapacity, inPerson: true });
-      const token = r.token ?? new URL(r.link).pathname.split("/sign/")[1];
-      if (!token) throw new Error("Could not create the signing link.");
-      setReqLink({ url: r.link, token });
-    } catch (err) {
-      setReqErr(err instanceof Error ? err.message : "Could not create the signing link.");
-    } finally {
-      setRequesting(false);
-    }
-  }
-
-  async function copySignoffLink() {
-    if (!reqLink) return;
-    try {
-      await navigator.clipboard?.writeText(reqLink.url);
-      setReqCopied(true);
-      setTimeout(() => setReqCopied(false), 2000);
-    } catch {
-      setReqErr("Could not copy — select the link above and copy it manually.");
-    }
-  }
-
-  async function sendReqEmail() {
-    if (!reqLink || !reqSignerEmail.trim()) return;
-    setReqErr(null);
-    setReqEmailMsg(null);
-    setReqEmailBusy(true);
-    try {
-      const r = await api.emailSignoffLink(reqLink.token, {
-        signerEmail: reqSignerEmail.trim(),
-        ...(reqSignerName.trim() ? { signerName: reqSignerName.trim() } : {}),
-      });
-      setReqEmailMsg(
-        r.emailed
-          ? `Emailed to ${reqSignerEmail.trim()}.`
-          : r.emailConfigured
-            ? "Could not send the email — copy the link and share it instead."
-            : "Email isn't set up on the server — copy the link and share it instead.",
-      );
-    } catch (e) {
-      setReqErr(e instanceof Error ? e.message : "Could not send the email.");
-    } finally {
-      setReqEmailBusy(false);
-    }
-  }
-
-  function signSignoffHere() {
-    if (!reqLink) return;
-    navigate(`/sign/${reqLink.token}`);
-  }
 
   function load() {
     setLoading(true);
@@ -177,7 +105,9 @@ export function EntryDetail() {
         : { off: "Block off", on: "Block on" };
   const locked = entry.current.locked;
   const isOwner = c.pilotId === user?.id;
-  const canSign = !locked && !isOwner && capabilities.length > 0;
+  // A registered signer may only sign when the holder addressed a request to them.
+  const pending = entry.pendingRequest ?? null;
+  const canSign = !locked && !isOwner && pending !== null;
   const canRequest = !locked && isOwner;
 
   async function submitSignoff() {
@@ -194,7 +124,9 @@ export function EntryDetail() {
     try {
       await api.signEntry(id, {
         code: code.trim(),
-        role,
+        // The version reviewed on this page; the server refuses if it changed since.
+        contentHash: entry!.current!.content_hash,
+        ...(pending ? { requestId: pending.requestId } : {}),
         signatureImage: pad.current!.toDataURL(),
         signedPlace: signedPlace.trim(),
       });
@@ -219,7 +151,7 @@ export function EntryDetail() {
             <button
               type="button"
               onClick={() => {
-                if (locked && !window.confirm("This entry is signed. Editing it removes the sign-off and reopens it for the instructor to sign again. Continue?")) return;
+                if (locked && !window.confirm("This entry is signed. Editing it supersedes the sign-off (the change is always logged) and the instructor is asked to sign again. Continue?")) return;
                 navigate(`/entry/${id}/edit`);
               }}
               className="font-medium text-brand-700 hover:underline"
@@ -227,7 +159,7 @@ export function EntryDetail() {
               Edit
             </button>
           )}
-          {isOwner && (
+          {isOwner && !locked && (
             <button type="button" onClick={deleteEntry} disabled={deleting} className="font-medium text-red-600 hover:underline disabled:opacity-50">
               {deleting ? "Deleting..." : "Delete"}
             </button>
@@ -364,9 +296,19 @@ export function EntryDetail() {
         ) : (
           <ul className="space-y-3">
             {entry.signatures.map((s, i) => (
-              <li key={i} className="flex items-center justify-between gap-4 border-b pb-3 last:border-0">
+              <li key={i} className={`flex items-center justify-between gap-4 border-b pb-3 last:border-0 ${s.status === "SUPERSEDED" ? "opacity-60" : ""}`}>
                 <div className="min-w-0 break-words text-sm">
-                  <div className="font-medium">{ROLE_LABELS[s.signerRole] ?? s.signerRole}</div>
+                  <div className="font-medium">
+                    {ROLE_LABELS[s.signerRole] ?? s.signerRole}
+                    {s.status === "SUPERSEDED" && (
+                      <span className="ml-2 rounded bg-slate-200 px-1.5 py-0.5 text-xs font-medium text-slate-700">
+                        Superseded by a later amendment (v{s.versionNo})
+                      </span>
+                    )}
+                    {s.valid === false && (
+                      <span className="ml-2 rounded bg-red-100 px-1.5 py-0.5 text-xs font-medium text-red-800">Signature does not verify</span>
+                    )}
+                  </div>
                   <div className="text-slate-500">
                     {s.signerName}
                     {s.signerLicense ? ` (${s.signerLicense})` : ""}
@@ -374,6 +316,18 @@ export function EntryDetail() {
                     {" · "}
                     {s.signedAt}
                   </div>
+                  {s.verificationMethod && (
+                    <div className="text-xs text-slate-500">
+                      {METHOD_LABELS[s.verificationMethod] ?? s.verificationMethod}
+                      {s.signerEmail ? ` · ${s.signerEmail}` : ""}
+                      {s.attestation !== "SIGNER_KEY" && (s.signerVerified ? " · verified signer" : " · not a verified signer account")}
+                    </div>
+                  )}
+                  {s.samePartySuspected && (
+                    <div className="mt-1 rounded bg-amber-50 px-2 py-1 text-xs text-amber-800">
+                      Flagged: signed from a network the pilot also uses, or with the pilot's own email or domain.
+                    </div>
+                  )}
                 </div>
                 {s.signatureImage && <img src={s.signatureImage} alt="signature" className="h-12 max-w-full flex-none rounded border bg-white" />}
               </li>
@@ -396,11 +350,9 @@ export function EntryDetail() {
               <p className="rounded-md bg-slate-50 px-3 py-2 text-sm text-slate-700">
                 Signing as <strong>{user?.name}</strong>
               </p>
-              <Select label="Signing as" value={role} onChange={(e) => setRole(e.target.value)}>
-                {capabilities.map((cap) => (
-                  <option key={cap} value={cap}>{ROLE_LABELS[cap] ?? cap}</option>
-                ))}
-              </Select>
+              <p className="text-sm text-slate-600">
+                Requested capacity: <strong>{ROLE_LABELS[pending?.capacity ?? ""] ?? pending?.capacity}</strong>
+              </p>
               <Field
                 label="Place"
                 value={signedPlace}
@@ -444,52 +396,10 @@ export function EntryDetail() {
         <Card>
           <h2 className="mb-2 font-medium">Request a sign-off</h2>
           <p className="mb-3 text-sm text-slate-500">
-            Generate a single-use link for an instructor or examiner who does not have an account — then share it or
-            have them sign on this device.
+            Ask your instructor or examiner to countersign: send a single-use link to their email, or let them sign
+            in person on this device.
           </p>
-          <div className="space-y-3">
-            {reqErr && <Alert>{reqErr}</Alert>}
-            {reqLink ? (
-              <>
-                <input
-                  readOnly
-                  value={reqLink.url}
-                  onFocus={(e) => e.target.select()}
-                  className="w-full rounded-md border bg-slate-50 px-3 py-2 text-xs"
-                />
-                <div className="grid gap-2 sm:grid-cols-3">
-                  <Button onClick={() => setReqEmailOpen((v) => !v)}>Share via email</Button>
-                  <Button variant="ghost" onClick={copySignoffLink}>{reqCopied ? "Copied!" : "Copy link"}</Button>
-                  <Button variant="ghost" onClick={signSignoffHere}>Sign on this device</Button>
-                </div>
-                {reqEmailOpen && (
-                  <div className="space-y-2 rounded-md border bg-slate-50 p-3">
-                    <Field label="Signer email" type="email" value={reqSignerEmail} onChange={(e) => setReqSignerEmail(e.target.value)} />
-                    <Field label="Signer name (optional)" value={reqSignerName} onChange={(e) => setReqSignerName(e.target.value)} />
-                    {reqEmailMsg && <p className="text-xs text-slate-600">{reqEmailMsg}</p>}
-                    <Button onClick={sendReqEmail} disabled={reqEmailBusy || !reqSignerEmail.trim()}>
-                      {reqEmailBusy ? "Sending..." : "Send email"}
-                    </Button>
-                  </div>
-                )}
-                <p className="text-xs text-slate-500">
-                  The link covers this entry and expires in 72 hours. "Sign on this device" hands your device to the
-                  instructor to sign now.
-                </p>
-              </>
-            ) : (
-              <>
-                <Select label="Capacity" value={reqCapacity} onChange={(e) => setReqCapacity(e.target.value)}>
-                  {["INSTRUCTOR", "EXAMINER", "SUPERVISING_PIC", "ATO", "DTO", "HOT", "AIRPORT", "OTHER"].map((cap) => (
-                    <option key={cap} value={cap}>{ROLE_LABELS[cap] ?? cap}</option>
-                  ))}
-                </Select>
-                <Button onClick={generateSignoffLink} disabled={requesting}>
-                  {requesting ? "Generating..." : "Generate link"}
-                </Button>
-              </>
-            )}
-          </div>
+          <SignoffRequestForm entryIds={[id]} />
         </Card>
       )}
 

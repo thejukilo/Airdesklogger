@@ -177,9 +177,11 @@ function StatusBadge({ status }: { status: api.CsvImportRow["status"] }) {
   const map: Record<api.CsvImportRow["status"], string> = {
     ready: "bg-sky-50 text-sky-700",
     created: "bg-emerald-50 text-emerald-700",
+    duplicate: "bg-slate-100 text-slate-600",
     error: "bg-rose-50 text-rose-700",
   };
-  const label = status === "ready" ? "Ready" : status === "created" ? "Added" : "Problem";
+  const label =
+    status === "ready" ? "Ready" : status === "created" ? "Added" : status === "duplicate" ? "Already logged" : "Problem";
   return <span className={`rounded px-2 py-0.5 text-xs font-medium ${map[status]}`}>{label}</span>;
 }
 
@@ -207,7 +209,12 @@ function ResultTable({ rows }: { rows: api.CsvImportRow[] }) {
               <td className="px-2 py-2 whitespace-nowrap">{r.aircraft}</td>
               <td className="px-2 py-2 whitespace-nowrap">{r.function || "—"}</td>
               <td className="px-2 py-2 text-right font-mono tabular-nums">{hhmm(r.totalMinutes)}</td>
-              <td className="px-2 py-2"><StatusBadge status={r.status} /></td>
+              <td className="px-2 py-2">
+                <StatusBadge status={r.status} />
+                {r.notes?.map((n) => (
+                  <div key={n} className="mt-1 text-xs text-slate-500">{n}</div>
+                ))}
+              </td>
             </tr>
           ))}
         </tbody>
@@ -359,12 +366,12 @@ export function ImportLogbook() {
   const PDF_BATCH = 150;
 
   function combinePdf(parts: api.CsvImportResult[], committed: boolean): api.CsvImportResult {
-    const sum = (k: "total" | "ready" | "created" | "errors") =>
-      parts.reduce((s, p) => s + p.summary[k], 0);
+    const sum = (k: "total" | "ready" | "created" | "duplicates" | "errors") =>
+      parts.reduce((s, p) => s + (p.summary[k] ?? 0), 0);
     return {
       committed,
       report: "airplane",
-      summary: { total: sum("total"), ready: sum("ready"), created: sum("created"), errors: sum("errors") },
+      summary: { total: sum("total"), ready: sum("ready"), created: sum("created"), duplicates: sum("duplicates"), errors: sum("errors") },
       rows: parts.flatMap((p) => p.rows),
     };
   }
@@ -727,6 +734,7 @@ export function ImportLogbook() {
               <p className="text-slate-700">
                 <strong>{result.summary.total}</strong> entries in the PDF.{" "}
                 <span className="text-sky-700">{result.summary.ready} ready to import</span>
+                {(result.summary.duplicates ?? 0) > 0 && (<>{" · "}<span className="text-slate-600">{result.summary.duplicates} already in your logbook</span></>)}
                 {result.summary.errors > 0 && (<>{" · "}<span className="text-rose-700">{result.summary.errors} with problems</span></>)}.
               </p>
               <p className="mt-1 text-xs text-slate-500">
@@ -776,6 +784,7 @@ export function ImportLogbook() {
                 <p className="text-slate-700">
                   <strong>{result.summary.total}</strong> flights in the file.{" "}
                   <span className="text-sky-700">{result.summary.ready} ready to import</span>
+                  {(result.summary.duplicates ?? 0) > 0 && (<>{" · "}<span className="text-slate-600">{result.summary.duplicates} already in your logbook</span></>)}
                   {result.summary.errors > 0 && (<>{" · "}<span className="text-rose-700">{result.summary.errors} with problems</span></>)}.
                 </p>
                 {result.report ? (
@@ -848,6 +857,7 @@ export function ImportLogbook() {
                 <h2 className="text-lg font-semibold">Import complete</h2>
                 <p className="text-sm text-slate-600">
                   {result.summary.created} {result.summary.created === 1 ? "flight" : "flights"} added to your logbook
+                  {(result.summary.duplicates ?? 0) > 0 && `, ${result.summary.duplicates} already in your logbook`}
                   {result.summary.errors > 0 && `, ${result.summary.errors} skipped`}.
                 </p>
               </div>

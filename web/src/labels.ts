@@ -178,6 +178,6 @@ export const LAUNCH_METHOD_LABELS: Record<string, string> = {
 export const INSTRUCTOR_POSITION_LABELS: Record<string, string> = {
   PILOT_SEAT: "Pilot seat",
   JUMP_SEAT: "Jump seat",
-  SUPERVISING: "Supervising",
+  SUPERVISING: "Supervising (no time logged)",
   EXAMINER: "Examiner",
 };

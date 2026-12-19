@@ -5,7 +5,7 @@ import { validateFstdSession } from "../../src/domain/validation.js";
 import { createFstdEntry } from "../../src/db/repository.js";
 import { validateFstdReferences } from "../../src/http/validateReferences.js";
 import { fstdDeviceExists, upsertFstdDevice } from "../../src/db/referenceRepository.js";
-import { requireUser, AuthError } from "../../src/http/auth.js";
+import { requireUser, requireWriteCapability, AuthError } from "../../src/http/auth.js";
 
 const DEVICE_KINDS = ["FNPT_I", "FNPT_II", "FTD", "FFS", "BITD", "OTHER"] as const;
 type DeviceKind = (typeof DEVICE_KINDS)[number];
@@ -27,6 +27,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
   }
   try {
     const claims = await requireUser(req);
+    // Logging a session is a write: gated on the subscription like flights.
+    await requireWriteCapability(claims.sub);
     const raw = typeof req.body === "string" ? JSON.parse(req.body) : req.body;
     const input = parseFstdRequest({ ...(raw as object), pilotId: claims.sub });
     const result = validateFstdSession(input);

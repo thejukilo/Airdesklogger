@@ -18,18 +18,37 @@ import {
 } from "../db/subscriptionRepository.js";
 
 /**
- * Stripe statuses that still govern access. Anything else (canceled,
- * incomplete_expired) only wins when there is no live subscription at all.
+ * Precedence of Stripe statuses when a customer has several subscriptions
+ * (e.g. an old active one plus a fresh, still-incomplete checkout attempt).
+ * Lower rank wins. Anything not listed (canceled, incomplete_expired, paused)
+ * only wins when nothing better exists.
  */
-const LIVE_STATUSES = ["active", "trialing", "past_due", "unpaid", "incomplete"];
+const STATUS_RANK: Record<string, number> = {
+  active: 0,
+  trialing: 0,
+  past_due: 1,
+  unpaid: 2,
+  incomplete: 3,
+};
 
 /**
- * Pick the subscription that currently governs access for a customer: prefer a
- * live one over a cancelled or expired one; otherwise the most recent (Stripe
- * lists newest first). Pure, so it can be unit-tested without Stripe or a DB.
+ * Pick the subscription that currently governs access for a customer: the one
+ * with the best status by STATUS_RANK; ties (and the all-ended case) go to the
+ * most recent (Stripe lists newest first). Independent of list order otherwise,
+ * so an incomplete retry can never shadow a live paid subscription. Pure, so it
+ * can be unit-tested without Stripe or a DB.
  */
 export function pickGoverningSubscription<T extends { status: string }>(subs: T[]): T | null {
-  return subs.find((s) => LIVE_STATUSES.includes(s.status)) ?? subs[0] ?? null;
+  let best: T | null = null;
+  let bestRank = Infinity;
+  for (const s of subs) {
+    const rank = STATUS_RANK[s.status] ?? 100;
+    if (best === null || rank < bestRank) {
+      best = s;
+      bestRank = rank;
+    }
+  }
+  return best;
 }
 
 export interface ReconcileResult {

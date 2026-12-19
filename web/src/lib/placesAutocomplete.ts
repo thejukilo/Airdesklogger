@@ -1,15 +1,14 @@
 /**
  * Lazy loader for the Google Maps JS API with the Places library.
  *
- * The API key is HTTP-referer restricted to the production domain in the
- * Google Cloud console, so it is safe to embed in the client bundle; that's
- * the standard pattern for Maps. A VITE_GOOGLE_MAPS_API_KEY env var can
- * override it for dev or rotation. When no key is configured (or the script
- * fails to load, e.g. wrong referer) loadPlaces resolves to null and the SPA
- * falls back to manual address entry.
+ * The API key comes from the VITE_GOOGLE_MAPS_API_KEY build-time env var (it
+ * is never committed to the repository). Restrict it by HTTP referer to the
+ * production domain(s) and to the Maps JavaScript + Places APIs in the Google
+ * Cloud console, since any key shipped in a client bundle is public. When no
+ * key is configured (or the script fails to load, e.g. wrong referer)
+ * loadPlaces resolves to null and the SPA falls back to manual address entry.
  */
 
-const DEFAULT_KEY = "AIzaSyBM4-7QniJYHXXNakOXRuHHl1LpWPoYsVw";
 const SCRIPT_ATTR = "data-airdesk-google-maps";
 
 /** Minimum surface of the Places library we consume - hand-typed to avoid
@@ -46,6 +45,13 @@ declare global {
   }
 }
 
+/** The configured Maps key, or null when address autocomplete is disabled. */
+export function googleMapsApiKey(): string | null {
+  const raw = import.meta.env.VITE_GOOGLE_MAPS_API_KEY;
+  const key = typeof raw === "string" ? raw.trim() : "";
+  return key ? key : null;
+}
+
 let inflight: Promise<PlacesNamespace | null> | null = null;
 
 export function loadPlaces(): Promise<PlacesNamespace | null> {
@@ -53,7 +59,7 @@ export function loadPlaces(): Promise<PlacesNamespace | null> {
   if (window.google?.maps?.places) return Promise.resolve(window.google.maps.places);
   if (inflight) return inflight;
 
-  const key = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined) ?? DEFAULT_KEY;
+  const key = googleMapsApiKey();
   if (!key) return Promise.resolve(null);
 
   inflight = new Promise<PlacesNamespace | null>((resolve) => {
@@ -177,6 +183,9 @@ export interface PlacesLib {
  * Falls back to the google.maps.places namespace if importLibrary is absent. */
 export async function loadPlacesLib(): Promise<PlacesLib | null> {
   if (typeof window === "undefined") return null;
+  // No key configured: the feature is disabled, don't poll for a script that
+  // will never be injected.
+  if (!googleMapsApiKey()) return null;
   // Kick off the script injection (idempotent). We poll window.google below
   // rather than depend on this promise's resolution timing.
   void loadPlaces();

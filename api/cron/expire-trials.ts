@@ -1,4 +1,5 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
+import { cronAuthorized } from "../../src/config.js";
 import { expireFinishedTrials } from "../../src/db/subscriptionRepository.js";
 
 /**
@@ -11,21 +12,18 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     res.status(405).json({ error: "Use POST or GET." });
     return;
   }
-  const secret = process.env.CRON_SECRET;
-  // Vercel attaches Authorization: Bearer <CRON_SECRET> automatically when a
-  // crons[] entry is configured; in dev a manual hit works without if the env
-  // var isn't set.
-  if (secret) {
-    const auth = req.headers.authorization;
-    if (auth !== `Bearer ${secret}`) {
-      res.status(401).json({ error: "Bad cron secret." });
-      return;
-    }
+  // Vercel attaches Authorization: Bearer <CRON_SECRET> for a crons[] entry.
+  // Fails closed: with CRON_SECRET unset every call is refused (except under
+  // the test runner). Compared in constant time.
+  if (!cronAuthorized(req)) {
+    res.status(401).json({ error: "Unauthorized." });
+    return;
   }
   try {
     const expired = await expireFinishedTrials();
     res.status(200).json({ ok: true, expired, ranAt: new Date().toISOString() });
   } catch (err) {
-    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : String(err) });
+    console.error("cron failed:", err);
+    res.status(500).json({ ok: false, error: "Cron run failed." });
   }
 }

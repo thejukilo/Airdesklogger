@@ -39,3 +39,17 @@ export async function verifyPassword(password: string, encodedHash: string): Pro
     return false;
   }
 }
+
+let dummyHash: Promise<string> | undefined;
+
+/**
+ * Run a full Argon2id verification against a throwaway hash and return false.
+ * Login calls this when no account (or no password) matches the email, so an
+ * unknown address costs the same time as a wrong password and response timing
+ * does not reveal which emails are registered.
+ */
+export async function dummyVerifyPassword(password: string): Promise<false> {
+  dummyHash ??= hashPassword(randomBytes(24).toString("base64url"));
+  await verifyPassword(password, await dummyHash);
+  return false;
+}

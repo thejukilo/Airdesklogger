@@ -23,8 +23,11 @@ Each pilot generates a token from their Airdesk **Account → Personal access
 tokens** page. The token:
 
 - Carries the single scope `entries:append`.
-- Is shown once at creation; only its Argon2id hash is stored.
-- Has a configurable expiry (default: 365 days; "never" available).
+- Is shown once at creation; only its SHA-256 hash is stored (the secret is
+  256 random bits, so a slow KDF adds nothing).
+- Expires: the lifetime is chosen at creation (1 to 730 days, default
+  365 days). There is no non-expiring token; issue a new token before the old
+  one expires. The expiry date is shown on the Account page.
 - Can be revoked from the same page at any time.
 - Is logged on every use (last-used timestamp, IP, endpoint).
 
@@ -34,7 +37,7 @@ Provide it as a bearer token on every request. There is no other credential.
 Authorization: Bearer airdesk_pat_8f2a…
 ```
 
-A revoked or expired token returns `401`. A token without `entries:append`
+A revoked or expired token returns `401` (`Invalid, expired or revoked token.`). A token without `entries:append`
 returns `403`.
 
 ## The only endpoint
@@ -69,7 +72,7 @@ Accepts **either** one entry **or** a batch.
 
 | Field | Required | Notes |
 |---|---|---|
-| `externalId` | yes | Your stable per-flight id. Idempotency key. Retries with the same value never create duplicates. |
+| `externalId` | yes | Your stable per-flight id. Idempotency key. Retries with the same value never create duplicates, even when sent concurrently (the entry and the idempotency record are written in one transaction). |
 | `sourceLabel` | yes | Free text shown to the pilot ("Imported from MyFlightSchool"). |
 | `kind` | yes | `"FLIGHT"` for a flown leg, `"FSTD"` for a simulator session. Case-sensitive. |
 | `entry` | yes | Body of the entry. Shape depends on `kind`. |

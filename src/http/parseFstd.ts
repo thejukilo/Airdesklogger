@@ -11,16 +11,16 @@ import type { EntryAttribute } from "../domain/attributes.js";
 
 const Shape = z.object({
   pilotId: z.string().min(1),
-  deviceType: z.string().min(1),
-  qualificationNumber: z.string().min(1),
-  qualification: z.string().optional(),
+  deviceType: z.string().min(1).max(100),
+  qualificationNumber: z.string().min(1).max(100),
+  qualification: z.string().max(100).optional(),
   pilotFunction: z.enum(["TRAINEE", "SFI_SFE"]).optional(),
-  instruction: z.string().optional().default(""),
-  date: z.string(),
+  instruction: z.string().max(2000).optional().default(""),
+  date: z.string().max(40),
   totalMinutes: z.number().int().positive(),
   landings: z.object({ day: z.number().int().nonnegative(), night: z.number().int().nonnegative() }).optional(),
-  remarks: z.string(),
-  attributes: z.array(z.string()).optional(),
+  remarks: z.string().max(4000),
+  attributes: z.array(z.string().max(64)).max(50).optional(),
 });
 
 export function parseFstdRequest(body: unknown): FstdSessionInput {

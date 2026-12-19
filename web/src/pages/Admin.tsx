@@ -77,6 +77,7 @@ function Dashboard() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
   const [result, setResult] = useState<string | null>(null);
+  const [audit, setAudit] = useState<api.AuditVerification | null>(null);
 
   async function loadStats() {
     setLoading(true);
@@ -227,92 +228,46 @@ function Dashboard() {
       <Card>
         <h2 className="mb-1 font-medium">Integrity</h2>
         <p className="mb-3 text-sm text-slate-500">
-          Recompute the tamper-evident audit ledger. Every create, edit, sign-off
-          and deletion is hash-chained; this walks the whole chain and reports
-          whether it is intact, or the first record where it breaks.
+          Full audit verification: the hash chain, every version's content hash, every signature against the
+          signer's registered key or the platform attestation key, the entries' locked / deleted state against the
+          ledger, and signed checkpoints (which detect a truncated ledger). When everything is intact a new signed
+          checkpoint of the chain head is recorded; note the head below somewhere outside this system.
         </p>
+        {audit && (
+          <div className={`mb-3 rounded-md p-3 text-sm ${audit.valid ? "bg-emerald-50 text-emerald-900" : "bg-red-50 text-red-900"}`}>
+            <div className="font-medium">
+              {audit.valid ? "Audit trail intact" : `Audit trail BROKEN: ${audit.errors.length} problem(s)`}
+              {" — "}
+              {audit.records} ledger records, {audit.checked.versions} versions, {audit.checked.signatures} signatures, {audit.checked.checkpoints} checkpoints checked.
+            </div>
+            {audit.head && (
+              <div className="mt-1 break-all font-mono text-xs">
+                Chain head: #{audit.head.seq} {audit.head.recordHash}
+              </div>
+            )}
+            {audit.errors.slice(0, 20).map((e, i) => (
+              <div key={i} className="mt-1 text-xs">
+                {e.kind}{e.seq !== undefined ? ` @#${e.seq}` : ""}{e.entryId ? ` (entry ${e.entryId})` : ""}: {e.detail}
+              </div>
+            ))}
+            {audit.warnings.length > 0 && (
+              <div className="mt-1 text-xs text-slate-600">{audit.warnings.length} warning(s), e.g. {audit.warnings[0]!.kind}: {audit.warnings[0]!.detail}</div>
+            )}
+          </div>
+        )}
         <Button
           variant="ghost"
           onClick={() => run("audit", async () => {
             const r = await api.adminVerifyAudit();
-            if (!r.valid) {
-              throw new Error(`Audit trail BROKEN at record #${r.brokenAtSeq}: ${r.reason ?? "chain mismatch"}`);
-            }
-            return `✓ Audit trail intact — ${r.records} records verified.`;
+            setAudit(r);
+            return r.valid ? `Audit trail intact — ${r.records} records verified.` : "Audit verification found problems (see above).";
           })}
           disabled={busy !== null}
         >
           {busy === "audit" ? "Verifying..." : "Verify audit trail"}
         </Button>
       </Card>
-
-      <DangerZone busy={busy} run={run} />
     </div>
-  );
-}
-
-/**
- * Pre-launch reset switch. Wipes every flight entry, signature, sign-off
- * request, import mapping, and audit-ledger row across all pilots, so the
- * development team can iterate on the import pipeline without manually
- * cleaning up between runs. Removed before the system carries any real
- * regulatory data.
- */
-function DangerZone({
-  busy,
-  run,
-}: {
-  busy: string | null;
-  run: (key: string, fn: () => Promise<string>) => Promise<void>;
-}) {
-  const [confirmPhrase, setConfirmPhrase] = useState("");
-  const required = "WIPE ALL LOGS";
-
-  async function wipe() {
-    if (confirmPhrase !== required) return;
-    if (!confirm(`Last chance. This deletes every flight entry, signature, sign-off, import mapping, and audit-ledger row for every pilot. Continue?`)) return;
-    await run("wipe-all", async () => {
-      const r = await api.adminWipeAllEntries();
-      setConfirmPhrase("");
-      const lines = Object.entries(r.before).map(([t, n]) => `${t}: ${n}`);
-      return `Wiped. Before: ${lines.join(", ")}.`;
-    });
-  }
-
-  return (
-    <Card>
-      <div className="rounded-md border border-rose-300 bg-rose-50 p-4">
-        <h2 className="text-rose-900 font-semibold">Danger zone — development only</h2>
-        <p className="mt-1 text-sm text-rose-800">
-          Clears every flight entry, signature, sign-off request, import mapping,
-          and audit-ledger row across <strong>all</strong> pilots. Aircraft and
-          airport reference data, user accounts, roles, and import tokens are
-          kept. This will be removed before launch.
-        </p>
-        <p className="mt-3 text-xs text-rose-800">
-          Type <code className="rounded bg-white px-1.5 py-0.5">{required}</code> to enable the button:
-        </p>
-        <div className="mt-2 flex flex-wrap items-center gap-2">
-          <input
-            type="text"
-            className="w-48 rounded border border-rose-300 bg-white px-2 py-1 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-rose-400"
-            value={confirmPhrase}
-            onChange={(e) => setConfirmPhrase(e.target.value)}
-            placeholder={required}
-            disabled={busy !== null}
-            autoComplete="off"
-          />
-          <button
-            type="button"
-            onClick={wipe}
-            disabled={busy !== null || confirmPhrase !== required}
-            className="rounded-md bg-rose-600 px-3 py-1.5 text-sm font-medium text-white shadow-sm hover:bg-rose-700 focus:outline-none focus:ring-2 focus:ring-rose-400 disabled:cursor-not-allowed disabled:bg-rose-300"
-          >
-            {busy === "wipe-all" ? "Wiping..." : "Clear all flight logs"}
-          </button>
-        </div>
-      </div>
-    </Card>
   );
 }
 
@@ -329,6 +284,7 @@ function UsersCard() {
   const [err, setErr] = useState<string | null>(null);
   const [users, setUsers] = useState<api.AdminUserRow[] | null>(null);
   const [q, setQ] = useState("");
+  const [roleUser, setRoleUser] = useState<api.AdminUserRow | null>(null);
 
   async function load(e?: FormEvent) {
     if (e) e.preventDefault();
@@ -377,7 +333,7 @@ function UsersCard() {
   const filtered = users.filter(
     (u) =>
       !q ||
-      u.email.toLowerCase().includes(q.toLowerCase()) ||
+      (u.email ?? "").toLowerCase().includes(q.toLowerCase()) ||
       u.name.toLowerCase().includes(q.toLowerCase()),
   );
 
@@ -435,6 +391,7 @@ function UsersCard() {
               <th className="px-2 py-2 text-right">Last login</th>
               <th className="px-2 py-2 text-center">MFA</th>
               <th className="px-2 py-2 text-center">Email ✓</th>
+              <th className="px-2 py-2 text-left">Roles / certificates</th>
             </tr>
           </thead>
           <tbody>
@@ -454,11 +411,24 @@ function UsersCard() {
                 </td>
                 <td className="px-2 py-2 text-center">{u.mfaEnabled ? "✓" : ""}</td>
                 <td className="px-2 py-2 text-center">{u.emailVerified ? "✓" : ""}</td>
+                <td className="px-2 py-2 text-xs">
+                  <div>{u.roles.join(", ")}</div>
+                  {(u.instructorCertificate || u.examinerCertificate) && (
+                    <div className="text-slate-500">
+                      {u.instructorCertificate ? `FI cert ${u.instructorCertificate}` : ""}
+                      {u.instructorCertificate && u.examinerCertificate ? " · " : ""}
+                      {u.examinerCertificate ? `FE cert ${u.examinerCertificate}` : ""}
+                    </div>
+                  )}
+                  <button type="button" className="text-brand-700 underline" onClick={() => setRoleUser(u)}>
+                    Signer roles...
+                  </button>
+                </td>
               </tr>
             ))}
             {filtered.length === 0 && (
               <tr>
-                <td colSpan={7} className="px-2 py-6 text-center text-slate-400">
+                <td colSpan={8} className="px-2 py-6 text-center text-slate-400">
                   No users match.
                 </td>
               </tr>
@@ -466,7 +436,104 @@ function UsersCard() {
           </tbody>
         </table>
       </div>
+      {roleUser && (
+        <SignerRolePanel
+          user={roleUser}
+          onClose={() => setRoleUser(null)}
+          onChanged={(roles) => {
+            setUsers((prev) => (prev ? prev.map((u) => (u.id === roleUser.id ? { ...u, roles } : u)) : prev));
+            setRoleUser((prev) => (prev ? { ...prev, roles } : prev));
+          }}
+        />
+      )}
     </Card>
+  );
+}
+
+/**
+ * Grant or revoke a signer role (decision 1). The admin checks the person's
+ * certificate first; INSTRUCTOR / EXAMINER use the certificate number on the
+ * profile, organisational roles need the approval reference. Every change is
+ * recorded in the append-only role log and needs a fresh authenticator code.
+ */
+function SignerRolePanel({
+  user,
+  onClose,
+  onChanged,
+}: {
+  user: api.AdminUserRow;
+  onClose: () => void;
+  onChanged: (roles: string[]) => void;
+}) {
+  const [role, setRole] = useState<string>("INSTRUCTOR");
+  const [certificate, setCertificate] = useState("");
+  const [reason, setReason] = useState("");
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const profileCert = role === "INSTRUCTOR" ? user.instructorCertificate : role === "EXAMINER" ? user.examinerCertificate : null;
+  const holds = user.roles.includes(role);
+
+  async function change(action: "grantRole" | "revokeRole") {
+    setErr(null);
+    setMsg(null);
+    setBusy(true);
+    try {
+      const r = await api.adminChangeSignerRole(code, {
+        action,
+        userId: user.id,
+        role,
+        ...(certificate.trim() ? { certificate: certificate.trim() } : {}),
+        ...(reason.trim() ? { reason: reason.trim() } : {}),
+      });
+      onChanged(r.roles);
+      setMsg(action === "grantRole" ? `${role} granted.` : `${role} revoked.`);
+      setCode("");
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "The change failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="mt-4 space-y-3 rounded-md border bg-slate-50 p-3 text-sm">
+      <div className="flex items-center justify-between">
+        <div className="font-medium">Signer roles for {user.name} ({user.email ?? "no email"})</div>
+        <button type="button" className="text-xs text-slate-500 underline" onClick={onClose}>Close</button>
+      </div>
+      <div className="text-xs text-slate-600">Current roles: {user.roles.join(", ") || "none"}</div>
+      {err && <Alert>{err}</Alert>}
+      {msg && <p className="text-xs text-emerald-700">{msg}</p>}
+      <label className="block text-sm">
+        <span className="mb-1 block font-medium text-slate-700">Role</span>
+        <select className="w-full rounded border border-slate-200 bg-white px-2 py-1.5" value={role} onChange={(e) => setRole(e.target.value)}>
+          {api.SIGNER_ROLES.map((r) => (
+            <option key={r} value={r}>{r}</option>
+          ))}
+        </select>
+      </label>
+      {role === "INSTRUCTOR" || role === "EXAMINER" ? (
+        <p className="text-xs text-slate-600">
+          Certificate on the profile: <strong>{profileCert ?? "none"}</strong>. Check it against the licence before granting.
+        </p>
+      ) : (
+        <Field label="Approval / certificate reference checked" value={certificate} onChange={(e) => setCertificate(e.target.value)} />
+      )}
+      <Field label="Note (optional)" value={reason} onChange={(e) => setReason(e.target.value)} />
+      <Field
+        label="Authenticator code"
+        value={code}
+        onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+        inputMode="numeric"
+        autoComplete="one-time-code"
+      />
+      <div className="flex gap-2">
+        <Button onClick={() => change("grantRole")} disabled={busy || code.length !== 6 || holds}>Grant</Button>
+        <Button variant="ghost" onClick={() => change("revokeRole")} disabled={busy || code.length !== 6 || !holds}>Revoke</Button>
+      </div>
+    </div>
   );
 }
 

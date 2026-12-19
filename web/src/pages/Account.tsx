@@ -122,10 +122,19 @@ function rolesLabel(roles: string[] | undefined): string {
 }
 
 export function Account() {
-  const { user, mfaEnabled, setMfaEnabled, refreshUser } = useAuth();
+  const { user, mfaEnabled, setMfaEnabled, refreshUser, logoutAll } = useAuth();
   const [secret, setSecret] = useState<string | null>(null);
   const [qr, setQr] = useState<string | null>(null);
   const [code, setCode] = useState("");
+  // MFA (re-)enrolment needs the current password, plus a current code when an
+  // authenticator is already active. The form is shown on demand.
+  const [setupOpen, setSetupOpen] = useState(false);
+  const [setupPassword, setSetupPassword] = useState("");
+  const [setupCode, setSetupCode] = useState("");
+  // Turning off "code at sign-in" needs a current code.
+  const [mfaOffPrompt, setMfaOffPrompt] = useState(false);
+  const [mfaOffCode, setMfaOffCode] = useState("");
+  const [signingOutAll, setSigningOutAll] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -164,15 +173,35 @@ export function Account() {
       .catch((err) => setProfileMsg(err instanceof Error ? err.message : "Could not load your profile."));
   }, []);
 
-  async function toggleMfaLogin(required: boolean) {
+  async function toggleMfaLogin(required: boolean, mfaCode?: string) {
+    if (!required && !mfaCode) {
+      // Dropping the second factor at sign-in needs a current code first.
+      setMfaOffPrompt(true);
+      return;
+    }
+    setError(null);
     setMfaLogin(required);
     setSavingMfaLogin(true);
     try {
-      await api.updateProfile({ mfaRequiredForLogin: required });
-    } catch {
+      await api.updateProfile({ mfaRequiredForLogin: required, ...(mfaCode ? { mfaCode } : {}) });
+      setMfaOffPrompt(false);
+      setMfaOffCode("");
+    } catch (err) {
       setMfaLogin(!required); // revert on failure
+      setError(err instanceof Error ? err.message : "Could not change the setting.");
     } finally {
       setSavingMfaLogin(false);
+    }
+  }
+
+  async function signOutEverywhere() {
+    if (!window.confirm("Sign out of Airdeck Log on every device and browser, including this one?")) return;
+    setSigningOutAll(true);
+    try {
+      await logoutAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not sign out everywhere.");
+      setSigningOutAll(false);
     }
   }
 
@@ -211,11 +240,15 @@ export function Account() {
     }
   }
 
-  async function startSetup() {
+  async function startSetup(e: FormEvent) {
+    e.preventDefault();
     setError(null);
     setBusy(true);
     try {
-      const { secret, otpauthUri } = await api.mfaSetup();
+      const { secret, otpauthUri } = await api.mfaSetup(setupPassword, mfaEnabled ? setupCode.trim() : undefined);
+      setSetupPassword("");
+      setSetupCode("");
+      setSetupOpen(false);
       setSecret(secret);
       setQr(await QRCode.toDataURL(otpauthUri, { margin: 1, width: 200 }));
     } catch (err) {
@@ -230,6 +263,7 @@ export function Account() {
     setError(null);
     setBusy(true);
     try {
+      // The server signs out other devices and refreshes this session's token.
       await api.mfaActivate(code.trim());
       setMfaEnabled(true);
       setSecret(null);
@@ -357,6 +391,8 @@ export function Account() {
           {paperMsg && <p className="mt-2 font-dmsans text-[13px] text-[#5F636A]">{paperMsg}</p>}
         </Section>
 
+        <OpeningTotalsCard />
+
         <ImportTokensCard />
 
         <BiometricCard />
@@ -369,7 +405,63 @@ export function Account() {
           </div>
           {error && <div className="mt-3"><Alert>{error}</Alert></div>}
 
-          {mfaEnabled ? (
+          {secret ? (
+            <form onSubmit={activate} className="mt-3.5 space-y-3">
+              {qr && <img src={qr} alt="Authenticator QR code" className="rounded-[4px] border border-[#E2E4E9]" />}
+              <p className="font-dmsans text-[12px] text-[#5F636A]">
+                Or enter this key manually: <code className="break-all font-mono text-[#0C1F3F]">{secret}</code>
+              </p>
+              {mfaEnabled && (
+                <p className="font-dmsans text-[12px] text-[#5F636A]">
+                  Your current authenticator keeps working until you confirm the new one.
+                </p>
+              )}
+              <div className="max-w-xs">
+                <TextField label="6-digit code from your app" value={code} onChange={(e) => setCode(e.target.value)} />
+              </div>
+              <button type="submit" className={PRIMARY_BTN} disabled={busy}>
+                {busy ? "Verifying..." : "Activate"}
+              </button>
+            </form>
+          ) : setupOpen ? (
+            <form onSubmit={startSetup} className="mt-3.5 space-y-3">
+              <div className="max-w-xs">
+                <TextField
+                  label="Current password"
+                  type="password"
+                  autoComplete="current-password"
+                  value={setupPassword}
+                  onChange={(e) => setSetupPassword(e.target.value)}
+                />
+              </div>
+              {mfaEnabled && (
+                <div className="max-w-xs">
+                  <TextField
+                    label="Code from your current authenticator"
+                    autoComplete="one-time-code"
+                    value={setupCode}
+                    onChange={(e) => setSetupCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                  />
+                </div>
+              )}
+              <div className="flex gap-2">
+                <button type="submit" className={PRIMARY_BTN} disabled={busy || !setupPassword || (mfaEnabled && setupCode.length !== 6)}>
+                  {busy ? "Starting..." : "Continue"}
+                </button>
+                <button
+                  type="button"
+                  className="font-dmsans text-[13px] text-[#5F636A] underline"
+                  onClick={() => {
+                    setSetupOpen(false);
+                    setSetupPassword("");
+                    setSetupCode("");
+                  }}
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
+          ) : mfaEnabled ? (
             <div className="mt-3.5 space-y-3">
               <p className="font-mono text-[12px] text-[#0E7C5B]">Two-factor authentication is enabled.</p>
               <label className="flex items-center gap-2 font-dmsans text-[13px] text-[#0C1F3F]">
@@ -382,27 +474,59 @@ export function Account() {
                 />
                 Also require a code when I sign in, not just when signing entries
               </label>
-            </div>
-          ) : !secret ? (
-            <div className="mt-3.5">
-              <button type="button" className={PRIMARY_BTN} onClick={startSetup} disabled={busy}>
-                {busy ? "Starting..." : "Set up MFA"}
+              {mfaOffPrompt && (
+                <form
+                  className="flex flex-wrap items-end gap-2"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void toggleMfaLogin(false, mfaOffCode.trim());
+                  }}
+                >
+                  <div className="max-w-[12rem]">
+                    <TextField
+                      label="Current code to turn this off"
+                      autoComplete="one-time-code"
+                      value={mfaOffCode}
+                      onChange={(e) => setMfaOffCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                    />
+                  </div>
+                  <button type="submit" className={PRIMARY_BTN} disabled={savingMfaLogin || mfaOffCode.length !== 6}>
+                    Confirm
+                  </button>
+                  <button
+                    type="button"
+                    className="font-dmsans text-[13px] text-[#5F636A] underline"
+                    onClick={() => {
+                      setMfaOffPrompt(false);
+                      setMfaOffCode("");
+                    }}
+                  >
+                    Cancel
+                  </button>
+                </form>
+              )}
+              <button type="button" className="font-dmsans text-[13px] text-[#0C1F3F] underline" onClick={() => setSetupOpen(true)}>
+                Move to a new authenticator app
               </button>
             </div>
           ) : (
-            <form onSubmit={activate} className="mt-3.5 space-y-3">
-              {qr && <img src={qr} alt="Authenticator QR code" className="rounded-[4px] border border-[#E2E4E9]" />}
-              <p className="font-dmsans text-[12px] text-[#5F636A]">
-                Or enter this key manually: <code className="break-all font-mono text-[#0C1F3F]">{secret}</code>
-              </p>
-              <div className="max-w-xs">
-                <TextField label="6-digit code from your app" value={code} onChange={(e) => setCode(e.target.value)} />
-              </div>
-              <button type="submit" className={PRIMARY_BTN} disabled={busy}>
-                {busy ? "Verifying..." : "Activate"}
+            <div className="mt-3.5">
+              <button type="button" className={PRIMARY_BTN} onClick={() => setSetupOpen(true)} disabled={busy}>
+                Set up MFA
               </button>
-            </form>
+            </div>
           )}
+          <div className="mt-5 border-t border-[#E2E4E9] pt-4">
+            <Desc>Lost a device, or signed in somewhere you no longer trust? Sign out of every device and browser.</Desc>
+            <button
+              type="button"
+              className="mt-2 font-dmsans text-[13px] font-medium text-[#B42318] underline"
+              onClick={signOutEverywhere}
+              disabled={signingOutAll}
+            >
+              {signingOutAll ? "Signing out..." : "Sign out of all devices"}
+            </button>
+          </div>
         </Section>
 
         <DeleteAccountCard />
@@ -466,6 +590,7 @@ function ImportTokensCard() {
   const [creatorOpen, setCreatorOpen] = useState(false);
   const [name, setName] = useState("");
   const [prefs, setPrefs] = useState<TokenPrefsState>(DEFAULT_PREFS);
+  const [expiresInDays, setExpiresInDays] = useState<number>(365);
   const [newSecret, setNewSecret] = useState<{ token: string; name: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [revokingId, setRevokingId] = useState<string | null>(null);
@@ -491,10 +616,11 @@ function ImportTokensCard() {
     setError(null);
     setCreating(true);
     try {
-      const { token, row } = await api.createImportToken(name.trim(), prefs);
+      const { token, row } = await api.createImportToken(name.trim(), prefs, expiresInDays);
       setNewSecret({ token, name: row.name });
       setName("");
       setPrefs(DEFAULT_PREFS);
+      setExpiresInDays(365);
       setCreatorOpen(false);
       await refresh();
     } catch (err) {
@@ -552,7 +678,8 @@ function ImportTokensCard() {
       <div className="mt-1">
         <Desc>
           Create a write-only token for an external system, such as your flight school platform, so it can
-          append completed flights to your logbook. Tokens cannot sign, read, or modify existing entries.
+          append completed flights to your logbook. Tokens cannot sign, read, or modify existing entries, and they
+          expire after the period you choose (one year by default); create a new one to continue.
         </Desc>
       </div>
       {error && <div className="mt-3"><Alert>{error}</Alert></div>}
@@ -583,8 +710,25 @@ function ImportTokensCard() {
         </div>
       ) : (
         <form onSubmit={create} className="mt-3.5 space-y-3 rounded-[4px] border border-[#E2E4E9] p-3">
-          <div className="max-w-md">
-            <TextField label="Token name" placeholder="e.g. Aero-Club logbook" value={name} onChange={(e) => setName(e.target.value)} />
+          <div className="flex max-w-xl flex-wrap items-end gap-3">
+            <div className="min-w-[14rem] flex-1">
+              <TextField label="Token name" placeholder="e.g. Aero-Club logbook" value={name} onChange={(e) => setName(e.target.value)} />
+            </div>
+            <label className="block font-dmsans text-[13px] text-[#0C1F3F]">
+              <span className="mb-1 block font-medium">Expires after</span>
+              <select
+                className="min-h-[2.25rem] rounded-[4px] border border-[#E2E4E9] bg-white px-2 text-sm"
+                value={expiresInDays}
+                onChange={(e) => setExpiresInDays(Number(e.target.value))}
+                disabled={creating}
+              >
+                <option value={30}>30 days</option>
+                <option value={90}>90 days</option>
+                <option value={180}>6 months</option>
+                <option value={365}>1 year</option>
+                <option value={730}>2 years</option>
+              </select>
+            </label>
           </div>
           <div className="grid gap-3 md:grid-cols-3">
             <RadioFieldset legend="Source time format">
@@ -628,13 +772,14 @@ function ImportTokensCard() {
         <p className="mt-3.5 font-dmsans text-[13px] text-[#5F636A]">No active import tokens.</p>
       ) : (
         <div className="mt-3.5 overflow-x-auto rounded-[4px] border border-[#E2E4E9]">
-          <table className="w-full min-w-[620px] text-sm">
+          <table className="w-full min-w-[720px] text-sm">
             <thead className="bg-[#FAFAFB]">
               <tr className="border-b border-[#E2E4E9] text-left font-dmsans text-[12px] font-medium text-[#5F636A]">
                 <th className="px-3 py-2.5">Name</th>
                 <th className="px-3 py-2.5">Token</th>
                 <th className="px-3 py-2.5">Settings</th>
                 <th className="px-3 py-2.5">Last used</th>
+                <th className="px-3 py-2.5">Expires</th>
                 <th className="px-3 py-2.5 text-right">Status</th>
               </tr>
             </thead>
@@ -656,9 +801,14 @@ function ImportTokensCard() {
                       <td className="px-3 py-2.5 font-dmsans text-[#5F636A]">
                         {t.lastUsedAt ? new Date(t.lastUsedAt).toLocaleString() : "never"}
                       </td>
+                      <td className={`px-3 py-2.5 font-dmsans ${t.expired ? "text-[#B42318]" : "text-[#5F636A]"}`}>
+                        {t.expired ? "Expired " : ""}{new Date(t.expiresAt).toLocaleDateString()}
+                      </td>
                       <td className="px-3 py-2.5 text-right">
                         {t.revokedAt ? (
                           <span className="font-mono text-[11px] text-[#9AA0A8]">Revoked</span>
+                        ) : t.expired ? (
+                          <span className="font-mono text-[11px] text-[#B42318]">Expired</span>
                         ) : (
                           <div className="flex justify-end gap-3">
                             <button
@@ -683,7 +833,7 @@ function ImportTokensCard() {
                     </tr>
                     {editing && (
                       <tr className="border-t border-[#E2E4E9] bg-[#FAFAFB]">
-                        <td colSpan={5} className="px-3 py-3">
+                        <td colSpan={6} className="px-3 py-3">
                           <div className="grid gap-3 md:grid-cols-3">
                             <RadioFieldset legend="Source time format">
                               <RadioRow checked={editDraft!.sourceTimeZone === "UTC"} onChange={() => setEditDraft((d) => d && ({ ...d, sourceTimeZone: "UTC" }))} disabled={savingEdit}>UTC</RadioRow>
@@ -1033,6 +1183,183 @@ function BiometricCard() {
         />
         Sign in with {info.label}
       </label>
+    </Section>
+  );
+}
+
+/* ---- Opening balances (previous logbooks) ---- */
+
+const OPENING_CATEGORY_LABELS: Record<api.OpeningCategory, string> = {
+  AEROPLANE: "Aeroplane",
+  HELICOPTER: "Helicopter",
+  SAILPLANE: "Sailplane",
+  BALLOON: "Balloon",
+  FSTD: "FSTD (simulator)",
+};
+const OPENING_FIELD_LABELS: Record<string, string> = {
+  total: "Total time",
+  singleEngine: "Single-pilot SE",
+  multiEngine: "Single-pilot ME",
+  multiPilot: "Multi-pilot",
+  night: "Night",
+  ifr: "IFR",
+  pic: "PIC",
+  coPilot: "Co-pilot",
+  dual: "Dual",
+  instructor: "Instructor",
+  dayLandings: "Day landings",
+  nightLandings: "Night landings",
+  balloonGroupA: "Hot-air group A",
+  balloonGroupB: "Hot-air group B",
+  balloonGroupC: "Hot-air group C",
+  balloonGroupD: "Hot-air group D",
+  balloonGas: "Gas balloon",
+  fstdTotal: "FSTD total time",
+};
+const COUNT_FIELDS = new Set(["dayLandings", "nightLandings"]);
+
+function fmtMinutes(m: number | undefined): string {
+  const n = Number(m) || 0;
+  return `${Math.floor(n / 60)}:${String(n % 60).padStart(2, "0")}`;
+}
+/** "123:45" or "123" (hours) to minutes; null when malformed. */
+function parseHoursMinutes(v: string): number | null {
+  const t = v.trim();
+  if (t === "") return 0;
+  const hm = /^(\d{1,6}):([0-5]\d)$/.exec(t);
+  if (hm) return Number(hm[1]) * 60 + Number(hm[2]);
+  if (/^\d{1,6}$/.test(t)) return Number(t) * 60;
+  return null;
+}
+
+/**
+ * Totals brought forward from a previous (paper) logbook, per category. They
+ * print as the first brought-forward line of the export and count in every
+ * total. Records are append-only: a correction is recorded as a new version,
+ * and every version stays visible on the export.
+ */
+function OpeningTotalsCard() {
+  const [data, setData] = useState<Awaited<ReturnType<typeof api.getOpeningTotals>> | null>(null);
+  const [category, setCategory] = useState<api.OpeningCategory>("AEROPLANE");
+  const [source, setSource] = useState("");
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState<string | null>(null);
+
+  useEffect(() => {
+    api
+      .getOpeningTotals()
+      .then((d) => {
+        setData(d);
+        // Pre-fill the form with the version in effect, so a correction starts from it.
+        const cur = d.current.find((r) => r.category === "AEROPLANE");
+        if (cur) {
+          const next: Record<string, string> = {};
+          for (const [k, v] of Object.entries(cur.totals)) next[k] = COUNT_FIELDS.has(k) ? String(v) : fmtMinutes(v);
+          setValues(next);
+          setSource(cur.source);
+        }
+      })
+      .catch((e) => setError(e instanceof Error ? e.message : "Could not load the opening balances."));
+  }, []);
+
+  const fields = data?.fields?.[category] ?? [];
+  const current = data?.current.find((r) => r.category === category);
+
+  function startFromCurrent(cat: api.OpeningCategory) {
+    setCategory(cat);
+    const cur = data?.current.find((r) => r.category === cat);
+    const next: Record<string, string> = {};
+    for (const [k, v] of Object.entries(cur?.totals ?? {})) next[k] = COUNT_FIELDS.has(k) ? String(v) : fmtMinutes(v);
+    setValues(next);
+    setSource(cur?.source ?? "");
+    setSaved(null);
+    setError(null);
+  }
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setSaved(null);
+    const totals: Record<string, number> = {};
+    for (const f of fields) {
+      const raw = values[f] ?? "";
+      if (COUNT_FIELDS.has(f)) {
+        if (raw.trim() !== "" && !/^\d+$/.test(raw.trim())) { setError(`${OPENING_FIELD_LABELS[f] ?? f}: enter a whole number.`); return; }
+        totals[f] = Number(raw.trim() || 0);
+      } else {
+        const m = parseHoursMinutes(raw);
+        if (m === null) { setError(`${OPENING_FIELD_LABELS[f] ?? f}: enter hours:minutes, e.g. 123:45.`); return; }
+        totals[f] = m;
+      }
+    }
+    setBusy(true);
+    try {
+      const { record } = await api.addOpeningTotals({ category, totals, source });
+      setSaved(`Recorded ${OPENING_CATEGORY_LABELS[category]} opening balance, version ${record.version}.`);
+      setData(await api.getOpeningTotals());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not record the opening balance.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Section>
+      <H2>Opening balances from previous logbooks</H2>
+      <div className="mt-1">
+        <Desc>
+          Totals carried over from a paper or earlier logbook. They are printed as the first brought-forward line of each
+          category on your export and included in all totals. A correction is recorded as a new version; earlier versions
+          stay on record.
+        </Desc>
+      </div>
+      {error && <div className="mt-3"><Alert>{error}</Alert></div>}
+      {saved && <p className="mt-3 font-dmsans text-[13px] text-[#0E7C5B]">{saved}</p>}
+
+      {data && data.current.length > 0 && (
+        <ul className="mt-3.5 space-y-1">
+          {data.current.map((r) => (
+            <li key={r.id} className="font-dmsans text-[13px] text-[#0C1F3F]">
+              <span className="font-semibold">{OPENING_CATEGORY_LABELS[r.category]}</span>{" "}
+              v{r.version}: {r.category === "FSTD" ? fmtMinutes(r.totals.fstdTotal) : fmtMinutes(r.totals.total)} - {r.source}
+              <span className="text-[#5F636A]"> (recorded {r.createdAt.slice(0, 10)})</span>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <form onSubmit={submit} className="mt-4 space-y-3">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <SelectField label="Category" value={category} onChange={(e) => startFromCurrent(e.target.value as api.OpeningCategory)}>
+            {(Object.keys(OPENING_CATEGORY_LABELS) as api.OpeningCategory[]).map((c) => (
+              <option key={c} value={c}>{OPENING_CATEGORY_LABELS[c]}</option>
+            ))}
+          </SelectField>
+          <TextField
+            label="Source"
+            value={source}
+            placeholder="Paper logbook No. 2, last page 46"
+            onChange={(e) => setSource(e.target.value)}
+          />
+        </div>
+        <div className="grid gap-3 sm:grid-cols-3">
+          {fields.map((f) => (
+            <TextField
+              key={f}
+              label={`${OPENING_FIELD_LABELS[f] ?? f}${COUNT_FIELDS.has(f) ? "" : " (h:mm)"}`}
+              value={values[f] ?? ""}
+              placeholder={COUNT_FIELDS.has(f) ? "0" : "0:00"}
+              onChange={(e) => setValues((prev) => ({ ...prev, [f]: e.target.value }))}
+            />
+          ))}
+        </div>
+        <button type="submit" className={PRIMARY_BTN} disabled={busy || !data}>
+          {busy ? "Recording..." : current ? `Record version ${current.version + 1}` : "Record opening balance"}
+        </button>
+      </form>
     </Section>
   );
 }

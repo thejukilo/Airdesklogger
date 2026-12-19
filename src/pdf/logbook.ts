@@ -28,7 +28,7 @@ import {
 import { formatHHMM } from "../domain/duration.js";
 import { formatLogbookDate } from "../domain/time.js";
 import { zonedUtcToWallClock } from "../domain/localTime.js";
-import { paginate, type ColumnTotals, type LogbookPage } from "../domain/totals.js";
+import { paginate, zeroTotals, addInto, type ColumnTotals, type LogbookPage } from "../domain/totals.js";
 import type { DerivedColumns } from "../domain/types.js";
 import type { SummableField } from "../domain/columns.js";
 
@@ -36,32 +36,48 @@ interface LeafColumn {
   group: string; // top header (column group title)
   sub: string; // sub-header
   width: number;
-  value: (e: DerivedColumns) => string;
+  value: (e: LogbookEntryForPdf) => string;
   totalKey?: SummableField; // present => summed directly in the totals rows
   totalValue?: (t: ColumnTotals) => string; // present => totals derived from the summed columns
 }
 
 const MIN = (m: number) => (m > 0 ? formatHHMM(m) : "");
 const NUM = (n: number) => (n > 0 ? String(n) : "");
-// HH:MM with Z for UTC, or L when the holder entered the time in local civil
-// time at the aerodrome. When the conversion to UTC succeeded the stored
-// instant is projected back to wall-clock at the departure aerodrome's IANA
-// zone before being formatted, so the holder sees the value they typed; when
-// it didn't (timesLocal=true, e.g. a ZZZZ aerodrome), the stored value is
-// already wall-clock and rendered as-is.
-const TIME = (d: Date, e: DerivedColumns & { airportTz?: string }): string => {
-  if (e.enteredInLocalTime && e.airportTz && !e.timesLocal) {
-    return zonedUtcToWallClock(d.toISOString(), e.airportTz).slice(11, 16) + "L";
+// HH:MM with Z for UTC, or L for local civil time at the aerodrome (FOCA
+// "Accepted Logbook Formats" 2.2.7: exports must clearly indicate local time).
+// Review finding D14:
+//  - the departure time is shown in the departure aerodrome's zone and the
+//    arrival time in the ARRIVAL aerodrome's zone (it used the departure zone
+//    for both);
+//  - a time that cannot be projected (no zone known for the place) is printed
+//    in UTC with Z - it used to be printed as UTC but labelled L;
+//  - legacy entries flagged timesLocal stored local wall-clock in the instant
+//    and are printed as stored, with L.
+const TIME_AT = (d: Date, e: DerivedColumns, tz: string | undefined): string => {
+  if (e.timesLocal) return d.toISOString().slice(11, 16) + "L";
+  if (e.enteredInLocalTime && tz) {
+    return zonedUtcToWallClock(d.toISOString(), tz).slice(11, 16) + "L";
   }
-  return d.toISOString().slice(11, 16) + (e.timesLocal || e.enteredInLocalTime ? "L" : "Z");
+  return d.toISOString().slice(11, 16) + "Z";
 };
+const DEP_TIME = (e: LogbookEntryForPdf): string => TIME_AT(e.departureTime, e, e.airportTz);
+const ARR_TIME = (e: LogbookEntryForPdf): string => TIME_AT(e.arrivalTime, e, e.arrivalTz);
+/** Column 1: the date the flight commences, on the same basis as the departure
+ * time (local date when the departure time is printed in local time). */
+export function dateCell(e: LogbookEntryForPdf): string {
+  if (!e.timesLocal && e.enteredInLocalTime && e.airportTz) {
+    const [y, m, d] = zonedUtcToWallClock(e.departureTime.toISOString(), e.airportTz).slice(0, 10).split("-");
+    return `${d}/${m}/${y}`;
+  }
+  return formatLogbookDate(e.departureTime);
+}
 
 const DEFAULT_COLUMNS: LeafColumn[] = [
-  { group: "DATE", sub: "dd/mm/yy", width: 58, value: (e) => formatLogbookDate(e.departureTime) },
+  { group: "DATE", sub: "dd/mm/yy", width: 58, value: (e) => dateCell(e) },
   { group: "DEPARTURE", sub: "Place", width: 44, value: (e) => e.departurePlace },
-  { group: "DEPARTURE", sub: "Time", width: 38, value: (e) => TIME(e.departureTime, e) },
+  { group: "DEPARTURE", sub: "Time", width: 38, value: (e) => DEP_TIME(e) },
   { group: "ARRIVAL", sub: "Place", width: 44, value: (e) => e.arrivalPlace },
-  { group: "ARRIVAL", sub: "Time", width: 38, value: (e) => TIME(e.arrivalTime, e) },
+  { group: "ARRIVAL", sub: "Time", width: 38, value: (e) => ARR_TIME(e) },
   { group: "AIRCRAFT", sub: "Type", width: 72, value: (e) => "" }, // filled from content below
   { group: "AIRCRAFT", sub: "Reg", width: 56, value: () => "" },
   { group: "SINGLE-PILOT", sub: "SE", width: 40, value: (e) => MIN(e.singleEngine), totalKey: "singleEngine" },
@@ -86,11 +102,11 @@ const DEFAULT_COLUMNS: LeafColumn[] = [
 // flight time is split into the four hot-air envelope groups (BFCL.050) plus an
 // optional gas column for gas balloons. IFR doesn't apply.
 const BALLOON_COLUMNS: LeafColumn[] = [
-  { group: "DATE", sub: "dd/mm/yy", width: 58, value: (e) => formatLogbookDate(e.departureTime) },
+  { group: "DATE", sub: "dd/mm/yy", width: 58, value: (e) => dateCell(e) },
   { group: "DEPARTURE", sub: "Place", width: 44, value: (e) => e.departurePlace },
-  { group: "DEPARTURE", sub: "Time", width: 38, value: (e) => TIME(e.departureTime, e) },
+  { group: "DEPARTURE", sub: "Time", width: 38, value: (e) => DEP_TIME(e) },
   { group: "ARRIVAL", sub: "Place", width: 44, value: (e) => e.arrivalPlace },
-  { group: "ARRIVAL", sub: "Time", width: 38, value: (e) => TIME(e.arrivalTime, e) },
+  { group: "ARRIVAL", sub: "Time", width: 38, value: (e) => ARR_TIME(e) },
   { group: "BALLOON", sub: "Reg", width: 64, value: () => "" }, // filled below from content
   { group: "TOTAL", sub: "time", width: 48, value: (e) => MIN(e.total), totalKey: "total" },
   { group: "HOT-AIR GROUP", sub: "A", width: 38, value: (e) => MIN(e.balloonGroupA ?? 0), totalKey: "balloonGroupA" },
@@ -120,11 +136,11 @@ const LAUNCH_METHOD_SHORT: Record<string, string> = {
 // Sailplanes record the launch method on every flight (FOCA 2.2.5), so it gets
 // its own column in the table instead of being noted in the remarks.
 const SAILPLANE_COLUMNS: LeafColumn[] = [
-  { group: "DATE", sub: "dd/mm/yy", width: 58, value: (e) => formatLogbookDate(e.departureTime) },
+  { group: "DATE", sub: "dd/mm/yy", width: 58, value: (e) => dateCell(e) },
   { group: "DEPARTURE", sub: "Place", width: 44, value: (e) => e.departurePlace },
-  { group: "DEPARTURE", sub: "Time", width: 38, value: (e) => TIME(e.departureTime, e) },
+  { group: "DEPARTURE", sub: "Time", width: 38, value: (e) => DEP_TIME(e) },
   { group: "ARRIVAL", sub: "Place", width: 44, value: (e) => e.arrivalPlace },
-  { group: "ARRIVAL", sub: "Time", width: 38, value: (e) => TIME(e.arrivalTime, e) },
+  { group: "ARRIVAL", sub: "Time", width: 38, value: (e) => ARR_TIME(e) },
   { group: "AIRCRAFT", sub: "Type", width: 72, value: () => "" },
   { group: "AIRCRAFT", sub: "Reg", width: 56, value: () => "" },
   { group: "LAUNCH", sub: "method", width: 50, value: (e) => (e.launchMethod ? LAUNCH_METHOD_SHORT[e.launchMethod] ?? e.launchMethod : "") },
@@ -213,8 +229,10 @@ const landscape = (d: { w: number; h: number }) => ({ w: d.h, h: d.w });
 
 /** Natural width of the whole grid block including its outer margins. */
 const CONTENT_W = GRID_W + 2 * MARGIN;
+/** Height of the title / identity / note strip above the grid. */
+const HEADER_STRIP_H = 46;
 /** Natural height of everything on a grid page apart from the entry rows. */
-const PAGE_FIXED_H = HEADER_H + 3 * TOTAL_ROW_H + SIG_H + 3 * MARGIN + 24;
+const PAGE_FIXED_H = HEADER_H + 3 * TOTAL_ROW_H + SIG_H + 3 * MARGIN + 24 + (HEADER_STRIP_H - 36);
 
 /**
  * The grid is scaled to fit the chosen page width, which fixes the scale (and so
@@ -231,6 +249,7 @@ function rowsToFillPage(paper: PaperSize): number {
 }
 
 const BLACK = rgb(0, 0, 0);
+const EXTRACT_RED = rgb(0.75, 0.1, 0.1);
 const GREY = rgb(0.45, 0.45, 0.45);
 const SHADE = rgb(0.93, 0.93, 0.93);
 // Amber palette for the "EDITED" marker. The chip background is a soft amber
@@ -256,6 +275,8 @@ export interface LogbookEntryForPdf extends DerivedColumns {
   edited?: boolean;
   /** IANA timezone of the departure aerodrome, used to project stored UTC back to local wall-clock for the L suffix. */
   airportTz?: string;
+  /** IANA timezone of the arrival aerodrome (the arrival time is shown in it). */
+  arrivalTz?: string;
   /** Primary pilot function, carried so the remarks cell can name the ones that
    * are not a distinct logbook column (e.g. the cruise-relief co-pilot). */
   pilotFunction?: string;
@@ -263,12 +284,53 @@ export interface LogbookEntryForPdf extends DerivedColumns {
 
 export interface PdfOptions {
   pilotName: string;
+  /** Printed as "not yet issued" when blank (AMC1 FCL.050 cover page; D17). */
   licenseNumber?: string;
   holderAddress?: string;
   dateOfBirth?: string;
   rowsPerPage?: number;
   /** Page size for the export. Defaults to A4. */
   paperSize?: PaperSize;
+  /** What the export covers; anything other than COMPLETE is an EXTRACT. */
+  scope?: ExportScope;
+  /** Effective opening balances (latest version per category). */
+  openingBalances?: OpeningBalance[];
+  /** All versions of the opening balances, printed on the summary for traceability. */
+  openingHistory?: OpeningBalance[];
+  /** Per-category totals of the entries logged before a RANGE extract. */
+  priorTotals?: Record<string, ColumnTotals>;
+  /** Per-category number of entries before a RANGE extract. */
+  priorCounts?: Record<string, number>;
+  /** Complete-logbook accumulated totals per category (incl. opening), for a SELECTION extract. */
+  completeTotals?: Record<string, ColumnTotals>;
+}
+
+/**
+ * Scope of an export (review finding D11). FOCA 2.5.1 allows exporting "the
+ * complete experience" or "periods relevant for revalidation"; a partial export
+ * must never look like the complete logbook.
+ *  - COMPLETE: every entry; brought forward = opening balance.
+ *  - RANGE: a date period; brought forward = opening balance + every entry
+ *    before the period, so TOTAL TIME is the true accumulated total.
+ *  - SELECTION: an arbitrary filtered set of entries; totals cover the
+ *    selected entries only and are labelled as such.
+ * RANGE and SELECTION exports are stamped "EXTRACT" on every page.
+ */
+export interface ExportScope {
+  kind: "COMPLETE" | "RANGE" | "SELECTION";
+  /** Human description of the filter, printed on every page of an extract. */
+  description?: string;
+}
+
+/** One opening-balance record (see src/domain/openingTotals.ts). */
+export interface OpeningBalance {
+  /** AEROPLANE / HELICOPTER / SAILPLANE / BALLOON / FSTD. */
+  category: string;
+  totals: Partial<ColumnTotals>;
+  source: string;
+  version: number;
+  /** ISO timestamp the version was recorded. */
+  recordedAt: string;
 }
 
 /** Appendix content for a FOCA-style export (sign-offs and the change log). */
@@ -281,6 +343,28 @@ export interface AppendixSignature {
   /** PNG data URL of the drawn signature, when present. */
   signatureImage: string | null;
   valid: boolean;
+  /** How the signer was confirmed: account_mfa | email_link | in_person | email_otp (null = legacy). */
+  verificationMethod?: string | null;
+  /** The signer email belongs to an admin-verified signer for this capacity. */
+  signerVerified?: boolean | null;
+  /** Anomaly flag: signed from the holder's network, or with the holder's email/domain. */
+  samePartySuspected?: boolean;
+}
+
+/** How a signature was confirmed, worded for the reader of a printed export. */
+export function signatureMethodLabel(method: string | null | undefined): string {
+  switch (method) {
+    case "account_mfa":
+      return "Signed with the signer's personal key (signer account + two-factor code)";
+    case "email_link":
+      return "Platform-attested signature, confirmed via a link sent to the signer's email";
+    case "email_otp":
+      return "Platform-attested signature, signed in person with a code sent to the signer's email";
+    case "in_person":
+      return "Platform-attested signature, drawn in person on the holder's device";
+    default:
+      return "Signature recorded before signing evidence was captured";
+  }
 }
 
 export interface AppendixSignoff {
@@ -340,6 +424,8 @@ export interface AuditAppendix {
   signoffs: AppendixSignoff[];
   attributes?: AppendixAttributeBlock[];
   changeLog: ChangeLogRow[];
+  /** Head of the audit ledger when the export was made (an anchor an inspector can check with the provider). */
+  chainHead?: { seq: number; recordHash: string; recordedAt: string } | null;
 }
 
 /** Aircraft categories print on their own pages, since the columns differ. */
@@ -371,6 +457,58 @@ function groupByCategory(
   return groups;
 }
 
+/** Category key of a PDF row, matching groupByCategory and the opening balances. */
+function categoryKeyOf(label: string): string {
+  const hit = Object.entries(CATEGORY_LABEL).find(([, l]) => l === label);
+  return hit ? hit[0] : label;
+}
+
+/** Per-category totals summary carried from the grids to the summary page. */
+interface CategorySummary {
+  key: string;
+  label: string;
+  /** Totals of the rows printed in this export. */
+  printed: ColumnTotals;
+  /** Brought forward onto the first page (opening + prior, per scope). */
+  initial: ColumnTotals;
+  /** Accumulated: initial + printed. */
+  accumulated: ColumnTotals;
+}
+
+function isExtract(opts: PdfOptions): boolean {
+  return Boolean(opts.scope && opts.scope.kind !== "COMPLETE");
+}
+
+/** Brought-forward totals for a category's first page, per the export scope. */
+function initialFor(key: string, opts: PdfOptions): ColumnTotals {
+  const t = zeroTotals();
+  if (opts.scope?.kind === "SELECTION") return t; // selection: extract-only totals
+  const opening = opts.openingBalances?.find((o) => o.category === key);
+  if (opening) addInto(t, opening.totals);
+  if (opts.scope?.kind === "RANGE") {
+    const prior = opts.priorTotals?.[key];
+    if (prior) addInto(t, prior);
+  }
+  return t;
+}
+
+/** One-line description of what was brought forward onto a category's first page. */
+function broughtForwardNote(key: string, opts: PdfOptions): string {
+  if (opts.scope?.kind === "SELECTION") {
+    return "EXTRACT - totals below cover the selected entries only, not the complete logbook (see the summary page).";
+  }
+  const parts: string[] = [];
+  const opening = opts.openingBalances?.find((o) => o.category === key);
+  if (opening) {
+    parts.push(`opening balance "${opening.source}" (v${opening.version}, recorded ${opening.recordedAt.slice(0, 10)})`);
+  }
+  if (opts.scope?.kind === "RANGE") {
+    const n = opts.priorCounts?.[key] ?? 0;
+    parts.push(`${n} entr${n === 1 ? "y" : "ies"} logged before this period`);
+  }
+  return parts.length > 0 ? `Brought forward on the first page: ${parts.join(" + ")}.` : "";
+}
+
 export async function generateLogbookPdf(
   entries: readonly LogbookEntryForPdf[],
   opts: PdfOptions,
@@ -383,36 +521,82 @@ export async function generateLogbookPdf(
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
 
+  // Rows print in the order the flights were flown (D15): by departure time,
+  // not by the day the entry was created. Stable for equal instants.
+  const ordered = entries
+    .map((e, i) => ({ e, i }))
+    .sort((a, b) => a.e.departureTime.getTime() - b.e.departureTime.getTime() || a.i - b.i)
+    .map((x) => x.e);
+
   // Flights print in the category grids; synthetic training sessions are kept
   // out of those tables and listed separately afterwards.
-  const flights = entries.filter((e) => e.kind !== "FSTD");
-  const fstdSessions = entries.filter((e) => e.kind === "FSTD");
+  const flights = ordered.filter((e) => e.kind !== "FSTD");
+  const fstdSessions = ordered.filter((e) => e.kind === "FSTD");
 
   // Each aircraft category prints as its own run of pages, with its own
-  // page-by-page totals, since their columns and rules differ. The link
-  // context collects per-row "signed" rects and per-entry appendix targets, so
-  // we can wire one-click jumps from the row to the appendix block at the end.
+  // page-by-page totals, since their columns and rules differ. Page numbers run
+  // continuously through the whole document (D16) and are stamped at the end.
+  // The link context collects per-row "signed" rects and per-entry appendix
+  // targets, so we can wire one-click jumps from the row to the appendix.
   const linkCtx: SignedLinkContext = { rowRects: new Map(), appendixTargets: new Map(), attrRowRects: new Map(), attrTargets: new Map() };
   const groups = groupByCategory(flights);
+  const summaries: CategorySummary[] = [];
   if (groups.length === 0 && fstdSessions.length === 0) {
-    drawPage(doc, font, bold, emptyPage(), 1, resolved, [], "", linkCtx);
+    drawPage(doc, font, bold, emptyPage(), resolved, "", linkCtx, "");
   } else {
     for (const group of groups) {
+      const key = categoryKeyOf(group.label);
+      const initial = initialFor(key, resolved);
       const groupRemarksW = columnsForCategory(group.label).find((c) => c.group === "REMARKS")?.width ?? 150;
-      const pages = paginate(
+      const paginated = paginate(
         group.entries,
         rowsPerPage,
         (e) => entryUnits(remarkLines(e as LogbookEntryForPdf, groupRemarksW, font).length),
-      ).pages;
-      const list = pages.length > 0 ? pages : [emptyPage()];
-      for (const page of list) {
-        drawPage(doc, font, bold, page, list.length, resolved, group.entries, group.label, linkCtx);
-      }
+        initial,
+      );
+      const list = paginated.pages.length > 0 ? paginated.pages : [emptyPage()];
+      const note = broughtForwardNote(key, resolved);
+      list.forEach((page, idx) => {
+        drawPage(doc, font, bold, page, resolved, group.label, linkCtx, idx === 0 ? note : "");
+      });
+      const printed = zeroTotals();
+      addInto(printed, paginated.grandTotal);
+      for (const f of Object.keys(initial) as Array<keyof ColumnTotals>) printed[f] -= initial[f];
+      summaries.push({ key, label: group.label, printed, initial, accumulated: paginated.grandTotal });
     }
   }
 
+  // A category with an opening balance but no entries in this export still
+  // contributes to the accumulated totals (complete / period exports).
+  for (const o of resolved.openingBalances ?? []) {
+    if (o.category === "FSTD" || summaries.some((s) => s.key === o.category)) continue;
+    if (resolved.scope?.kind === "SELECTION") continue;
+    const initial = initialFor(o.category, resolved);
+    summaries.push({ key: o.category, label: CATEGORY_LABEL[o.category] ?? o.category, printed: zeroTotals(), initial, accumulated: initial });
+  }
+  if (resolved.scope?.kind === "RANGE") {
+    for (const [key, prior] of Object.entries(resolved.priorTotals ?? {})) {
+      if (key === "FSTD" || summaries.some((s) => s.key === key)) continue;
+      const initial = initialFor(key, resolved);
+      summaries.push({ key, label: CATEGORY_LABEL[key] ?? key, printed: zeroTotals(), initial, accumulated: initial });
+      void prior;
+    }
+  }
+
+  const fstdInitial = initialFor("FSTD", resolved);
+  const hasFstd = fstdSessions.length > 0 || fstdInitial.fstdTotal > 0;
   if (fstdSessions.length > 0) {
-    drawFstdSection(doc, font, bold, fstdSessions, resolved.pilotName, PAGE_PORTRAIT[paper]);
+    const fstdPrinted = drawFstdSection(doc, font, bold, fstdSessions, resolved, PAGE_PORTRAIT[paper], fstdInitial);
+    const acc = zeroTotals();
+    addInto(acc, fstdInitial);
+    addInto(acc, fstdPrinted);
+    summaries.push({ key: "FSTD", label: "FSTD", printed: fstdPrinted, initial: fstdInitial, accumulated: acc });
+  } else if (hasFstd) {
+    summaries.push({ key: "FSTD", label: "FSTD", printed: zeroTotals(), initial: fstdInitial, accumulated: fstdInitial });
+  }
+
+  if (summaries.length > 0) {
+    drawSummaryPage(doc, font, bold, summaries, resolved, PAGE_PORTRAIT[paper]);
   }
 
   if (audit) {
@@ -434,20 +618,149 @@ export async function generateLogbookPdf(
       }
     }
     // The change log is a mandatory part of the export (FOCA 2.3.7).
-    drawChangeLogAppendix(doc, font, bold, audit.changeLog, opts.pilotName, portrait);
+    drawChangeLogAppendix(doc, font, bold, audit.changeLog, opts.pilotName, portrait, audit.chainHead ?? null);
   }
 
-  // Stamp a generation timestamp on every page once the document is fully laid
-  // out, so the footer is consistent across grid pages, the FSTD section and
-  // each appendix.
+  // Stamp, once the document is fully laid out, on every page: the generation
+  // timestamp, a continuous "Page n of N" (D16), and for a partial export the
+  // EXTRACT banner with the filter description (D11).
   const generatedLabel = `Generated ${new Date().toISOString().slice(0, 16).replace("T", " ")} UTC`;
-  for (const p of doc.getPages()) {
-    const { width } = p.getSize();
+  const pages = doc.getPages();
+  const extractLabel = isExtract(resolved)
+    ? winAnsi(`EXTRACT - not a complete logbook${resolved.scope?.description ? `. ${resolved.scope.description}` : ""}`)
+    : "";
+  pages.forEach((p, i) => {
+    const { width, height } = p.getSize();
     const w = font.widthOfTextAtSize(generatedLabel, 7);
     p.drawText(generatedLabel, { x: (width - w) / 2, y: 12, size: 7, font, color: GREY });
-  }
+    const pageLabel = `Page ${i + 1} of ${pages.length}`;
+    p.drawText(pageLabel, { x: width - 20 - font.widthOfTextAtSize(pageLabel, 8), y: 12, size: 8, font, color: BLACK });
+    if (extractLabel) {
+      const clipped = clip(extractLabel, width - 40, 8, bold);
+      p.drawText(clipped, { x: 20, y: height - 13, size: 8, font: bold, color: EXTRACT_RED });
+    }
+  });
 
   return doc.save();
+}
+
+/**
+ * Summary of totals (D11): the accumulated total per category and the combined
+ * flight time across all categories (FSTD time is shown separately - it is not
+ * flight time). For an extract the totals of the printed entries are shown
+ * next to the accumulated / complete-logbook totals, and every opening-balance
+ * version is listed so a correction stays traceable.
+ */
+function drawSummaryPage(
+  doc: PDFDocument,
+  font: PDFFont,
+  bold: PDFFont,
+  summaries: readonly CategorySummary[],
+  opts: PdfOptions,
+  page: { w: number; h: number },
+): void {
+  const p = doc.addPage([page.w, page.h]);
+  const top = page.h - MARGIN;
+  p.drawText("SUMMARY OF TOTALS", { x: MARGIN, y: top - 12, size: 12, font: bold, color: BLACK });
+  p.drawText(winAnsi(`Holder: ${opts.pilotName}    Licence: ${licenceText(opts)}    Times in hours:minutes`), {
+    x: MARGIN, y: top - 26, size: 8, font, color: GREY,
+  });
+
+  type Col = { title: string; w: number; get: (t: ColumnTotals) => string };
+  const cols: Col[] = [
+    { title: "Total", w: 44, get: (t) => MIN(t.total) },
+    { title: "SE", w: 38, get: (t) => MIN(t.singleEngine) },
+    { title: "ME", w: 38, get: (t) => MIN(t.multiEngine) },
+    { title: "MP", w: 38, get: (t) => MIN(t.multiPilot) },
+    { title: "Night", w: 38, get: (t) => MIN(t.night) },
+    { title: "IFR", w: 38, get: (t) => MIN(t.ifr) },
+    { title: "PIC", w: 40, get: (t) => MIN(t.pic) },
+    { title: "Co-pilot", w: 40, get: (t) => MIN(t.coPilot) },
+    { title: "Dual", w: 38, get: (t) => MIN(t.dual) },
+    { title: "Instr", w: 38, get: (t) => MIN(t.instructor) },
+    { title: "Ldg D", w: 30, get: (t) => NUM(t.dayLandings) },
+    { title: "Ldg N", w: 30, get: (t) => NUM(t.nightLandings) },
+  ];
+  const labelW = 78;
+  let y = top - 50;
+
+  const table = (title: string, list: readonly CategorySummary[], pick: (s: CategorySummary) => ColumnTotals) => {
+    p.drawText(title, { x: MARGIN, y, size: 9, font: bold, color: BLACK });
+    y -= 14;
+    let x = MARGIN + labelW;
+    p.drawRectangle({ x: MARGIN, y: y - 3, width: labelW + cols.reduce((a, c) => a + c.w, 0), height: 12, color: SHADE });
+    for (const c of cols) {
+      p.drawText(c.title, { x: x + 2, y, size: 7, font: bold, color: BLACK });
+      x += c.w;
+    }
+    y -= 13;
+    const flightRows = list.filter((s) => s.key !== "FSTD");
+    const combined = zeroTotals();
+    for (const s of flightRows) {
+      addInto(combined, pick(s));
+      drawRow(s.label, pick(s), false);
+    }
+    if (flightRows.length > 0) drawRow("All categories", combined, true);
+    const fstd = list.find((s) => s.key === "FSTD");
+    if (fstd) {
+      const t = pick(fstd);
+      p.drawText("FSTD sessions", { x: MARGIN + 2, y, size: 7.5, font, color: BLACK });
+      p.drawText(MIN(t.fstdTotal) || "00:00", { x: MARGIN + labelW + 2, y, size: 7.5, font, color: BLACK });
+      p.drawText("(synthetic training, not flight time)", { x: MARGIN + labelW + cols[0]!.w + 2, y, size: 7, font, color: GREY });
+      y -= 12;
+    }
+    y -= 10;
+  };
+  const drawRow = (label: string, t: ColumnTotals, strong: boolean) => {
+    const f = strong ? bold : font;
+    p.drawText(label, { x: MARGIN + 2, y, size: 7.5, font: f, color: BLACK });
+    let x = MARGIN + labelW;
+    for (const c of cols) {
+      p.drawText(c.get(t), { x: x + 2, y, size: 7.5, font: f, color: BLACK });
+      x += c.w;
+    }
+    hline(p, MARGIN, MARGIN + labelW + cols.reduce((a, c) => a + c.w, 0), y - 3, GREY, 0.3);
+    y -= 12;
+  };
+
+  const kind = opts.scope?.kind ?? "COMPLETE";
+  if (kind === "COMPLETE") {
+    table("Accumulated totals (including opening balances)", summaries, (s) => s.accumulated);
+  } else if (kind === "RANGE") {
+    table("Totals of the entries in this extract", summaries, (s) => s.printed);
+    table("Accumulated totals at the end of the extract (opening balances + all earlier entries)", summaries, (s) => s.accumulated);
+  } else {
+    table("Totals of the selected entries in this extract", summaries, (s) => s.printed);
+    const complete = opts.completeTotals ?? {};
+    const order = [...CATEGORY_ORDER, "FSTD"] as string[];
+    const keys = Object.keys(complete).sort((a, b) => order.indexOf(a) - order.indexOf(b));
+    if (keys.length > 0) {
+      const completeSummaries: CategorySummary[] = keys.map((k) => ({
+        key: k, label: k === "FSTD" ? "FSTD" : CATEGORY_LABEL[k] ?? k, printed: complete[k]!, initial: zeroTotals(), accumulated: complete[k]!,
+      }));
+      table("Complete logbook totals (all entries, including opening balances) - for reference", completeSummaries, (s) => s.accumulated);
+    }
+  }
+
+  const history = opts.openingHistory ?? opts.openingBalances ?? [];
+  if (history.length > 0) {
+    p.drawText("Opening balances brought forward from previous logbooks (all recorded versions)", { x: MARGIN, y, size: 9, font: bold, color: BLACK });
+    y -= 13;
+    const effective = new Set((opts.openingBalances ?? []).map((o) => `${o.category}:${o.version}`));
+    for (const o of history) {
+      if (y < MARGIN + 30) break;
+      const status = effective.has(`${o.category}:${o.version}`) ? "in effect" : "superseded";
+      const t = o.category === "FSTD" ? `FSTD ${MIN(o.totals.fstdTotal ?? 0) || "00:00"}` : `total ${MIN(o.totals.total ?? 0) || "00:00"}`;
+      const line = `${CATEGORY_LABEL[o.category] ?? o.category} v${o.version} (${status}, recorded ${o.recordedAt.slice(0, 16).replace("T", " ")} UTC): ${t} - ${o.source}`;
+      p.drawText(clip(winAnsi(line), page.w - 2 * MARGIN, 7.5, font), { x: MARGIN, y, size: 7.5, font, color: BLACK });
+      y -= 11;
+    }
+  }
+}
+
+function licenceText(opts: PdfOptions): string {
+  const l = (opts.licenseNumber ?? "").trim();
+  return l ? l : "not yet issued";
 }
 
 /** A scaled-grid drawing context shares state for the row->appendix back-link.
@@ -533,7 +846,12 @@ async function drawSignoffsAppendix(
       if (s.signedPlace) meta.push(`at ${s.signedPlace}`);
       meta.push(`on ${s.signedAt.slice(0, 10)}`);
       if (!s.valid) meta.push("INVALID");
+      if (s.signerVerified) meta.push("VERIFIED SIGNER");
       p.drawText(meta.join("  -  "), { x: MARGIN + 8, y: y - 12, size: 7.5, font, color: GREY });
+      // FOCA 2.4.3/2.4.4: state plainly how the signature was confirmed, and flag anomalies.
+      let how = signatureMethodLabel(s.verificationMethod);
+      if (s.samePartySuspected) how += "  -  CHECK: signed from the holder's network or with the holder's email";
+      p.drawText(how, { x: MARGIN + 8, y: y - 22, size: 6.5, font, color: s.samePartySuspected ? BLACK : GREY });
       y -= 40;
     }
     y -= 6;
@@ -687,6 +1005,7 @@ function drawChangeLogAppendix(
   rows: ReadonlyArray<ChangeLogRow>,
   pilotName: string,
   page: { w: number; h: number },
+  chainHead: { seq: number; recordHash: string; recordedAt: string } | null = null,
 ): void {
   // Header strip ("Flight | Version | When | By | Reason | Hash") plus the
   // EDITED chip column for edit rows. The before/after mini-table is drawn
@@ -736,7 +1055,10 @@ function drawChangeLogAppendix(
 
   const drawPageHeader = (p: PDFPage) => {
     p.drawText("CHANGE LOG", { x: MARGIN, y: top - 12, size: 12, font: bold, color: BLACK });
-    p.drawText(`Holder: ${pilotName}    All times UTC`, { x: MARGIN, y: top - 26, size: 8, font, color: GREY });
+    const anchor = chainHead
+      ? `    Audit chain head at export: #${chainHead.seq} ${chainHead.recordHash.slice(0, 16)} (${chainHead.recordedAt.slice(0, 16).replace("T", " ")}Z)`
+      : "";
+    p.drawText(`Holder: ${pilotName}    All times UTC${anchor}`, { x: MARGIN, y: top - 26, size: 8, font, color: GREY });
   };
   const drawTableHeader = (p: PDFPage, y: number) => {
     p.drawRectangle({ x: tableLeft, y: y - 4, width: tableWidth, height: headerY, color: SHADE });
@@ -878,52 +1200,77 @@ function drawChangeLogAppendix(
 }
 
 /**
- * Synthetic training (FSTD) sessions, on their own portrait table: date, device,
- * qualification, total time and remarks, with a total-time line. Kept apart from
- * the flight grids (AMC1 FCL.050 records simulator time separately from flight).
+ * Synthetic training (FSTD) sessions, on their own portrait table, kept apart
+ * from the flight grids. AMC1 FCL.050 (a)(3): type and qualification number of
+ * the device, FSTD instruction, date, total time of session and accumulated
+ * total time. Review finding D13: the section now carries the page-by-page
+ * totals with carry-forward like the flight grids (starting from the FSTD
+ * opening balance / earlier sessions), prints the "Instruction" field, wraps
+ * the remarks instead of clipping them, and states the date basis correctly
+ * (FSTD rows carry a date only; L marks a date entered in local time).
+ * Returns the totals of the printed sessions.
  */
 function drawFstdSection(
   doc: PDFDocument,
   font: PDFFont,
   bold: PDFFont,
   sessions: readonly LogbookEntryForPdf[],
-  pilotName: string,
+  opts: PdfOptions,
   page: { w: number; h: number },
-): void {
-  const lineH = 16;
+  initial: ColumnTotals,
+): ColumnTotals {
+  const lineH = 11;
+  const rowPad = 5;
+  const size = 7.5;
   const left = MARGIN;
   const right = page.w - MARGIN;
   const top = page.h - MARGIN;
+  const bottom = MARGIN + 24;
+  const selection = opts.scope?.kind === "SELECTION";
   const fnLabel = (v?: string) => (v === "SFI_SFE" ? "SFI/SFE" : v === "TRAINEE" ? "Trainee" : "");
   const fixed = [
-    { title: "Date", w: 55, get: (e: LogbookEntryForPdf) => (e.fstd ? fmtIsoDate(e.fstd.date) : "") },
-    { title: "Model", w: 85, get: (e: LogbookEntryForPdf) => e.fstd?.deviceType ?? "" },
-    { title: "EASA code", w: 85, get: (e: LogbookEntryForPdf) => e.fstd?.qualificationNumber ?? "" },
-    { title: "Type", w: 60, get: (e: LogbookEntryForPdf) => e.fstd?.qualification ?? "" },
-    { title: "Function", w: 60, get: (e: LogbookEntryForPdf) => fnLabel(e.fstd?.pilotFunction) },
-    { title: "Total", w: 42, get: (e: LogbookEntryForPdf) => (e.fstd ? MIN(e.fstd.totalMinutes) : "") },
+    { title: "Date", w: 52, get: (e: LogbookEntryForPdf) => (e.fstd ? fmtIsoDate(e.fstd.date) + (e.enteredInLocalTime ? " L" : "") : "") },
+    { title: "Model", w: 62, get: (e: LogbookEntryForPdf) => e.fstd?.deviceType ?? "" },
+    { title: "EASA code", w: 70, get: (e: LogbookEntryForPdf) => e.fstd?.qualificationNumber ?? "" },
+    { title: "Type", w: 52, get: (e: LogbookEntryForPdf) => e.fstd?.qualification ?? "" },
+    { title: "Function", w: 40, get: (e: LogbookEntryForPdf) => fnLabel(e.fstd?.pilotFunction) },
+    { title: "Instruction", w: 80, get: (e: LogbookEntryForPdf) => e.fstd?.instruction ?? "" },
+    { title: "Total", w: 36, get: (e: LogbookEntryForPdf) => (e.fstd ? MIN(e.fstd.totalMinutes) : "") },
     {
       title: "Ldg",
-      w: 36,
+      w: 28,
       get: (e: LogbookEntryForPdf) => (e.dayLandings + e.nightLandings > 0 ? `${e.dayLandings}/${e.nightLandings}` : ""),
     },
   ];
   const fixedW = fixed.reduce((a, c) => a + c.w, 0);
   const remarksX = left + fixedW;
   const remarksW = right - remarksX;
+  const totalIdx = fixed.findIndex((c) => c.title === "Total");
+  const totalX = left + fixed.slice(0, totalIdx).reduce((a, c) => a + c.w, 0);
+  const instrIdx = fixed.findIndex((c) => c.title === "Instruction");
+  const instrX = left + fixed.slice(0, instrIdx).reduce((a, c) => a + c.w, 0);
 
-  const usable = top - 48 - (MARGIN + 20);
-  const perPage = Math.max(1, Math.floor(usable / lineH) - 1); // leave a line for the total
-  const pageCount = Math.ceil(sessions.length / perPage);
-  const grandTotal = sessions.reduce((a, e) => a + (e.fstd?.totalMinutes ?? 0), 0);
+  // Lay out each session: the instruction and remarks wrap, never clip.
+  const layout = sessions.map((e) => {
+    const remarks = wrapRemark(remarksText(e), font, size, remarksW - 4);
+    const instr = wrapRemark(e.fstd?.instruction ?? "", font, size, fixed[instrIdx]!.w - 4);
+    const lines = Math.max(1, remarks.length, instr.length);
+    return { e, remarks, instr, h: lines * lineH + rowPad };
+  });
 
-  for (let pageNo = 0; pageNo < pageCount; pageNo++) {
+  const printed = zeroTotals();
+  let broughtForward = initial.fstdTotal;
+  const totalsBlockH = 3 * 13 + 8;
+  let i = 0;
+  const extract = isExtract(opts);
+  do {
     const p = doc.addPage([page.w, page.h]);
-    p.drawText("SYNTHETIC TRAINING DEVICES (FSTD)", { x: left, y: top - 12, size: 12, font: bold, color: BLACK });
-    p.drawText(`Holder: ${pilotName}    All times UTC`, { x: left, y: top - 26, size: 8, font, color: GREY });
+    p.drawText(`SYNTHETIC TRAINING DEVICES (FSTD)${extract ? "  -  EXTRACT" : ""}`, { x: left, y: top - 12, size: 12, font: bold, color: extract ? EXTRACT_RED : BLACK });
+    p.drawText(winAnsi(`Holder: ${opts.pilotName}    Licence: ${licenceText(opts)}    Dates in UTC unless marked L (entered in local time)`), {
+      x: left, y: top - 26, size: 8, font, color: GREY,
+    });
 
     let y = top - 46;
-    // Header.
     let hx = left;
     for (const c of fixed) {
       p.drawText(c.title, { x: hx + 2, y, size: 7, font: bold, color: BLACK });
@@ -932,28 +1279,47 @@ function drawFstdSection(
     p.drawText("Remarks & endorsements", { x: remarksX + 2, y, size: 7, font: bold, color: BLACK });
     y -= 4;
     hline(p, left, right, y);
-    y -= lineH - 4;
 
-    const slice = sessions.slice(pageNo * perPage, (pageNo + 1) * perPage);
-    for (const e of slice) {
+    let pageTotal = 0;
+    let pageRows = 0;
+    while (i < layout.length) {
+      const row = layout[i]!;
+      // Always place at least one row per page, even a very tall one.
+      if (pageRows > 0 && y - row.h < bottom + totalsBlockH) break;
+      pageRows++;
+      const baseY = y - lineH + 2;
       let x = left;
-      for (const c of fixed) {
-        leftText(p, c.get(e), x, c.w, y, 8, font);
+      fixed.forEach((c, ci) => {
+        if (ci !== instrIdx) leftText(p, winAnsi(c.get(row.e)), x, c.w, baseY, size, font);
         x += c.w;
-      }
-      leftText(p, remarksText(e), remarksX, remarksW, y, 8, font);
-      y -= lineH;
+      });
+      row.instr.forEach((ln, li) => p.drawText(ln, { x: instrX + 2, y: baseY - li * lineH, size, font, color: BLACK }));
+      row.remarks.forEach((ln, li) => p.drawText(ln, { x: remarksX + 2, y: baseY - li * lineH, size, font, color: BLACK }));
+      y -= row.h;
+      hline(p, left, right, y + 1, GREY, 0.3);
+      const minutes = row.e.fstd?.totalMinutes ?? 0;
+      pageTotal += minutes;
+      printed.fstdTotal += minutes;
+      printed.dayLandings += row.e.dayLandings;
+      printed.nightLandings += row.e.nightLandings;
+      i++;
     }
 
-    // Total time on the last page, under the Total column.
-    if (pageNo === pageCount - 1) {
-      const totalIdx = fixed.findIndex((c) => c.title === "Total");
-      const totalX = left + fixed.slice(0, totalIdx).reduce((a, c) => a + c.w, 0);
-      hline(p, left, right, y + lineH - 4);
-      p.drawText("TOTAL FSTD TIME", { x: left + 2, y: y - 2, size: 8, font: bold, color: BLACK });
-      p.drawText(formatHHMM(grandTotal), { x: totalX + 2, y: y - 2, size: 8, font: bold, color: BLACK });
+    // Page totals with carry-forward (AMC1 FCL.050 (a)(3)(iv)-(v)).
+    const rowsT: Array<[string, number]> = selection
+      ? [["TOTAL THIS PAGE", pageTotal], ["EXTRACT: PREVIOUS PAGES", broughtForward], ["EXTRACT TOTAL (SELECTED ENTRIES ONLY)", broughtForward + pageTotal]]
+      : [["TOTAL THIS PAGE", pageTotal], ["TOTAL FROM PREVIOUS PAGES", broughtForward], ["TOTAL FSTD TIME", broughtForward + pageTotal]];
+    y -= 4;
+    hline(p, left, right, y);
+    for (const [label, v] of rowsT) {
+      y -= 13;
+      p.drawRectangle({ x: left, y: y - 3, width: right - left, height: 13, color: SHADE });
+      p.drawText(label, { x: left + 2, y, size: 7.5, font: bold, color: BLACK });
+      p.drawText(formatHHMM(v), { x: totalX + 2, y, size: 7.5, font: bold, color: BLACK });
     }
-  }
+    broughtForward += pageTotal;
+  } while (i < layout.length);
+  return printed;
 }
 
 function emptyPage(): LogbookPage {
@@ -966,11 +1332,10 @@ function drawPage(
   font: PDFFont,
   bold: PDFFont,
   page: LogbookPage,
-  totalPages: number,
   opts: PdfOptions,
-  allEntries: readonly LogbookEntryForPdf[],
   categoryLabel = "",
   linkCtx?: SignedLinkContext,
+  note = "",
 ): void {
   const paper = opts.paperSize ?? "A4";
   const rowsPerPage = opts.rowsPerPage ?? rowsToFillPage(paper);
@@ -979,7 +1344,7 @@ function drawPage(
   const cols = columnsForCategory(categoryLabel);
   const gridW = cols.reduce((a, c) => a + c.width, 0);
   const contentW = gridW + 2 * MARGIN;
-  const contentH = gridH + SIG_H + 3 * MARGIN + 24;
+  const contentH = gridH + SIG_H + 3 * MARGIN + 24 + (HEADER_STRIP_H - 36);
 
   // The grid is drawn at its natural size, then scaled to fit a standard
   // landscape page (A4 or US Letter) and centred. Drawing everything inside one
@@ -991,24 +1356,33 @@ function drawPage(
   const ty = (land.h - contentH * scale) / 2;
   p.pushOperators(pushGraphicsState(), concatTransformationMatrix(scale, 0, 0, scale, tx, ty));
 
-  // Title / identity strip, in natural (pre-scale) coordinates.
+  // Title / identity strip, in natural (pre-scale) coordinates. The licence
+  // number is always printed ("not yet issued" for a student - D17). Page
+  // numbers run continuously across the document and are stamped at the end.
   const top = contentH - MARGIN;
-  p.drawText(`EASA FLIGHT CREW LOGBOOK  -  AMC1 FCL.050${categoryLabel ? `  -  ${categoryLabel}` : ""}`, { x: MARGIN, y: top - 10, size: 11, font: bold, color: BLACK });
+  const extract = isExtract(opts);
   p.drawText(
-    `Holder: ${opts.pilotName}${opts.dateOfBirth ? `    DOB: ${opts.dateOfBirth}` : ""}` +
-      `${opts.licenseNumber ? `    Licence: ${opts.licenseNumber}` : ""}` +
-      `${opts.holderAddress ? `    Address: ${opts.holderAddress}` : ""}    Times: Z = UTC (Zulu), L = local`,
+    `EASA FLIGHT CREW LOGBOOK  -  AMC1 FCL.050${categoryLabel ? `  -  ${categoryLabel}` : ""}${extract ? "  -  EXTRACT" : ""}`,
+    { x: MARGIN, y: top - 10, size: 11, font: bold, color: extract ? EXTRACT_RED : BLACK },
+  );
+  p.drawText(
+    clip(
+      winAnsi(
+        `Holder: ${opts.pilotName}${opts.dateOfBirth ? `    DOB: ${opts.dateOfBirth}` : ""}` +
+          `    Licence: ${licenceText(opts)}` +
+          `${opts.holderAddress ? `    Address: ${opts.holderAddress}` : ""}    Times: Z = UTC, L = local time at the aerodrome`,
+      ),
+      contentW - 2 * MARGIN,
+      8,
+      font,
+    ),
     { x: MARGIN, y: top - 24, size: 8, font, color: GREY },
   );
-  p.drawText(`Page ${page.pageNumber} of ${totalPages}`, {
-    x: contentW - MARGIN - 70,
-    y: top - 10,
-    size: 9,
-    font,
-    color: BLACK,
-  });
+  if (note) {
+    p.drawText(clip(winAnsi(note), contentW - 2 * MARGIN, 7, bold), { x: MARGIN, y: top - 36, size: 7, font: bold, color: extract ? EXTRACT_RED : BLACK });
+  }
 
-  const gridTop = top - 36;
+  const gridTop = top - HEADER_STRIP_H;
   // Mapper from natural (pre-scale) coords to PDF page coords, for the link
   // annotations that wire a row's "signed" cell back to the appendix.
   const toPdfRect = (x: number, y: number, w: number, h: number): [number, number, number, number] => [
@@ -1017,7 +1391,7 @@ function drawPage(
     (x + w) * scale + tx,
     (y + h) * scale + ty,
   ];
-  drawGrid(p, font, bold, gridTop, page, rowsPerPage, allEntries, cols, gridW, linkCtx, toPdfRect);
+  drawGrid(p, font, bold, gridTop, page, rowsPerPage, cols, gridW, linkCtx, toPdfRect, opts.scope?.kind === "SELECTION");
   drawSignatureBlock(p, font, bold, gridTop - gridH - 14, contentW, opts.pilotName);
 
   p.pushOperators(popGraphicsState());
@@ -1217,11 +1591,11 @@ function drawGrid(
   gridTop: number,
   page: LogbookPage,
   rowsPerPage: number,
-  allEntries: readonly LogbookEntryForPdf[],
   cols: LeafColumn[],
   gridW: number,
   linkCtx?: SignedLinkContext,
   toPdfRect?: (x: number, y: number, w: number, h: number) => [number, number, number, number],
+  selectionExtract = false,
 ): void {
   const bodyTop = gridTop - HEADER_H;
   const bodyBottom = bodyTop - rowsPerPage * ROW_H;
@@ -1296,7 +1670,7 @@ function drawGrid(
       }
       let text = "";
       if (c.group === "DATE") {
-        text = formatLogbookDate(e.departureTime);
+        text = dateCell(e);
       } else if (c.group === "AIRCRAFT" && c.sub === "Type") {
         text = e.aircraftType ?? "";
       } else if (c.group === "AIRCRAFT" && c.sub === "Reg") {
@@ -1319,11 +1693,19 @@ function drawGrid(
   });
 
   // Totals block.
-  const totalRows: Array<{ label: string; totals: ColumnTotals }> = [
-    { label: "TOTAL THIS PAGE", totals: page.thisPage },
-    { label: "TOTAL FROM PREVIOUS PAGES", totals: page.broughtForward },
-    { label: "TOTAL TIME", totals: page.carriedForward },
-  ];
+  // A selection extract carries only the selected rows, so its running totals
+  // are labelled as extract totals, never as the logbook's TOTAL TIME (D11).
+  const totalRows: Array<{ label: string; totals: ColumnTotals }> = selectionExtract
+    ? [
+        { label: "TOTAL THIS PAGE", totals: page.thisPage },
+        { label: "EXTRACT: PREVIOUS PAGES", totals: page.broughtForward },
+        { label: "EXTRACT TOTAL (SELECTED ENTRIES ONLY)", totals: page.carriedForward },
+      ]
+    : [
+        { label: "TOTAL THIS PAGE", totals: page.thisPage },
+        { label: "TOTAL FROM PREVIOUS PAGES", totals: page.broughtForward },
+        { label: "TOTAL TIME", totals: page.carriedForward },
+      ];
   totalRows.forEach((tr, idx) => {
     const rowTop = bodyBottom - idx * TOTAL_ROW_H;
     const y = rowTop - TOTAL_ROW_H + 5;
@@ -1336,7 +1718,6 @@ function drawGrid(
     });
   });
   hline(p, MARGIN, MARGIN + gridW, totalsBottom);
-  void allEntries;
 }
 
 // Landings are counts; everything else summable is minutes.

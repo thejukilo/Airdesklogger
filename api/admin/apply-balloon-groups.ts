@@ -1,14 +1,15 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { applyBalloonGroupsFromCsv } from "../../src/db/seedAircraft.js";
-import { requireUser, AuthError } from "../../src/http/auth.js";
+import { sendAuthFailure } from "../../src/http/auth.js";
+import { requireAdminOrBootstrap } from "../../src/auth/stepUp.js";
 
 export const maxDuration = 60;
 
 /**
  * One-off backfill: set the balloon_group column on existing balloon aircraft
  * from a posted CSV (registration,balloon_group pairs; extra columns ignored).
- * Authorised by an admin session or the bootstrap token, so it can be invoked
- * from curl with --data-binary @balloons.csv.
+ * Authorised by an admin session with a TOTP step-up (X-MFA-Code), or by the
+ * bootstrap token in the X-Admin-Bootstrap header while no admin exists yet.
  */
 export default async function handler(req: VercelRequest, res: VercelResponse): Promise<void> {
   try {
@@ -17,20 +18,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       return;
     }
 
-    const bootstrap = process.env.ADMIN_BOOTSTRAP_TOKEN;
-    const presented =
-      (typeof req.query.token === "string" ? req.query.token : undefined) ??
-      (typeof req.headers["x-admin-token"] === "string" ? (req.headers["x-admin-token"] as string) : undefined);
-
-    let authorised = Boolean(bootstrap && presented && presented === bootstrap);
-    if (!authorised) {
-      const claims = await requireUser(req);
-      authorised = claims.roles.includes("ADMIN");
-    }
-    if (!authorised) {
-      res.status(403).json({ error: "Administrator access required." });
-      return;
-    }
+    // Admin + TOTP step-up, or the bootstrap token (header only) while no admin exists.
+    const gate = await requireAdminOrBootstrap(req);
+    if (gate.stepUpToken) res.setHeader("X-Admin-Step-Up", gate.stepUpToken);
 
     // Vercel may parse the body for us based on content-type; the CSV form
     // arrives as a string. Fall back to a JSON {csv: "..."} envelope.
@@ -45,10 +35,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     const updated = await applyBalloonGroupsFromCsv(csv);
     res.status(200).json({ updated });
   } catch (err) {
-    if (err instanceof AuthError) {
-      res.status(err.status).json({ error: err.message });
-      return;
-    }
-    res.status(500).json({ error: err instanceof Error ? err.message : "Apply failed." });
+    if (sendAuthFailure(res, err)) return;
+    console.error("apply-balloon-groups failed:", err);
+    if (!res.headersSent) res.status(500).json({ error: "Apply failed." });
   }
 }

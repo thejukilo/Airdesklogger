@@ -2,6 +2,7 @@ import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "
 import { createPortal } from "react-dom";
 import { Link, useNavigate } from "react-router-dom";
 import * as api from "../api";
+import { SignoffRequestForm } from "../components/SignoffRequestForm";
 import { useAuth } from "../auth";
 import { Alert, Button, Field } from "../components/ui";
 import { FilterBar } from "../components/FilterBar";
@@ -372,6 +373,17 @@ export function Logbook() {
       .finally(() => setLoading(false));
   }, [showDeleted]);
 
+  /** The active filters in words, printed on every page of an extract. */
+  function describeExportFilter(): string {
+    const parts: string[] = [];
+    if (categoryFilter) parts.push(`category ${categoryFilter === "FSTD" ? "FSTD" : CATEGORY_LABELS[categoryFilter] ?? categoryFilter}`);
+    if (sourceFilter === "IMPORTED") parts.push("imported entries");
+    if (sourceFilter === "MANUAL") parts.push("manually entered entries");
+    if (search.trim()) parts.push(`search "${search.trim()}"`);
+    if (nActiveFilters > 0) parts.push(`${nActiveFilters} field condition${nActiveFilters === 1 ? "" : "s"}`);
+    return parts.join(", ");
+  }
+
   async function exportPdf() {
     setExporting(true);
     setError(null);
@@ -379,8 +391,12 @@ export function Logbook() {
       // When any filter narrows the list, export exactly the visible entries by
       // id so the PDF matches what the pilot sees (FOCA 2.5.1 period exports);
       // otherwise export the complete logbook.
+      // A narrowed export is printed as an EXTRACT, with this description of
+      // the filter on every page (review finding D11).
       const filtersActive = Boolean(categoryFilter) || sourceFilter !== "" || nActiveFilters > 0 || search.trim() !== "";
-      await api.presentLogbookPdf(filtersActive ? { ids: filteredEntries.map((e) => e.id) } : undefined);
+      await api.presentLogbookPdf(
+        filtersActive ? { ids: filteredEntries.map((e) => e.id), description: describeExportFilter() } : undefined,
+      );
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not export.");
     } finally {
@@ -990,18 +1006,7 @@ function KV({ label, value }: { label: ReactNode; value: ReactNode }) {
   );
 }
 
-const CAPACITY_LABELS: Record<string, string> = {
-  INSTRUCTOR: "Instructor",
-  EXAMINER: "Examiner",
-  SUPERVISING_PIC: "Supervising PIC",
-  ATO: "ATO",
-  DTO: "DTO",
-  HOT: "Head of training",
-  AIRPORT: "Airport",
-  OTHER: "Other",
-};
-
-/** Modal: ask one signer to countersign every entry in a batch with one link. */
+/** Modal: ask one signer to countersign every entry in a batch with one request. */
 function BulkSignoffDialog({
   entryIds,
   onClose,
@@ -1011,147 +1016,20 @@ function BulkSignoffDialog({
   onClose: () => void;
   onSuccess: () => void;
 }) {
-  const [capacity, setCapacity] = useState("INSTRUCTOR");
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
-  const [link, setLink] = useState<{ url: string; token: string; entryCount: number } | null>(null);
-  const [emailOpen, setEmailOpen] = useState(false);
-  const [signerName, setSignerName] = useState("");
-  const [signerEmail, setSignerEmail] = useState("");
-  const [emailBusy, setEmailBusy] = useState(false);
-  const [emailMsg, setEmailMsg] = useState<string | null>(null);
-  const navigate = useNavigate();
-
-  // Step 1: mint the single-use link up front, with no email. The same link is
-  // then shared however the holder likes — by email, copied, or opened here for
-  // the instructor to sign on this device. inPerson=true tells the API to skip
-  // sending any email and to return the token so we can open the signing page.
-  async function generate() {
-    setErr(null);
-    setBusy(true);
-    try {
-      const r = await api.requestSignoffBatch({ entryIds, capacity, inPerson: true });
-      const token = r.token ?? new URL(r.link).pathname.split("/sign/")[1];
-      if (!token) throw new Error("Could not create the signing link.");
-      setLink({ url: r.link, token, entryCount: r.entryCount });
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : "Could not create the signing link.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function copyUrl() {
-    if (!link) return;
-    try {
-      await navigator.clipboard?.writeText(link.url);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      setErr("Could not copy — select the link above and copy it manually.");
-    }
-  }
-
-  // Share by email: the server sends the branded sign-off message for this same
-  // link (no second token). The recipient is recorded so the stored signature
-  // carries their email.
-  async function sendEmail() {
-    if (!link || !signerEmail.trim()) return;
-    setErr(null);
-    setEmailMsg(null);
-    setEmailBusy(true);
-    try {
-      const r = await api.emailSignoffLink(link.token, {
-        signerEmail: signerEmail.trim(),
-        ...(signerName.trim() ? { signerName: signerName.trim() } : {}),
-      });
-      setEmailMsg(
-        r.emailed
-          ? `Emailed to ${signerEmail.trim()}.`
-          : r.emailConfigured
-            ? "Could not send the email — copy the link and share it instead."
-            : "Email isn't set up on the server — copy the link and share it instead.",
-      );
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : "Could not send the email.");
-    } finally {
-      setEmailBusy(false);
-    }
-  }
-
-  // Hand the device over: open the signing page here so the instructor signs now.
-  function signHere() {
-    if (!link) return;
-    onSuccess();
-    navigate(`/sign/${link.token}`);
-  }
-
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center bg-slate-900/40 p-4" onClick={onClose}>
       <div
         className="w-full max-w-md rounded-[4px] border border-[#E2E4E9] bg-white p-5 shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
-        {link ? (
-          <div className="space-y-4 text-sm">
-            <div className="space-y-1">
-              <h2 className="font-dmsans text-base font-semibold text-[#0C1F3F]">Signing link ready</h2>
-              <p className="text-[#5F636A]">
-                A single-use link now covers {link.entryCount} {link.entryCount === 1 ? "entry" : "entries"}. Share it
-                with your instructor or examiner, or open it here for them to sign on this device. It expires in 72 hours.
-              </p>
-            </div>
-            <div className="break-all rounded-[4px] bg-[#F6F7F9] p-2 font-mono text-xs text-[#0C1F3F]">{link.url}</div>
-            {err && <Alert>{err}</Alert>}
-            <div className="grid gap-2">
-              <Button onClick={() => setEmailOpen((v) => !v)} className="w-full">Share via email</Button>
-              {emailOpen && (
-                <div className="space-y-2 rounded-[4px] border border-[#E2E4E9] bg-[#FAFBFC] p-3">
-                  <Field label="Signer email" type="email" value={signerEmail} onChange={(e) => setSignerEmail(e.target.value)} />
-                  <Field label="Signer name (optional)" value={signerName} onChange={(e) => setSignerName(e.target.value)} />
-                  {emailMsg && <p className="text-xs text-[#5F636A]">{emailMsg}</p>}
-                  <Button onClick={sendEmail} disabled={emailBusy || !signerEmail.trim()} className="w-full">
-                    {emailBusy ? "Sending..." : "Send email"}
-                  </Button>
-                </div>
-              )}
-              <Button variant="ghost" onClick={copyUrl} className="w-full">{copied ? "Copied!" : "Copy link"}</Button>
-              <Button variant="ghost" onClick={signHere} className="w-full">Open now — instructor signs here</Button>
-            </div>
-            <p className="text-xs text-[#5F636A]">
-              Opening hands your device to the instructor to sign immediately.
-            </p>
-            <div className="flex justify-end">
-              <Button variant="ghost" onClick={onSuccess}>Done</Button>
-            </div>
-          </div>
-        ) : (
-          <div className="space-y-3">
-            <h2 className="font-dmsans text-base font-semibold text-[#0C1F3F]">Request sign-off</h2>
-            <p className="text-sm text-[#5F636A]">
-              One signer will countersign {entryIds.length} {entryIds.length === 1 ? "entry" : "entries"} with a single
-              signature. You'll get a link to share or to sign on this device.
-            </p>
-            {err && <Alert>{err}</Alert>}
-            <label className="block text-sm">
-              <span className="mb-1 block font-medium text-[#0C1F3F]">Capacity</span>
-              <select
-                className="block min-h-[2.625rem] w-full rounded-[4px] border border-[#E2E4E9] bg-white px-3 py-2 text-base outline-none focus:border-[#0C1F3F] focus:ring-2 focus:ring-[#0C1F3F]/20"
-                value={capacity}
-                onChange={(e) => setCapacity(e.target.value)}
-              >
-                {Object.entries(CAPACITY_LABELS).map(([v, l]) => (
-                  <option key={v} value={v}>{l}</option>
-                ))}
-              </select>
-            </label>
-            <div className="flex justify-end gap-2">
-              <Button variant="ghost" onClick={onClose} disabled={busy}>Cancel</Button>
-              <Button onClick={generate} disabled={busy}>{busy ? "Generating..." : "Generate link"}</Button>
-            </div>
-          </div>
-        )}
+        <div className="space-y-3">
+          <h2 className="font-dmsans text-base font-semibold text-[#0C1F3F]">Request sign-off</h2>
+          <p className="text-sm text-[#5F636A]">
+            One signer will countersign {entryIds.length} {entryIds.length === 1 ? "entry" : "entries"} with a single
+            signature: by a link sent to their email, or in person on this device.
+          </p>
+          <SignoffRequestForm entryIds={entryIds} onDone={onSuccess} onCancel={onClose} />
+        </div>
       </div>
     </div>
   );

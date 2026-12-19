@@ -15,7 +15,14 @@ import { provisionSigningKeypair, unwrapPrivateKey, wrapPrivateKey } from "../sr
 import { generateTotpSecret } from "../src/auth/totp.js";
 import { validateEntry } from "../src/domain/validation.js";
 import { signEntry } from "../src/domain/signature.js";
-import { generateLogbookPdf, type LogbookEntryForPdf, type AuditAppendix } from "../src/pdf/logbook.js";
+import { generateLogbookPdf } from "../src/pdf/logbook.js";
+import { assembleExport, buildLogbookExport, exportScope } from "../src/pdf/exportBuilder.js";
+import { loadCategoryTotals } from "../src/db/exportRepository.js";
+import { addOpeningTotals, currentOpeningTotals, listOpeningTotals } from "../src/db/openingTotalsRepository.js";
+import { validateOpeningTotals } from "../src/domain/openingTotals.js";
+import { getPool } from "../src/db/pool.js";
+import { signSession } from "../src/auth/tokens.js";
+import exportHandler from "../api/export/logbook.js";
 import type { FlightEntryInput } from "../src/domain/types.js";
 
 const hasDb = Boolean(process.env.DATABASE_URL || process.env.PGHOST);
@@ -101,15 +108,15 @@ describe.skipIf(!hasDb)("FOCA export (integration)", () => {
     const amendedExport = entries.find((e) => e.entryId === created.entryId)!;
     expect(amendedExport.history.map((h) => h.versionNo)).toEqual([0, 1]);
 
-    const rows: LogbookEntryForPdf[] = entries.map((e) => e.row);
-    const audit: AuditAppendix = {
-      signoffs: entries.flatMap((e) =>
-        e.signatures.map((s) => ({ entry: e.row.date, text: `${s.signerRole} ${s.valid}` })),
-      ),
-      changeLog: entries.flatMap((e) =>
-        e.history.map((h) => ({ entry: e.row.date, text: `v${h.versionNo} ${h.createdByName}` })),
-      ),
-    };
+    // D18: the test used to hand-build an appendix in an outdated shape
+    // ({ entry, text }) that the renderer no longer accepts, and so crashed in
+    // drawSignoffsAppendix; meanwhile the handler's real appendix assembly was
+    // untested. Both now use the same assembleExport().
+    const { rows, audit } = assembleExport(entries, []);
+    expect(audit.signoffs.find((so) => so.entryId === signed.entryId)?.signatures[0]?.signerRole).toBe("EXAMINER");
+    const amendRow = audit.changeLog.find((c) => c.version === "v1" && c.edited);
+    expect(amendRow?.before?.remarks).toBe("skill test");
+    expect(amendRow?.after?.remarks).toBe("corrected");
 
     const withAudit = await generateLogbookPdf(rows, { pilotName: "Export Student" }, audit);
     const withoutAudit = await generateLogbookPdf(rows, { pilotName: "Export Student" });
@@ -148,5 +155,76 @@ describe.skipIf(!hasDb)("FOCA export (integration)", () => {
     const juneOnly = await loadLogbookForExport(student.id, { from: "2026-06-01", to: "2026-06-30" });
     expect(juneOnly.length).toBe(1);
     expect(juneOnly[0]!.row.date).toBe("2026-06-10");
+  });
+
+  it("brings forward the totals of entries before a period extract (D11)", async () => {
+    const studentKeys = provisionSigningKeypair(MASTER);
+    const student = await createUser({
+      email: `bf-${uniq()}@x.com`,
+      passwordHash: "x",
+      name: "BF Student",
+      roles: ["PILOT"],
+      signingPublicKey: studentKeys.publicKey,
+      signingKeyWrapped: studentKeys.wrappedPrivateKey,
+    });
+    const may = flight(student.id, []); // 70 min on 25 May
+    const june: FlightEntryInput = {
+      ...may,
+      legs: [{ departurePlace: "EGKB", departureTime: new Date("2026-06-10T13:00:00Z"), arrivalPlace: "EGKB", arrivalTime: new Date("2026-06-10T14:00:00Z") }],
+    };
+    await createEntry(may, validateEntry(may).derived!, student.id);
+    await createEntry(june, validateEntry(june).derived!, student.id);
+
+    const before = await loadCategoryTotals(student.id, { before: "2026-06-01" });
+    expect(before.totals.AEROPLANE?.total).toBe(70);
+    expect(before.counts.AEROPLANE).toBe(1);
+    const all = await loadCategoryTotals(student.id);
+    expect(all.totals.AEROPLANE?.total).toBe(130);
+
+    expect(exportScope({ from: "2026-06-01", to: "2026-06-30" }, 1)).toEqual({ kind: "RANGE", description: "Period 01/06/2026 to 30/06/2026" });
+    expect(exportScope({ ids: ["x"], description: "aircraft G-WXYZ" }, 1).kind).toBe("SELECTION");
+    expect(exportScope({}, 2)).toEqual({ kind: "COMPLETE" });
+
+    const pdf = await buildLogbookExport(student.id, { name: "BF Student" }, { from: "2026-06-01", to: "2026-06-30" });
+    expect((await PDFDocument.load(pdf)).getPageCount()).toBeGreaterThanOrEqual(3); // grid, summary, change log
+  });
+
+  it("keeps opening balances append-only and versioned (D11)", async () => {
+    const pilot = await createUser({ email: `ob-${uniq()}@x.com`, passwordHash: "x", name: "OB Pilot", roles: ["PILOT"] });
+    const bad = validateOpeningTotals({ category: "AEROPLANE", source: "x", totals: { total: 60, pic: 120 } });
+    expect(bad.ok).toBe(false);
+    const v1 = validateOpeningTotals({ category: "AEROPLANE", source: "Paper logbook No. 2, last page 46", totals: { total: 6000, singleEngine: 6000, pic: 6000, dayLandings: 300 } });
+    expect(v1.ok).toBe(true);
+    if (!v1.ok) return;
+    const r1 = await addOpeningTotals(pilot.id, v1.value);
+    const r2 = await addOpeningTotals(pilot.id, { ...v1.value, totals: { ...v1.value.totals, total: 6060, singleEngine: 6060 } });
+    expect([r1.version, r2.version]).toEqual([1, 2]);
+    const current = await currentOpeningTotals(pilot.id);
+    expect(current).toHaveLength(1);
+    expect(current[0]!.totals.total).toBe(6060);
+    expect((await listOpeningTotals(pilot.id)).map((r) => r.version)).toEqual([1, 2]);
+    // The database itself refuses to rewrite or delete a recorded balance.
+    await expect(getPool().query("UPDATE opening_totals SET source = 'x' WHERE id = $1", [r1.id])).rejects.toThrow(/append-only/);
+    await expect(getPool().query("DELETE FROM opening_totals WHERE id = $1", [r1.id])).rejects.toThrow(/append-only/);
+    // The balance is part of the complete-logbook totals on an export.
+    const pdf = await buildLogbookExport(pilot.id, { name: "OB Pilot" }, {});
+    expect((await PDFDocument.load(pdf)).getPageCount()).toBeGreaterThanOrEqual(2);
+  });
+
+  it("lets a read-only (lapsed) account export its logbook (D12)", async () => {
+    const pilot = await createUser({ email: `ro-${uniq()}@x.com`, passwordHash: "x", name: "RO Pilot", roles: ["PILOT"] });
+    await getPool().query("UPDATE pilots SET subscription_state = 'read_only' WHERE id = $1", [pilot.id]);
+    const token = await signSession({ sub: pilot.id, roles: ["PILOT"], email: pilot.email ?? "" }, process.env.AUTH_JWT_SECRET!);
+    let status = 0;
+    let body: unknown = null;
+    const res = {
+      setHeader: () => res,
+      status(code: number) { status = code; return res; },
+      send(b: unknown) { body = b; return res; },
+      json(b: unknown) { body = b; return res; },
+    };
+    await exportHandler({ method: "GET", headers: { authorization: `Bearer ${token}` }, query: {} } as never, res as never);
+    expect(status).toBe(200);
+    expect(Buffer.isBuffer(body)).toBe(true);
   });
 });

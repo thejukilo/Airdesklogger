@@ -117,7 +117,7 @@ describe.skipIf(!hasDb)("account and sign-off flow (integration)", () => {
       ],
       picName: "SELF (SPIC)",
       landings: { day: 1, night: 0 },
-      conditions: { night: 0, ifr: 25 },
+      conditions: { night: 0, ifr: 0 }, // partial IFR needs a Y/Z flag now (D8)
       function: { primary: "SPIC", instructor: 0 },
       remarks: "SPIC skill test",
     };
