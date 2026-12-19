@@ -194,7 +194,7 @@ export function SimulatorSession() {
                   hint="Search by EASA code or serial number."
                 />
                 {results.length > 0 && (
-                  <ul className="mt-1 max-h-48 overflow-auto rounded-md border border-slate-200 bg-white text-sm">
+                  <ul className="mt-1 max-h-48 overflow-auto rounded-md border border-slate-200 bg-surface text-sm">
                     {results.map((s) => (
                       <li key={s.id}>
                         <button
@@ -308,7 +308,7 @@ export function SimulatorSession() {
                         className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors ${
                           on
                             ? "border-brand-600 bg-brand-600 text-white"
-                            : "border-slate-200 bg-white text-slate-600 hover:border-brand-300 hover:bg-brand-50"
+                            : "border-slate-200 bg-surface text-slate-600 hover:border-brand-300 hover:bg-brand-50"
                         }`}
                       >
                         <span aria-hidden="true" className={on ? "text-white/70" : "text-slate-400"}>{on ? "✓" : "+"}</span>
@@ -330,7 +330,7 @@ export function SimulatorSession() {
             value={f.remarks}
             onChange={(e) => set("remarks", e.target.value)}
             placeholder="Any note for this session — it appears in the logbook export."
-            className="block min-h-[2.25rem] w-full appearance-none rounded-md border border-slate-200 bg-white px-2.5 text-sm outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
+            className="block min-h-[2.25rem] w-full appearance-none rounded-md border border-slate-200 bg-surface px-2.5 text-sm outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
           />
         </div>
       </Panel>

@@ -29,7 +29,7 @@ export function BillingCancelled() {
     <div className="mx-auto max-w-md pt-10">
       <Card>
         <div className="space-y-4 text-center">
-          <h1 className="text-2xl font-semibold tracking-tight">Checkout cancelled</h1>
+          <h1 className="text-2xl font-medium tracking-[-0.02em] text-ink">Checkout cancelled</h1>
           <p className="text-sm text-slate-600">
             No payment was taken. Your account is unchanged. You can try again or come back later.
           </p>

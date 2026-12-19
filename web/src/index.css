@@ -3,6 +3,63 @@
 @tailwind utilities;
 
 /*
+ * Flight-strip tokens, identical to Airdeck Manager (src/app/globals.css) so
+ * inline styles and the two apps share one vocabulary. Tailwind exposes the
+ * same values as ink / paper / rule / accent / signal (tailwind.config.js).
+ */
+:root {
+  --bg: #f6f4ee;
+  --surface: #fdfcf9;
+  --surface-2: #efece4;
+  --bg-active: #e1e9f4;
+  --text: #0e1a2b;
+  --text-2: #4a5465;
+  --text-3: #687080;
+  --border: #d3cdbf;
+  --border-strong: #a8a295;
+  --rule: #dcd7ca;
+  --rule-light: #e8e4da;
+  --accent: #24548f;
+  --accent-strong: #1a3f6d;
+  --accent-bg: #e1e9f4;
+  --signal: #cc4b1e;
+  --signal-strong: #b53f18;
+  --signal-bg: #fbe6dd;
+  --night: #0c1522;
+  --night-2: #16233a;
+  --success: #1f7a4d;
+  --success-bg: #dff0e6;
+  --warning: #8a5608;
+  --warning-bg: #f8ecd2;
+  --danger: #b4232c;
+  --danger-bg: #f8dfe0;
+  color-scheme: light;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: "IBM Plex Sans", system-ui, -apple-system, sans-serif;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Page headings: medium weight, tight tracking (Manager's display voice). */
+main h1 { font-weight: 500; letter-spacing: -0.02em; }
+main h2 { letter-spacing: -0.01em; }
+
+/* One focus style everywhere (keyboard users), signal orange. */
+:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
+/* The night header and tab bar sit on dark ground: keep the ring inside. */
+.ak-night :focus-visible { outline-offset: -2px; }
+
+/* Text selection in the brand colours rather than OS blue. */
+::selection { background: var(--signal-bg); color: var(--text); }
+
+/* Native checkboxes / radios / range in chart blue instead of OS blue. */
+input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color: var(--accent); }
+
+/*
  * Never allow the page to scroll sideways on small screens. A single too-wide
  * element (a long unbroken value, a data table) must not push the whole layout
  * off-screen and force pinch-zoom. `clip` (not `hidden`) prevents horizontal

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
+import { AuthHeading, AuthLayout, authSubmitClass } from "../components/AuthLayout";
 import { Link, useSearchParams } from "react-router-dom";
 import * as api from "../api";
-import { Alert, Button, Card, Field } from "../components/ui";
+import { Alert, Field } from "../components/ui";
 
 /**
  * Confirms an email address from the one-time token issued at registration.
@@ -38,15 +39,13 @@ export function Verify() {
   }, [params]);
 
   return (
-    <div className="mx-auto max-w-sm pt-10">
-      <h1 className="mb-4 text-xl font-semibold">Verify your email</h1>
-      <Card>
+    <AuthLayout>
+      <AuthHeading title="Verify your email" />
+      <div className="mt-6">
         {status === "done" ? (
           <div className="space-y-3">
-            <p className="text-sm text-emerald-700">Your email address is verified.</p>
-            <Link to="/login">
-              <Button className="w-full">Continue to sign in</Button>
-            </Link>
+            <p className="text-sm text-green-700">Your email address is verified.</p>
+            <Link to="/login" className={authSubmitClass}>Continue to sign in</Link>
           </div>
         ) : (
           <form
@@ -57,19 +56,19 @@ export function Verify() {
             className="space-y-4"
           >
             {message && <Alert>{message}</Alert>}
-            <p className="text-sm text-slate-600">
+            <p className="text-sm text-ink-2">
               Paste the verification token from your email, or open the link we sent you.
             </p>
             <Field label="Verification token" value={token} onChange={(e) => setToken(e.target.value)} required />
-            <Button type="submit" disabled={status === "working" || !token.trim()} className="w-full">
+            <button type="submit" disabled={status === "working" || !token.trim()} className={authSubmitClass}>
               {status === "working" ? "Verifying..." : "Verify email"}
-            </Button>
+            </button>
           </form>
         )}
-      </Card>
-      <p className="mt-4 text-center text-sm text-slate-600">
-        <Link to="/login" className="font-medium text-ink underline">Back to sign in</Link>
+      </div>
+      <p className="mt-6 text-sm text-ink-2">
+        <Link to="/login" className="font-semibold text-accent hover:underline">Back to sign in</Link>
       </p>
-    </div>
+    </AuthLayout>
   );
 }

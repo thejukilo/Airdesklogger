@@ -40,21 +40,28 @@ function useCheckout() {
   };
 }
 
-function CTA({ label, color }: { label: string; color: "amber" | "brand" | "rose" }) {
+function CTA({ label, short, color }: { label: string; short?: string; color: "amber" | "brand" | "rose" }) {
   const { busy, go } = useCheckout();
   const cls = {
-    amber: "bg-amber-600 hover:bg-amber-700",
-    brand: "bg-brand-600 hover:bg-brand-700",
-    rose: "bg-rose-600 hover:bg-rose-700",
+    // Outlined in the banner's own tone: the banner is a notice, not the
+    // screen's primary action (that stays "Log a flight").
+    amber: "border-amber-600 text-amber-700 hover:bg-amber-100",
+    brand: "border-ink text-ink hover:bg-paper-2",
+    rose: "border-red-600 text-red-700 hover:bg-red-100",
   }[color];
   return (
     <button
       type="button"
       onClick={go}
       disabled={busy}
-      className={`rounded-md px-3 py-1.5 text-xs font-semibold text-white shadow-sm disabled:opacity-60 ${cls}`}
+      className={`flex-none whitespace-nowrap rounded-md border bg-transparent px-3 py-1.5 text-xs font-semibold disabled:opacity-60 ${cls}`}
     >
-      {busy ? "Opening checkout..." : label}
+      {busy ? "Opening…" : short ? (
+        <>
+          <span className="sm:hidden">{short}</span>
+          <span className="hidden sm:inline">{label}</span>
+        </>
+      ) : label}
     </button>
   );
 }
@@ -77,15 +84,15 @@ export function SubscriptionBanner() {
         ? `${hours} hour${hours === 1 ? "" : "s"} left in your trial`
         : `${minutes} minute${minutes === 1 ? "" : "s"} left in your trial`;
     return (
-      <div className="border-b border-amber-200 bg-amber-50">
-        <div className="mx-auto flex max-w-screen-2xl flex-wrap items-center justify-between gap-3 px-4 py-2 text-sm">
-          <span className="text-amber-900">
+      <div className="border-b border-amber-200 bg-amber-100">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-2 sm:flex-wrap sm:px-6 text-sm">
+          <span className="min-w-0 text-amber-900">
             <span className="font-semibold">{label}.</span>{" "}
-            <span className="text-amber-800">
+            <span className="hidden text-amber-800 sm:inline">
               {isNative ? "You have full access while your trial is active." : "Add a card to keep your logbook live after the trial ends."}
             </span>
           </span>
-          {!isNative && <CTA label={monthlyLabel} color="amber" />}
+          {!isNative && <CTA label={monthlyLabel} short="Subscribe" color="amber" />}
         </div>
       </div>
     );
@@ -93,11 +100,11 @@ export function SubscriptionBanner() {
 
   if (sub.state === "past_due") {
     return (
-      <div className="border-b border-amber-200 bg-amber-50">
-        <div className="mx-auto flex max-w-screen-2xl flex-wrap items-center justify-between gap-3 px-4 py-2 text-sm">
-          <span className="text-amber-900">
+      <div className="border-b border-amber-200 bg-amber-100">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-2 sm:flex-wrap sm:px-6 text-sm">
+          <span className="min-w-0 text-amber-900">
             <span className="font-semibold">Payment failed.</span>{" "}
-            <span className="text-amber-800">
+            <span className="hidden text-amber-800 sm:inline">
               {isNative ? "There's a problem with your latest payment." : "Update your card to avoid losing access."}
             </span>
           </span>
@@ -109,11 +116,11 @@ export function SubscriptionBanner() {
 
   if (sub.state === "cancelled") {
     return (
-      <div className="border-b border-slate-200 bg-slate-50">
-        <div className="mx-auto flex max-w-screen-2xl flex-wrap items-center justify-between gap-3 px-4 py-2 text-sm">
-          <span className="text-slate-700">
+      <div className="border-b border-rule bg-paper-2">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-2 sm:flex-wrap sm:px-6 text-sm">
+          <span className="min-w-0 text-slate-700">
             <span className="font-semibold">Subscription cancelled.</span>{" "}
-            <span className="text-slate-500">
+            <span className="hidden text-slate-500 sm:inline">
               {sub.subscriptionPeriodEnd
                 ? `Access until ${sub.subscriptionPeriodEnd.slice(0, 10)}.`
                 : "Read-only after this period ends."}
@@ -127,17 +134,17 @@ export function SubscriptionBanner() {
 
   if (sub.state === "read_only") {
     return (
-      <div className="border-b border-rose-200 bg-rose-50">
-        <div className="mx-auto flex max-w-screen-2xl flex-wrap items-center justify-between gap-3 px-4 py-2 text-sm">
-          <span className="text-rose-900">
+      <div className="border-b border-red-200 bg-red-100">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-2 sm:flex-wrap sm:px-6 text-sm">
+          <span className="min-w-0 text-rose-900">
             <span className="font-semibold">Read-only mode.</span>{" "}
-            <span className="text-rose-800">
+            <span className="hidden text-rose-800 sm:inline">
               {isNative
                 ? "You can view your logbook, but logging and export need an active plan."
                 : "Subscribe to log new flights and to export your logbook."}
             </span>
           </span>
-          {!isNative && <CTA label={monthlyLabel} color="rose" />}
+          {!isNative && <CTA label={monthlyLabel} short="Subscribe" color="rose" />}
         </div>
       </div>
     );

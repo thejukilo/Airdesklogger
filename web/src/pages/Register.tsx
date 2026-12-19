@@ -1,27 +1,12 @@
-import { useState, type FormEvent, type ReactNode, type ButtonHTMLAttributes } from "react";
+import { useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import * as api from "../api";
 import { Alert, Field } from "../components/ui";
 import { StreetAutocomplete } from "../components/AddressAutocomplete";
-import { Logo } from "../components/Logo";
+import { AuthHeading, AuthLayout, authSubmitClass } from "../components/AuthLayout";
 import { PasswordField } from "../components/PasswordField";
 
-function Wordmark() {
-  return <Logo markClassName="h-8 w-8" textClassName="text-base" />;
-}
 
-/** Sky-accented primary button, local to the auth pages (the shared app Button
- * is brand blue; the registration design uses sky). */
-function SkyButton({ children, className = "", ...props }: { children: ReactNode } & ButtonHTMLAttributes<HTMLButtonElement>) {
-  return (
-    <button
-      {...props}
-      className={`inline-flex items-center justify-center rounded-md bg-sky-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-sky-700 focus:outline-none focus:ring-2 focus:ring-sky-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 ${className}`}
-    >
-      {children}
-    </button>
-  );
-}
 
 export function Register() {
   const [form, setForm] = useState({
@@ -91,61 +76,50 @@ export function Register() {
   // ── Post-submit: "check your inbox" confirmation ──
   if (submittedEmail) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center bg-slate-50 px-6 py-12">
-        <Link to="/" className="mb-6"><Wordmark /></Link>
-        <div className="w-full max-w-sm rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-          <h1 className="mb-3 text-xl font-semibold text-slate-900">Check your inbox</h1>
-          <div className="space-y-3 text-sm text-slate-600">
+      <AuthLayout>
+        <div>
+          <AuthHeading title="Check your inbox" />
+          <div className="mt-4 space-y-3 text-sm text-ink-2">
             <p>
-              We sent an email to <span className="font-medium text-slate-800">{submittedEmail}</span>. Open
+              We sent an email to <span className="font-medium text-ink">{submittedEmail}</span>. Open
               it and click the link to activate your account. If that address already has an account, the
               email explains how to sign in instead.
             </p>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-ink-2">
               Didn't get it? Check your spam folder. The link expires after 48 hours.
             </p>
-            <SkyButton className="w-full" onClick={resend} disabled={resendBusy}>
+            <button className={authSubmitClass} onClick={resend} disabled={resendBusy}>
               {resendBusy ? "Resending..." : "Resend verification email"}
-            </SkyButton>
-            {resendNote && <p className="text-xs text-slate-600">{resendNote}</p>}
+            </button>
+            {resendNote && <p className="text-xs text-ink-2">{resendNote}</p>}
           </div>
-          <p className="mt-5 text-center text-sm text-slate-600">
-            <Link to="/login" className="font-semibold text-sky-600 hover:text-sky-700 hover:underline">Back to sign in</Link>
+          <p className="mt-5 text-center text-sm text-ink-2">
+            <Link to="/login" className="font-semibold text-accent hover:underline">Back to sign in</Link>
           </p>
         </div>
-      </div>
+      </AuthLayout>
     );
   }
 
   // ── Registration form: two-column split ──
   return (
-    <div className="safe-top flex min-h-dvh w-full bg-white text-slate-900">
-      {/* Left: the form. Top-aligned on phone/tablet so it sits under the logo
-          without a huge gap; vertically centred only on the large two-panel
-          layout, where it shares the screen with the dark panel. */}
-      <div className="relative flex flex-1 flex-col justify-start overflow-y-auto bg-white px-6 py-12 sm:px-16 lg:justify-center lg:px-24">
-        <Link to="/" className="absolute left-6 top-6 sm:left-8 sm:top-8">
-          <Wordmark />
-        </Link>
-
-        <div className="mx-auto mt-10 w-full max-w-sm lg:mt-0">
-          <h1 className="mb-2 text-3xl font-bold tracking-tight text-slate-900">Create your account</h1>
-          <p className="mb-8 text-sm text-slate-500">Start your 14-day free trial. No credit card required.</p>
+    <AuthLayout>
+          <AuthHeading title="Create your account" lead="14-day free trial. No card needed to start." />
 
           {error && <div className="mb-5"><Alert>{error}</Alert></div>}
 
           {/* Permanent identity lock */}
-          <div className="mb-6 flex gap-3 rounded-lg border border-slate-200 bg-slate-50 p-4 shadow-sm">
-            <svg className="mt-0.5 h-5 w-5 flex-none text-slate-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <div className="mb-6 flex gap-3 rounded-[3px] border border-rule bg-paper-2 p-4">
+            <svg className="mt-0.5 h-5 w-5 flex-none text-ink-2" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
               <path d="M7 11V7a5 5 0 0 1 10 0v4" />
             </svg>
-            <div className="text-sm leading-relaxed text-slate-700">
-              <strong className="mb-1 block font-semibold text-slate-900">Permanent identity lock</strong>
+            <div className="text-sm leading-relaxed text-ink-2">
+              <strong className="mb-1 block font-semibold text-ink">Permanent identity lock</strong>
               To keep the logbook tied to one person (EASA AMC1 FCL.050), your{" "}
-              <span className="font-medium text-slate-900">first name</span>,{" "}
-              <span className="font-medium text-slate-900">last name</span> and{" "}
-              <span className="font-medium text-slate-900">date of birth</span> are permanently locked as
+              <span className="font-medium text-ink">first name</span>,{" "}
+              <span className="font-medium text-ink">last name</span> and{" "}
+              <span className="font-medium text-ink">date of birth</span> are permanently locked as
               soon as you log your first flight. Your address and licence number stay editable.
             </div>
           </div>
@@ -182,44 +156,16 @@ export function Register() {
             <Field label="Licence number (optional)" mono value={form.licenseNumber} onChange={set("licenseNumber")} />
 
             <div className="pt-2">
-              <SkyButton type="submit" disabled={busy} className="w-full">
+              <button type="submit" disabled={busy} className={authSubmitClass}>
                 {busy ? "Creating account..." : "Start your free trial"}
-              </SkyButton>
+              </button>
             </div>
           </form>
 
-          <p className="mt-8 text-center text-sm text-slate-600">
+          <p className="mt-8 text-center text-sm text-ink-2">
             Already have an account?{" "}
-            <Link to="/login" className="font-semibold text-sky-600 hover:text-sky-700 hover:underline">Sign in</Link>
+            <Link to="/login" className="font-semibold text-accent hover:underline">Sign in</Link>
           </p>
-        </div>
-      </div>
-
-      {/* Right: dark trust panel */}
-      <div className="relative hidden flex-1 flex-col items-center justify-center overflow-hidden bg-slate-900 p-12 lg:flex">
-        <div className="absolute inset-0 bg-[radial-gradient(#334155_1px,transparent_1px)] opacity-40 [background-size:24px_24px]" aria-hidden="true"></div>
-        <div className="relative z-10 flex h-full w-full max-w-lg flex-col justify-center">
-          <div className="flex flex-1 flex-col justify-center">
-            <h2 className="mb-6 text-4xl font-bold leading-tight tracking-tight text-white lg:text-5xl">
-              Your entire aviation career, secured in one immutable ledger.
-            </h2>
-          </div>
-          <div className="shrink-0 border-t border-slate-800 pt-12">
-            <ul className="space-y-4 text-sm font-medium text-slate-300 lg:text-base">
-              {["EASA AMC1 FCL.050 compliant", "Seamless CSV imports", "Remote digital signatures"].map((t) => (
-                <li key={t} className="flex items-center gap-3">
-                  <span className="flex h-6 w-6 flex-none items-center justify-center rounded-full bg-sky-500/10 text-sky-400">
-                    <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M5 13l4 4L19 7" />
-                    </svg>
-                  </span>
-                  {t}
-                </li>
-              ))}
-            </ul>
-          </div>
-        </div>
-      </div>
-    </div>
+    </AuthLayout>
   );
 }

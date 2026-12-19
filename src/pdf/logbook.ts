@@ -355,13 +355,13 @@ export interface AppendixSignature {
 export function signatureMethodLabel(method: string | null | undefined): string {
   switch (method) {
     case "account_mfa":
-      return "Signed with the signer's personal key (signer account + two-factor code)";
+      return "Signed in Airdeck with the signer's own account and two-factor code";
     case "email_link":
-      return "Platform-attested signature, confirmed via a link sent to the signer's email";
+      return "Signed via a single-use link emailed to the signer";
     case "email_otp":
-      return "Platform-attested signature, signed in person with a code sent to the signer's email";
+      return "Signed in person, confirmed with a code emailed to the signer";
     case "in_person":
-      return "Platform-attested signature, drawn in person on the holder's device";
+      return "Signed in person on the holder's device";
     default:
       return "Signature recorded before signing evidence was captured";
   }
@@ -846,12 +846,13 @@ async function drawSignoffsAppendix(
       if (s.signedPlace) meta.push(`at ${s.signedPlace}`);
       meta.push(`on ${s.signedAt.slice(0, 10)}`);
       if (!s.valid) meta.push("INVALID");
-      if (s.signerVerified) meta.push("VERIFIED SIGNER");
+      if (s.signerVerified) meta.push(s.signerRole === "EXAMINER" ? "VERIFIED EXAMINER" : "VERIFIED INSTRUCTOR");
       p.drawText(meta.join("  -  "), { x: MARGIN + 8, y: y - 12, size: 7.5, font, color: GREY });
       // FOCA 2.4.3/2.4.4: state plainly how the signature was confirmed, and flag anomalies.
-      let how = signatureMethodLabel(s.verificationMethod);
-      if (s.samePartySuspected) how += "  -  CHECK: signed from the holder's network or with the holder's email";
-      p.drawText(how, { x: MARGIN + 8, y: y - 22, size: 6.5, font, color: s.samePartySuspected ? BLACK : GREY });
+      // The same-party anomaly flag stays in the sealed evidence (database) for
+      // disputes and admin review; it is deliberately not printed.
+      const how = signatureMethodLabel(s.verificationMethod);
+      p.drawText(how, { x: MARGIN + 8, y: y - 22, size: 6.5, font, color: GREY });
       y -= 40;
     }
     y -= 6;

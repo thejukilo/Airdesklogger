@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { EntryStatus } from "../components/EntryStatus";
 import { createPortal } from "react-dom";
 import { Link, useNavigate } from "react-router-dom";
 import * as api from "../api";
@@ -58,52 +59,22 @@ function functionInfo(e: api.EntryRow): { label: string; time: string } | null {
   return { label, time: hhmm(time) || "00:00" };
 }
 
-/** Signature state badge: Signed / Sign-off required / Open / Deleted. 4px, no dots. */
-function StatusBadge({ entry }: { entry: api.EntryRow }) {
-  if (entry.voided) {
-    return (
-      <span className="inline-flex items-center rounded-[4px] border border-[#E2E4E9] bg-[#F6F7F9] px-2 py-0.5 font-mono text-[11px] text-[#8A5A00]">
-        Deleted{entry.voided_at ? ` ${entry.voided_at.slice(0, 10)}` : ""}
-      </span>
-    );
-  }
-  if (entry.locked) {
-    return (
-      <span className="inline-flex items-center rounded-[4px] border border-[#BCE3D6] bg-[#EFF8F5] px-2 py-0.5 font-mono text-[11px] text-[#0E7C5B]">
-        Signed
-      </span>
-    );
-  }
-  if (entry.content.columns?.signatureRequired) {
-    return (
-      <span className="inline-flex items-center rounded-[4px] border border-[#F0DFB4] bg-[#FDF8EE] px-2 py-0.5 font-mono text-[11px] text-[#8A5A00]">
-        Sign-off required
-      </span>
-    );
-  }
-  return (
-    <span className="inline-flex items-center rounded-[4px] border border-[#E2E4E9] bg-[#F6F7F9] px-2 py-0.5 font-mono text-[11px] text-[#5F636A]">
-      Open
-    </span>
-  );
-}
-
 /** A full-width select for the mobile filters sheet, with the app's single chevron. */
 function SheetSelect({
   label, value, onChange, options,
 }: { label: string; value: string; onChange: (v: string) => void; options: ReadonlyArray<readonly [string, string]> }) {
   return (
     <label className="block">
-      <span className="mb-1 block font-dmsans text-[13px] font-medium text-[#5F636A]">{label}</span>
+      <span className="mb-1 block text-[13px] font-medium text-ink-2">{label}</span>
       <div className="relative">
         <select
           value={value}
           onChange={(e) => onChange(e.target.value)}
-          className="block w-full appearance-none rounded-[4px] border border-[#E2E4E9] bg-white py-2 pl-2.5 pr-8 font-dmsans text-sm text-[#0C1F3F] outline-none transition focus:border-[#0C1F3F] focus:ring-2 focus:ring-[#0C1F3F]/10"
+          className="block w-full appearance-none rounded-[4px] border border-rule bg-surface py-2 pl-2.5 pr-8 text-sm text-ink outline-none transition focus:border-ink focus:ring-2 focus:ring-ink/10"
         >
           {options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
         </select>
-        <svg viewBox="0 0 20 20" className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#5F636A]" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+        <svg viewBox="0 0 20 20" className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-2" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
           <path d="M6 8l4 4 4-4" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
       </div>
@@ -123,7 +94,7 @@ function Caret({ open }: { open: boolean }) {
       strokeWidth="2.4"
       strokeLinecap="round"
       strokeLinejoin="round"
-      className={`text-[#5F636A] transition-transform ${open ? "rotate-90" : ""}`}
+      className={`text-ink-2 transition-transform ${open ? "rotate-90" : ""}`}
       aria-hidden="true"
     >
       <path d="M9 5l7 7-7 7" />
@@ -170,7 +141,7 @@ function HeadCell({
   align?: "left" | "right";
   className?: string;
 }) {
-  const base = `px-2.5 py-2.5 font-dmsans text-[12px] font-medium text-[#5F636A] ${align === "right" ? "text-right" : "text-left"} ${className}`;
+  const base = `px-2.5 py-2 text-[11px] font-semibold uppercase tracking-[0.04em] text-ink-3 ${align === "right" ? "text-right" : "text-left"} ${className}`;
   if (!thisKey || !onToggle) return <th className={base}>{label}</th>;
   const active = current === thisKey;
   return (
@@ -178,7 +149,7 @@ function HeadCell({
       <button
         type="button"
         onClick={() => onToggle(thisKey)}
-        className={`inline-flex items-center gap-1 ${align === "right" ? "flex-row-reverse" : ""} ${active ? "text-[#0C1F3F]" : "text-[#5F636A] hover:text-[#0C1F3F]"}`}
+        className={`inline-flex items-center gap-1 uppercase tracking-[0.04em] ${align === "right" ? "flex-row-reverse" : ""} ${active ? "text-ink" : "text-ink-3 hover:text-ink"}`}
       >
         <span>{label}</span>
         <span className="text-[9px] leading-none">{active ? (dir === "asc" ? "▲" : "▼") : ""}</span>
@@ -199,13 +170,13 @@ function PageControls({
 }) {
   const first = totalItems === 0 ? 0 : (page - 1) * pageSize + 1;
   const last = Math.min(page * pageSize, totalItems);
-  const btn = "rounded-[4px] border border-[#E2E4E9] bg-white px-2 py-1 text-[#0C1F3F] transition hover:border-[#0C1F3F] disabled:opacity-40 disabled:hover:border-[#E2E4E9]";
+  const btn = "rounded-[4px] border border-rule bg-surface px-2 py-1 text-ink transition hover:border-ink disabled:opacity-40 disabled:hover:border-rule";
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E2E4E9] px-5 py-3 font-dmsans text-[13px]">
-      <div className="flex items-center gap-2 text-[#5F636A]">
+    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-rule px-5 py-3 text-[13px]">
+      <div className="flex items-center gap-2 text-ink-2">
         <span>Rows per page</span>
         <select
-          className="rounded-[4px] border border-[#E2E4E9] bg-white px-2 py-1 text-[#0C1F3F]"
+          className="rounded-[4px] border border-rule bg-surface px-2 py-1 text-ink"
           value={pageSize}
           onChange={(e) => onPageSize(Number(e.target.value))}
         >
@@ -216,8 +187,8 @@ function PageControls({
           <option value={250}>250</option>
         </select>
       </div>
-      <div className="flex items-center gap-3 text-[#0C1F3F]">
-        <span className="tabular-nums text-[#5F636A]">{first}-{last} of {totalItems}</span>
+      <div className="flex items-center gap-3 text-ink">
+        <span className="tabular-nums text-ink-2">{first}-{last} of {totalItems}</span>
         <div className="flex items-center gap-1">
           <button type="button" className={btn} disabled={page <= 1} onClick={() => onPage(1)}>«</button>
           <button type="button" className={btn} disabled={page <= 1} onClick={() => onPage(page - 1)}>‹</button>
@@ -231,7 +202,7 @@ function PageControls({
 }
 
 const SECONDARY_BTN =
-  "inline-flex h-9 items-center rounded-[4px] border border-[#E2E4E9] bg-white px-3.5 font-dmsans text-[13px] font-medium text-[#0C1F3F] transition hover:border-[#0C1F3F] disabled:opacity-50 disabled:hover:border-[#E2E4E9]";
+  "inline-flex h-9 items-center rounded-[4px] border border-rule bg-surface px-3.5 text-[13px] font-medium text-ink transition hover:border-ink disabled:opacity-50 disabled:hover:border-rule";
 
 export function Logbook() {
   const { user } = useAuth();
@@ -423,10 +394,10 @@ export function Logbook() {
       {/* Header: title + inline totals on the left, secondary actions on the right. */}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="font-archivo text-2xl font-bold tracking-[-0.02em] text-[#0C1F3F]">Logbook</h1>
-          <p className="mt-1 font-mono text-[12px] text-[#5F636A]">
+          <h1 className="text-2xl font-medium tracking-[-0.02em] text-ink">Logbook</h1>
+          <p className="mt-1 text-[13px] tabular-nums text-ink-2">
             {hhmm(totalMinutes) || "0:00"} total
-            <span className="px-1.5 text-[#C8CCD4]">·</span>
+            <span className="px-1.5 text-line-strong">·</span>
             {totalLandings} {totalLandings === 1 ? "landing" : "landings"}
           </p>
         </div>
@@ -442,15 +413,15 @@ export function Logbook() {
 
       {/* Desktop unified filter & control strip. */}
       {entries.length > 0 && (
-        <div className="mt-5 hidden rounded-[4px] border border-[#E2E4E9] bg-white px-4 py-3 lg:block">
+        <div className="mt-5 hidden rounded-[4px] border border-rule bg-surface px-4 py-3 lg:block">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex flex-wrap items-center gap-4">
               <label className="inline-flex items-center gap-2">
-                <span className="font-dmsans text-[13px] font-medium text-[#5F636A]">Category</span>
+                <span className="text-[13px] font-medium text-ink-2">Category</span>
                 <select
                   value={categoryFilter}
                   onChange={(e) => setCategoryFilter(e.target.value)}
-                  className="h-8 rounded-[4px] border border-[#E2E4E9] bg-white px-2 font-dmsans text-[13px] text-[#0C1F3F] outline-none focus:border-[#0C1F3F]"
+                  className="h-8 rounded-[4px] border border-rule bg-surface px-2 text-[13px] text-ink outline-none focus:border-ink"
                 >
                   <option value="">All ({entries.length})</option>
                   <option value="AEROPLANE">Aeroplane</option>
@@ -461,21 +432,21 @@ export function Logbook() {
                 </select>
               </label>
               <label className="inline-flex items-center gap-2">
-                <span className="font-dmsans text-[13px] font-medium text-[#5F636A]">Source</span>
+                <span className="text-[13px] font-medium text-ink-2">Source</span>
                 <select
                   value={sourceFilter}
                   onChange={(e) => setSourceFilter(e.target.value as "" | "IMPORTED" | "MANUAL")}
-                  className="h-8 rounded-[4px] border border-[#E2E4E9] bg-white px-2 font-dmsans text-[13px] text-[#0C1F3F] outline-none focus:border-[#0C1F3F]"
+                  className="h-8 rounded-[4px] border border-rule bg-surface px-2 text-[13px] text-ink outline-none focus:border-ink"
                 >
                   <option value="">Any</option>
                   <option value="MANUAL">Logged in app</option>
                   <option value="IMPORTED">Imported</option>
                 </select>
               </label>
-              <label className="inline-flex cursor-pointer items-center gap-2 font-dmsans text-[13px] text-[#5F636A]">
+              <label className="inline-flex cursor-pointer items-center gap-2 text-[13px] text-ink-2">
                 <input
                   type="checkbox"
-                  className="h-[15px] w-[15px] rounded-[4px] border border-[#C8CCD4] accent-[#0C1F3F]"
+                  className="h-[15px] w-[15px] rounded-[4px] border border-line-strong accent-ink"
                   checked={showDeleted}
                   onChange={(e) => setShowDeleted(e.target.checked)}
                 />
@@ -486,14 +457,14 @@ export function Logbook() {
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search route, registration, remarks..."
-                className="h-8 min-w-[210px] rounded-[4px] border border-[#E2E4E9] bg-white px-2.5 font-dmsans text-[13px] text-[#0C1F3F] outline-none placeholder:text-[#9AA0A8] focus:border-[#0C1F3F]"
+                className="h-8 min-w-[210px] rounded-[4px] border border-rule bg-surface px-2.5 text-[13px] text-ink outline-none placeholder:text-ink-3 focus:border-ink"
               />
             </div>
             <div className="flex items-center gap-4">
               <button
                 type="button"
                 onClick={() => setAdvancedOpen((v) => !v)}
-                className="font-dmsans text-[13px] font-medium text-[#0066CC] hover:underline"
+                className="text-[13px] font-medium text-accent hover:underline"
               >
                 {advancedOpen ? "Hide filters" : "Advanced"}
                 {nActiveFilters > 0 ? ` (${nActiveFilters})` : ""}
@@ -501,19 +472,19 @@ export function Logbook() {
               <button
                 type="button"
                 onClick={toggleExpandAll}
-                className="font-dmsans text-[13px] font-medium text-[#0066CC] hover:underline"
+                className="text-[13px] font-medium text-accent hover:underline"
               >
                 {expanded.size > 0 ? "Collapse all" : "Expand all"}
               </button>
             </div>
           </div>
           {advancedOpen && (
-            <div className="mt-3 border-t border-[#E2E4E9] pt-3">
+            <div className="mt-3 border-t border-rule pt-3">
               <FilterBar spec={filter} onChange={setFilter} activeCount={nActiveFilters} />
             </div>
           )}
           {filteredEntries.length !== entries.length && (
-            <p className="mt-2 font-dmsans text-[12px] text-[#5F636A]">
+            <p className="mt-2 text-[12px] text-ink-2">
               Showing <span className="tabular-nums">{filteredEntries.length}</span> of <span className="tabular-nums">{entries.length}</span>
             </p>
           )}
@@ -526,34 +497,34 @@ export function Logbook() {
           <button
             type="button"
             onClick={() => setFiltersOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-[4px] border border-[#E2E4E9] bg-white px-3 py-1.5 font-dmsans text-[13px] font-medium text-[#0C1F3F] hover:border-[#0C1F3F]"
+            className="inline-flex items-center gap-1.5 rounded-[4px] border border-rule bg-surface px-3 py-1.5 text-[13px] font-medium text-ink hover:border-ink"
           >
             <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 5h18l-7 8v5l-4 2v-7z" /></svg>
             Filters
             {activeFilterTotal > 0 && (
-              <span className="inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-[4px] bg-[#0C1F3F] px-1 text-[11px] font-semibold text-white">
+              <span className="inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-[4px] bg-ink px-1 text-[11px] font-semibold text-white">
                 {activeFilterTotal}
               </span>
             )}
           </button>
           {selectMode ? (
-            <button type="button" onClick={exitSelectMode} className="font-dmsans text-[13px] font-medium text-[#5F636A] hover:text-[#0C1F3F]">Cancel</button>
+            <button type="button" onClick={exitSelectMode} className="text-[13px] font-medium text-ink-2 hover:text-ink">Cancel</button>
           ) : (
-            <button type="button" onClick={() => setSelectMode(true)} className="font-dmsans text-[13px] font-medium text-[#0066CC] hover:underline">Select</button>
+            <button type="button" onClick={() => setSelectMode(true)} className="text-[13px] font-medium text-accent hover:underline">Select</button>
           )}
         </div>
       )}
 
       {/* Desktop selection action bar. */}
       {selected.size > 0 && (
-        <div className="mt-4 hidden items-center justify-between rounded-[4px] border border-[#E2E4E9] bg-[#F6F7F9] px-4 py-2.5 lg:flex">
-          <span className="font-dmsans text-[13px] font-medium text-[#0C1F3F]">{selected.size} {selected.size === 1 ? "entry" : "entries"} selected</span>
+        <div className="mt-4 hidden items-center justify-between rounded-[4px] border border-rule bg-paper px-4 py-2.5 lg:flex">
+          <span className="text-[13px] font-medium text-ink">{selected.size} {selected.size === 1 ? "entry" : "entries"} selected</span>
           <div className="flex gap-2.5">
             <button type="button" className={SECONDARY_BTN} onClick={clearSelection}>Clear</button>
             <button
               type="button"
               onClick={() => setRequestOpen(true)}
-              className="inline-flex h-9 items-center rounded-[4px] bg-[#0066CC] px-3.5 font-dmsans text-[13px] font-semibold text-white transition hover:bg-[#0052A3]"
+              className="inline-flex h-9 items-center rounded-[4px] bg-ink px-3.5 text-[13px] font-semibold text-white transition hover:bg-slate-800"
             >
               Request sign-off
             </button>
@@ -576,37 +547,37 @@ export function Logbook() {
       {filtersOpen && createPortal(
         <div className="fixed inset-0 z-40 flex items-end justify-center sm:items-center" role="dialog" aria-modal="true" aria-label="Filters">
           <button type="button" aria-label="Close" onClick={() => setFiltersOpen(false)} className="absolute inset-0 bg-slate-900/40" />
-          <div className="relative z-10 flex max-h-[85vh] w-full flex-col overflow-hidden rounded-t-2xl bg-white shadow-xl sm:max-w-md sm:rounded-[4px]">
-            <div className="flex items-center justify-between border-b border-[#E2E4E9] px-4 py-3">
-              <span className="font-dmsans text-sm font-semibold text-[#0C1F3F]">Filters</span>
-              <button type="button" onClick={() => setFiltersOpen(false)} aria-label="Close" className="rounded p-1 text-[#5F636A] hover:bg-slate-100">
+          <div className="relative z-10 flex max-h-[85vh] w-full flex-col overflow-hidden rounded-t-2xl bg-surface shadow-xl sm:max-w-md sm:rounded-[4px]">
+            <div className="flex items-center justify-between border-b border-rule px-4 py-3">
+              <span className="text-sm font-semibold text-ink">Filters</span>
+              <button type="button" onClick={() => setFiltersOpen(false)} aria-label="Close" className="rounded p-1 text-ink-2 hover:bg-slate-100">
                 <svg viewBox="0 0 20 20" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M6 6l8 8M14 6l-8 8" strokeLinecap="round" /></svg>
               </button>
             </div>
             <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4">
               <label className="block">
-                <span className="mb-1 block font-dmsans text-[13px] font-medium text-[#5F636A]">Search</span>
+                <span className="mb-1 block text-[13px] font-medium text-ink-2">Search</span>
                 <input
                   type="search"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder="Search route, registration, remarks..."
-                  className="block w-full rounded-[4px] border border-[#E2E4E9] bg-white px-2.5 py-2 font-dmsans text-sm text-[#0C1F3F] outline-none placeholder:text-[#9AA0A8] focus:border-[#0C1F3F]"
+                  className="block w-full rounded-[4px] border border-rule bg-surface px-2.5 py-2 text-sm text-ink outline-none placeholder:text-ink-3 focus:border-ink"
                 />
               </label>
               <SheetSelect label="Category" value={categoryFilter} onChange={setCategoryFilter} options={[["", `All (${entries.length})`], ["AEROPLANE", "Aeroplane"], ["HELICOPTER", "Helicopter"], ["SAILPLANE", "Sailplane"], ["BALLOON", "Balloon"], ["FSTD", "Synthetic (FSTD)"]]} />
               <SheetSelect label="Source" value={sourceFilter} onChange={(v) => setSourceFilter(v as "" | "IMPORTED" | "MANUAL")} options={[["", "Any"], ["MANUAL", "Logged in app"], ["IMPORTED", "Imported"]]} />
-              <label className="flex items-center gap-2 font-dmsans text-sm text-[#0C1F3F]">
-                <input type="checkbox" className="h-[15px] w-[15px] rounded-[4px] border border-[#C8CCD4] accent-[#0C1F3F]" checked={showDeleted} onChange={(e) => setShowDeleted(e.target.checked)} />
+              <label className="flex items-center gap-2 text-sm text-ink">
+                <input type="checkbox" className="h-[15px] w-[15px] rounded-[4px] border border-line-strong accent-ink" checked={showDeleted} onChange={(e) => setShowDeleted(e.target.checked)} />
                 Show deleted
               </label>
               <div>
-                <div className="mb-2 font-dmsans text-[12px] font-semibold text-[#0C1F3F]">Advanced</div>
+                <div className="mb-2 text-[12px] font-semibold text-ink">Advanced</div>
                 <FilterBar spec={filter} onChange={setFilter} activeCount={nActiveFilters} />
               </div>
             </div>
-            <div className="border-t border-[#E2E4E9] px-4 py-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)]">
-              <button type="button" onClick={() => setFiltersOpen(false)} className="w-full rounded-[4px] bg-[#0066CC] px-4 py-2.5 font-dmsans text-sm font-semibold text-white transition hover:bg-[#0052A3]">Done</button>
+            <div className="border-t border-rule px-4 py-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)]">
+              <button type="button" onClick={() => setFiltersOpen(false)} className="w-full rounded-[4px] bg-ink px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800">Done</button>
             </div>
           </div>
         </div>,
@@ -616,22 +587,22 @@ export function Logbook() {
       <div ref={listRef} className="scroll-mt-4" />
 
       {/* Desktop table (fit-to-width, zero horizontal scroll). */}
-      <div className="mt-4 hidden overflow-hidden rounded-[4px] border border-[#E2E4E9] bg-white lg:block">
+      <div className="mt-4 hidden overflow-hidden rounded-[4px] border border-rule bg-surface lg:block">
         {loading ? (
-          <p className="px-5 py-4 font-dmsans text-sm text-[#5F636A]">Loading...</p>
+          <p className="px-5 py-4 text-sm text-ink-2">Loading...</p>
         ) : entries.length === 0 ? (
-          <p className="px-5 py-4 font-dmsans text-sm text-[#5F636A]">No entries yet. Record your first flight.</p>
+          <p className="px-5 py-4 text-sm text-ink-2">No entries yet. Record your first flight.</p>
         ) : (
           <>
             <table className="w-full table-fixed border-collapse">
               {COLS}
               <thead>
-                <tr className="border-b border-[#E2E4E9] bg-[#FAFAFB]">
+                <tr className="border-b border-rule bg-paper-2">
                   <th className="px-2.5 py-2.5 pl-5">
                     <input
                       type="checkbox"
                       aria-label="Select all unlocked entries"
-                      className="h-[15px] w-[15px] rounded-[4px] border border-[#C8CCD4] accent-[#0C1F3F]"
+                      className="h-[15px] w-[15px] rounded-[4px] border border-line-strong accent-ink"
                       checked={
                         filteredEntries.filter((e) => !e.locked && !e.voided).length > 0 &&
                         filteredEntries.filter((e) => !e.locked && !e.voided).every((e) => selected.has(e.id))
@@ -654,7 +625,7 @@ export function Logbook() {
               </thead>
               <tbody>
                 {filteredEntries.length === 0 && (
-                  <tr><td colSpan={9} className="px-5 py-6 text-center font-dmsans text-sm text-[#9AA0A8]">No entries match this filter.</td></tr>
+                  <tr><td colSpan={9} className="px-5 py-6 text-center text-sm text-ink-3">No entries match this filter.</td></tr>
                 )}
                 {pageEntries.map((e) => {
                   const c = e.content.columns;
@@ -663,14 +634,14 @@ export function Logbook() {
                   const isVoided = Boolean(e.voided);
                   const fn = functionInfo(e);
                   const ldg = (c?.dayLandings ?? 0) + (c?.nightLandings ?? 0);
-                  const muted = isVoided ? "text-[#9AA0A8] line-through" : "";
+                  const muted = isVoided ? "text-ink-3 line-through" : "";
                   const reg = fstd ? `FSTD ${fstd.deviceType ?? ""}`.trim() : e.content.aircraft?.registration ?? "";
                   const type = fstd ? fstd.qualificationNumber ?? "" : e.content.aircraft?.makeModelVariant ?? "";
                   const route = fstd ? "Simulator" : `${c?.departurePlace ?? ""} → ${c?.arrivalPlace ?? ""}`;
                   return (
                     <Fragment key={e.id}>
                       <tr
-                        className="cursor-pointer border-b border-[#E2E4E9] last:border-0 hover:bg-[#F9FAFB]"
+                        className="cursor-pointer border-b border-rule last:border-0 hover:bg-paper"
                         onClick={() => toggleExpanded(e.id)}
                         aria-expanded={open}
                       >
@@ -679,7 +650,7 @@ export function Logbook() {
                             <input
                               type="checkbox"
                               aria-label={`Select entry ${c?.date ?? ""}`}
-                              className="h-[15px] w-[15px] flex-none rounded-[4px] border border-[#C8CCD4] accent-[#0C1F3F] disabled:opacity-40"
+                              className="h-[15px] w-[15px] flex-none rounded-[4px] border border-line-strong accent-ink disabled:opacity-40"
                               checked={selected.has(e.id)}
                               disabled={e.locked || isVoided}
                               onChange={() => toggleSelected(e.id)}
@@ -689,17 +660,17 @@ export function Logbook() {
                             </button>
                           </div>
                         </td>
-                        <td className={`px-2.5 py-3.5 font-mono text-[13px] ${isVoided ? "text-[#9AA0A8] line-through" : "text-[#0C1F3F]"}`}>{c?.date}</td>
+                        <td className={`px-2.5 py-3.5 text-[13px] tabular-nums ${isVoided ? "text-ink-3 line-through" : "text-ink"}`}>{c?.date}</td>
                         <td className="truncate px-2.5 py-3.5">
-                          <span className={`font-mono text-[13px] font-semibold ${isVoided ? "text-[#9AA0A8] line-through" : "text-[#0C1F3F]"}`}>{reg}</span>
-                          {type && <span className={`ml-1.5 font-mono text-[13px] ${isVoided ? "text-[#9AA0A8]" : "text-[#5F636A]"}`}>{type}</span>}
+                          <span className={`font-mono text-[13px] ${isVoided ? "text-ink-3 line-through" : "text-ink"}`}>{reg}</span>
+                          {type && <span className={`ml-1.5 text-[12px] ${isVoided ? "text-ink-3" : "text-ink-2"}`}>{type}</span>}
                         </td>
-                        <td className={`truncate px-2.5 py-3.5 font-mono text-[13px] font-semibold ${isVoided ? "text-[#9AA0A8] line-through" : "text-[#0C1F3F]"}`}>{route}</td>
-                        <td className={`px-2.5 py-3.5 font-mono text-[12px] ${muted || "text-[#5F636A]"}`}>{blockUtc(c)}</td>
-                        <td className={`px-2.5 py-3.5 text-right font-mono text-[13px] font-semibold tabular-nums ${isVoided ? "text-[#9AA0A8] line-through" : "text-[#0C1F3F]"}`}>{fstd ? hhmm(fstd.totalMinutes) : hhmm(c?.total)}</td>
-                        <td className={`px-2.5 py-3.5 font-mono text-[12px] ${muted || "text-[#0C1F3F]"}`}>{fn ? `${fn.label} · ${fn.time}` : ""}</td>
-                        <td className={`px-2.5 py-3.5 text-right font-mono text-[13px] tabular-nums ${muted || "text-[#0C1F3F]"}`}>{ldg || ""}</td>
-                        <td className="whitespace-nowrap px-2.5 py-3.5 pr-5 text-right"><StatusBadge entry={e} /></td>
+                        <td className={`truncate px-2.5 py-3.5 font-mono text-[13px] ${isVoided ? "text-ink-3 line-through" : "text-ink"}`}>{route}</td>
+                        <td className={`px-2.5 py-3.5 text-[13px] tabular-nums ${muted || "text-ink-2"}`}>{blockUtc(c)}</td>
+                        <td className={`px-2.5 py-3.5 text-right text-[13px] tabular-nums ${isVoided ? "text-ink-3 line-through" : "text-ink"}`}>{fstd ? hhmm(fstd.totalMinutes) : hhmm(c?.total)}</td>
+                        <td className={`px-2.5 py-3.5 text-[13px] tabular-nums ${muted || "text-ink"}`}>{fn ? `${fn.label} · ${fn.time}` : ""}</td>
+                        <td className={`px-2.5 py-3.5 text-right text-[13px] tabular-nums ${muted || "text-ink"}`}>{ldg || ""}</td>
+                        <td className="whitespace-nowrap px-2.5 py-3.5 pr-5 text-right"><EntryStatus entry={e} /></td>
                       </tr>
                       {open && (
                         <tr>
@@ -731,7 +702,7 @@ export function Logbook() {
       {!loading && entries.length > 0 && (
         <div className="mt-4 lg:hidden">
           {filteredEntries.length === 0 ? (
-            <p className="rounded-[4px] border border-[#E2E4E9] bg-white px-4 py-4 font-dmsans text-sm text-[#9AA0A8]">No entries match this filter.</p>
+            <p className="rounded-[4px] border border-rule bg-surface px-4 py-4 text-sm text-ink-3">No entries match this filter.</p>
           ) : (
             <>
               <ul className="space-y-2.5">
@@ -748,43 +719,42 @@ export function Logbook() {
                   const fn = functionInfo(e);
                   const block = blockUtc(c);
                   return (
-                    <li key={e.id} className={`overflow-hidden rounded-[4px] border bg-white ${isSelected ? "border-[#0C1F3F]" : "border-[#E2E4E9]"} ${isVoided ? "opacity-70" : ""}`}>
+                    <li key={e.id} className={`overflow-hidden rounded-[4px] border bg-surface ${isSelected ? "border-ink" : "border-rule"} ${isVoided ? "opacity-70" : ""}`}>
                       <button
                         type="button"
                         onClick={() => { if (selectMode) { if (selectable) toggleSelected(e.id); } else toggleExpanded(e.id); }}
                         aria-expanded={!selectMode && open}
-                        className="flex w-full items-start gap-3 px-4 py-3 text-left outline-none transition active:bg-[#F6F7F9]"
+                        className="flex w-full items-start gap-3 px-4 py-3 text-left outline-none transition active:bg-paper"
                       >
                         {selectMode && (
-                          <span className={`mt-0.5 flex h-[18px] w-[18px] flex-none items-center justify-center rounded-[4px] border ${isSelected ? "border-[#0C1F3F] bg-[#0C1F3F] text-white" : "border-[#C8CCD4] bg-white"} ${selectable ? "" : "opacity-40"}`}>
+                          <span className={`mt-0.5 flex h-[18px] w-[18px] flex-none items-center justify-center rounded-[4px] border ${isSelected ? "border-ink bg-ink text-white" : "border-line-strong bg-surface"} ${selectable ? "" : "opacity-40"}`}>
                             {isSelected && (
                               <svg viewBox="0 0 20 20" className="h-3 w-3" fill="none" stroke="currentColor" strokeWidth="2.6" aria-hidden="true"><path d="M5 10l3 3 7-7" strokeLinecap="round" strokeLinejoin="round" /></svg>
                             )}
                           </span>
                         )}
-                        <span className={`min-w-0 flex-1 ${isVoided ? "line-through decoration-[#C8CCD4]" : ""}`}>
+                        <span className={`min-w-0 flex-1 ${isVoided ? "line-through decoration-line-strong" : ""}`}>
                           {/* Line 1: date · aircraft · route + total */}
                           <span className="flex items-baseline justify-between gap-3">
-                            <span className="min-w-0 truncate font-mono text-[13px] font-semibold text-[#0C1F3F]">
-                              <span className="text-[#5F636A]">{c?.date}</span>
-                              {aircraft && <span className="px-1 text-[#C8CCD4]">·</span>}
-                              {aircraft && <span className="text-[#5F636A]">{aircraft}</span>}
-                              <span className="px-1 text-[#C8CCD4]">·</span>
-                              <span>{route}</span>
+                            <span className="min-w-0 truncate text-[13px] text-ink">
+                              <span className="font-mono font-semibold">{route}</span>
+                              {aircraft && <span className="px-1 text-line-strong">·</span>}
+                              {aircraft && <span className="font-mono text-ink-2">{aircraft}</span>}
                             </span>
-                            <span className="flex-none font-mono text-[13px] font-semibold tabular-nums text-[#0C1F3F]">{total}</span>
+                            <span className="flex-none text-[14px] font-semibold tabular-nums text-ink">{total}</span>
                           </span>
                           {/* Line 2: block · function · status */}
-                          <span className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[12px] text-[#5F636A]">
-                            {block && <span className="tabular-nums">{block}</span>}
-                            {fn && <><span aria-hidden="true" className="text-[#C8CCD4]">·</span><span>{fn.label} · {fn.time}</span></>}
-                            <span className="ml-auto"><StatusBadge entry={e} /></span>
+                          <span className="mt-1.5 flex items-center gap-x-2 whitespace-nowrap text-[12px] tabular-nums text-ink-2">
+                            <span>{c?.date}</span>
+                            {block && <><span aria-hidden="true" className="text-line-strong">·</span><span>{block}</span></>}
+                            {fn && <><span aria-hidden="true" className="text-line-strong">·</span><span>{fn.label}</span></>}
+                            <span className="ml-auto"><EntryStatus entry={e} /></span>
                           </span>
                         </span>
                         {!selectMode && <span className="mt-0.5 flex-none"><Caret open={open} /></span>}
                       </button>
                       {open && !selectMode && (
-                        <div className="border-t border-[#E2E4E9]">
+                        <div className="border-t border-rule">
                           <EntryDetailPanel entry={e} onEdit={() => navigate(`/entry/${e.id}`)} onSignoff={() => requestSignoff(e.id)} compact />
                         </div>
                       )}
@@ -794,10 +764,10 @@ export function Logbook() {
               </ul>
 
               {totalPages > 1 && (
-                <div className="mt-4 flex items-center justify-center gap-4 font-dmsans text-sm">
-                  <button type="button" disabled={page <= 1} onClick={() => setPage(page - 1)} className="rounded-[4px] border border-[#E2E4E9] bg-white px-3 py-1.5 font-medium text-[#0C1F3F] disabled:opacity-40">‹ Prev</button>
-                  <span className="tabular-nums text-[#5F636A]">Page {page} of {totalPages}</span>
-                  <button type="button" disabled={page >= totalPages} onClick={() => setPage(page + 1)} className="rounded-[4px] border border-[#E2E4E9] bg-white px-3 py-1.5 font-medium text-[#0C1F3F] disabled:opacity-40">Next ›</button>
+                <div className="mt-4 flex items-center justify-center gap-4 text-sm">
+                  <button type="button" disabled={page <= 1} onClick={() => setPage(page - 1)} className="rounded-[4px] border border-rule bg-surface px-3 py-1.5 font-medium text-ink disabled:opacity-40">‹ Prev</button>
+                  <span className="tabular-nums text-ink-2">Page {page} of {totalPages}</span>
+                  <button type="button" disabled={page >= totalPages} onClick={() => setPage(page + 1)} className="rounded-[4px] border border-rule bg-surface px-3 py-1.5 font-medium text-ink disabled:opacity-40">Next ›</button>
                 </div>
               )}
 
@@ -809,15 +779,15 @@ export function Logbook() {
 
       {/* Sticky batch sign-off bar (mobile select mode). */}
       {selectMode && createPortal(
-        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-[#E2E4E9] bg-white/95 px-4 pt-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] backdrop-blur lg:hidden">
+        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-rule bg-white/95 px-4 pt-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] backdrop-blur lg:hidden">
           {selected.size === 0 && (
-            <p className="mb-2 text-center font-dmsans text-xs text-[#5F636A]">Pick the flights one signer should countersign together.</p>
+            <p className="mb-2 text-center text-xs text-ink-2">Pick the flights one signer should countersign together.</p>
           )}
           <button
             type="button"
             disabled={selected.size === 0}
             onClick={() => setRequestOpen(true)}
-            className="w-full rounded-[4px] bg-[#0066CC] px-4 py-2.5 font-dmsans text-sm font-semibold text-white transition hover:bg-[#0052A3] disabled:opacity-50"
+            className="w-full rounded-[4px] bg-ink px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:opacity-50"
           >
             Request sign-off ({selected.size})
           </button>
@@ -826,9 +796,9 @@ export function Logbook() {
       )}
 
       {isSigner && (
-        <div className="mt-4 rounded-[4px] border border-[#E2E4E9] bg-white px-5 py-4">
-          <h2 className="font-dmsans text-sm font-semibold text-[#0C1F3F]">Open an entry to sign</h2>
-          <p className="mb-3 mt-1 font-dmsans text-[13px] text-[#5F636A]">
+        <div className="mt-4 rounded-[4px] border border-rule bg-surface px-5 py-4">
+          <h2 className="text-sm font-semibold text-ink">Open an entry to sign</h2>
+          <p className="mb-3 mt-1 text-[13px] text-ink-2">
             Paste the entry ID a pilot shared with you to review and countersign it.
           </p>
           <form
@@ -888,10 +858,10 @@ function EntryDetailPanel({
   const dualCo = hhmm(c?.dual) || hhmm(c?.coPilot) || "00:00";
 
   return (
-    <div className={`grid grid-cols-1 gap-8 border-y border-[#E2E4E9] bg-[#FAFAFB] px-6 py-5 ${compact ? "" : "md:grid-cols-3"}`}>
+    <div className={`grid grid-cols-1 gap-8 border-y border-rule bg-paper-2 px-6 py-5 ${compact ? "" : "md:grid-cols-3"}`}>
       {/* Column 1: time breakdown */}
       <div>
-        <h3 className="mb-2 font-dmsans text-[12px] font-semibold text-[#0C1F3F]">Time breakdown</h3>
+        <h3 className="mb-2 text-[12px] font-semibold text-ink">Time breakdown</h3>
         <div>
           {fstd ? (
             <>
@@ -920,7 +890,7 @@ function EntryDetailPanel({
 
       {/* Column 2: classification & crew */}
       <div>
-        <h3 className="mb-2 font-dmsans text-[12px] font-semibold text-[#0C1F3F]">Classification &amp; crew</h3>
+        <h3 className="mb-2 text-[12px] font-semibold text-ink">Classification &amp; crew</h3>
         <div>
           {entry.content.function?.primary && (
             <KV label="Pilot function" value={FUNCTION_LABELS[entry.content.function.primary] ?? entry.content.function.primary} />
@@ -938,7 +908,7 @@ function EntryDetailPanel({
         {c?.attributes && c.attributes.length > 0 && (
           <div className="mt-2.5 flex flex-wrap gap-1.5">
             {c.attributes.map((a) => (
-              <span key={a} className="inline-flex items-center rounded-[4px] border border-[#E2E4E9] bg-white px-2 py-0.5 font-mono text-[11px] text-[#5F636A]">
+              <span key={a} className="inline-flex items-center rounded-[3px] border border-rule bg-surface px-1.5 py-px text-[11px] text-ink-2">
                 {ATTRIBUTE_LABELS[a] ?? a}{attributeChipSuffix(a, c)}
               </span>
             ))}
@@ -948,36 +918,36 @@ function EntryDetailPanel({
 
       {/* Column 3: remarks & sign-off */}
       <div>
-        <h3 className="mb-2 font-dmsans text-[12px] font-semibold text-[#0C1F3F]">Remarks &amp; sign-off</h3>
+        <h3 className="mb-2 text-[12px] font-semibold text-ink">Remarks &amp; sign-off</h3>
         {entry.content.remarks ? (
-          <p className="font-dmsans text-[13px] text-[#5F636A]">{entry.content.remarks}</p>
+          <p className="text-[13px] text-ink-2">{entry.content.remarks}</p>
         ) : (
-          <p className="font-dmsans text-[13px] text-[#9AA0A8]">No remarks.</p>
+          <p className="text-[13px] text-ink-3">No remarks.</p>
         )}
         {entry.locked ? (
-          <p className="mt-2 font-dmsans text-[12px] text-[#5F636A]">Countersigned. Open the full page for signer details.</p>
+          <p className="mt-2 text-[12px] text-ink-2">Countersigned. Open the full page for signer details.</p>
         ) : c?.signatureRequired ? (
-          <div className="mt-2.5 rounded-[4px] border border-[#F0DFB4] bg-[#FDF8EE] px-3 py-2.5">
-            <p className="whitespace-normal font-dmsans text-[12px] text-[#8A5A00]">
+          <div className="mt-2.5 rounded-[4px] border border-amber-200 bg-amber-50 px-3 py-2.5">
+            <p className="whitespace-normal text-[12px] text-amber-600">
               Requires instructor or examiner sign-off before flight time can be credited.
             </p>
           </div>
         ) : (
-          <p className="mt-2 font-dmsans text-[12px] text-[#5F636A]">No sign-off recorded.</p>
+          <p className="mt-2 text-[12px] text-ink-2">No sign-off recorded.</p>
         )}
         <div className="mt-3 flex flex-wrap items-center gap-2.5">
           {!entry.locked && !entry.voided && (
             <button
               type="button"
               onClick={(ev) => { ev.stopPropagation(); onSignoff(); }}
-              className="inline-flex h-8 items-center rounded-[4px] border border-[#E2E4E9] bg-white px-3 font-dmsans text-[12px] font-medium text-[#0C1F3F] transition hover:border-[#0C1F3F]"
+              className="inline-flex h-8 items-center rounded-[4px] border border-rule bg-surface px-3 text-[12px] font-medium text-ink transition hover:border-ink"
             >
               Sign off entry
             </button>
           )}
           <Link
             to={`/entry/${entry.id}`}
-            className="inline-flex h-8 items-center rounded-[4px] border border-[#E2E4E9] bg-white px-3 font-dmsans text-[12px] font-medium text-[#0C1F3F] transition hover:border-[#0C1F3F]"
+            className="inline-flex h-8 items-center rounded-[4px] border border-rule bg-surface px-3 text-[12px] font-medium text-ink transition hover:border-ink"
           >
             Open full page
           </Link>
@@ -985,7 +955,7 @@ function EntryDetailPanel({
             <button
               type="button"
               onClick={(ev) => { ev.stopPropagation(); onEdit(); }}
-              className="inline-flex h-8 items-center rounded-[4px] border border-[#E2E4E9] bg-white px-3 font-dmsans text-[12px] font-medium text-[#0C1F3F] transition hover:border-[#0C1F3F]"
+              className="inline-flex h-8 items-center rounded-[4px] border border-rule bg-surface px-3 text-[12px] font-medium text-ink transition hover:border-ink"
             >
               Edit
             </button>
@@ -999,9 +969,9 @@ function EntryDetailPanel({
 /** One key/value line in the expanded drawer. */
 function KV({ label, value }: { label: ReactNode; value: ReactNode }) {
   return (
-    <div className="flex items-baseline justify-between gap-4 border-b border-[#ECEEF2] py-1.5 last:border-0">
-      <span className="font-dmsans text-[13px] text-[#5F636A]">{label}</span>
-      <span className="text-right font-mono text-[13px] tabular-nums text-[#0C1F3F]">{value}</span>
+    <div className="flex items-baseline justify-between gap-4 border-b border-rule-light py-1.5 last:border-0">
+      <span className="text-[13px] text-ink-2">{label}</span>
+      <span className="text-right text-[13px] tabular-nums text-ink">{value}</span>
     </div>
   );
 }
@@ -1019,12 +989,12 @@ function BulkSignoffDialog({
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center bg-slate-900/40 p-4" onClick={onClose}>
       <div
-        className="w-full max-w-md rounded-[4px] border border-[#E2E4E9] bg-white p-5 shadow-xl"
+        className="w-full max-w-md rounded-[4px] border border-rule bg-surface p-5 shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="space-y-3">
-          <h2 className="font-dmsans text-base font-semibold text-[#0C1F3F]">Request sign-off</h2>
-          <p className="text-sm text-[#5F636A]">
+          <h2 className="text-base font-semibold text-ink">Request sign-off</h2>
+          <p className="text-sm text-ink-2">
             One signer will countersign {entryIds.length} {entryIds.length === 1 ? "entry" : "entries"} with a single
             signature: by a link sent to their email, or in person on this device.
           </p>

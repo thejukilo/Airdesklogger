@@ -33,8 +33,8 @@ export function EntryContentSummary({ content }: { content: EntryContent }) {
   return (
     <div className="space-y-3 text-sm">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <span className="font-semibold">{cols?.date ?? ""}</span>
-        <span className="text-slate-500">
+        <span className="font-semibold tabular-nums">{cols?.date ?? ""}</span>
+        <span className="text-ink-2">
           {cols?.fstd
             ? `FSTD ${cols.fstd.deviceType} (${cols.fstd.qualificationNumber})`
             : `${c.aircraft?.makeModelVariant ?? ""}${c.aircraft?.registration ? ` (${c.aircraft.registration})` : ""}`}
@@ -43,8 +43,8 @@ export function EntryContentSummary({ content }: { content: EntryContent }) {
       <dl className="grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-3">
         <Item label="Category" value={CATEGORY_LABELS[cols?.category ?? ""] ?? cols?.category} />
         <Item label="Name PIC" value={c.picName} />
-        <Item label="From" value={cols?.departurePlaceName ? `${cols.departurePlace} (${cols.departurePlaceName})` : cols?.departurePlace} />
-        <Item label="To" value={cols?.arrivalPlaceName ? `${cols.arrivalPlace} (${cols.arrivalPlaceName})` : cols?.arrivalPlace} />
+        <Item mono label="From" value={cols?.departurePlaceName ? `${cols.departurePlace} (${cols.departurePlaceName})` : cols?.departurePlace} />
+        <Item mono label="To" value={cols?.arrivalPlaceName ? `${cols.arrivalPlace} (${cols.arrivalPlaceName})` : cols?.arrivalPlace} />
         <Item label="Departure" value={timeOf(cols?.departureTime, local)} />
         <Item label="Arrival" value={timeOf(cols?.arrivalTime, local)} />
         <Item label="Total time" value={hhmm(cols?.total)} />
@@ -68,10 +68,10 @@ export function EntryContentSummary({ content }: { content: EntryContent }) {
       </dl>
       {cols?.attributes && cols.attributes.length > 0 && (
         <div>
-          <div className="mb-1 text-xs uppercase tracking-wide text-slate-400">Attributes</div>
+          <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-ink-3">Attributes</div>
           <div className="flex flex-wrap gap-1.5">
             {cols.attributes.map((a) => (
-              <span key={a} className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs text-slate-700">
+              <span key={a} className="rounded-[3px] border border-rule bg-paper-2 px-1.5 py-px text-xs text-ink-2">
                 {ATTRIBUTE_LABELS[a] ?? a}
                 {attributeChipSuffix(a, cols)}
               </span>
@@ -79,19 +79,19 @@ export function EntryContentSummary({ content }: { content: EntryContent }) {
           </div>
         </div>
       )}
-      <p className="break-words border-t pt-2 text-slate-700">
+      <p className="break-words border-t border-rule pt-2 text-ink">
         <span className="font-medium">Remarks:</span> {c.remarks?.trim() ? c.remarks : "—"}
       </p>
     </div>
   );
 }
 
-function Item({ label, value }: { label: string; value: ReactNode }) {
+function Item({ label, value, mono }: { label: string; value: ReactNode; mono?: boolean }) {
   if (value === null || value === undefined || value === "") return null;
   return (
     <div className="min-w-0">
-      <dt className="text-xs uppercase tracking-wide text-slate-400">{label}</dt>
-      <dd className="break-words text-slate-800">{value}</dd>
+      <dt className="text-[11px] font-semibold uppercase tracking-wider text-ink-3">{label}</dt>
+      <dd className={`break-words text-ink ${mono ? "font-mono text-[13px]" : "tabular-nums"}`}>{value}</dd>
     </div>
   );
 }

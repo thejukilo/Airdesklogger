@@ -38,7 +38,7 @@ function Bootstrap({ onDone }: { onDone: (u: api.SessionUser) => void }) {
 
   return (
     <div className="mx-auto max-w-sm pt-6">
-      <h1 className="mb-4 text-xl font-semibold">Administrator access</h1>
+      <h1 className="mb-4 text-2xl font-medium tracking-[-0.02em] text-ink">Administrator access</h1>
       <Card>
         <form onSubmit={onSubmit} className="space-y-4">
           {error && <Alert>{error}</Alert>}
@@ -64,7 +64,7 @@ function Bootstrap({ onDone }: { onDone: (u: api.SessionUser) => void }) {
 
 function Stat({ label, value }: { label: string; value: string | number }) {
   return (
-    <div className="rounded-lg border bg-white p-4">
+    <div className="rounded-lg border bg-surface p-4">
       <div className="text-2xl font-semibold">{value}</div>
       <div className="text-xs uppercase tracking-wide text-slate-500">{label}</div>
     </div>
@@ -109,7 +109,7 @@ function Dashboard() {
 
   return (
     <div className="mx-auto max-w-5xl space-y-4">
-      <h1 className="text-xl font-semibold">Admin</h1>
+      <h1 className="text-2xl font-medium tracking-[-0.02em] text-ink">Admin</h1>
       {error && <Alert>{error}</Alert>}
       {result && <p className="text-sm text-emerald-700">{result}</p>}
 
@@ -202,7 +202,7 @@ function Dashboard() {
           >
             {busy === "simulators" ? "Seeding simulators..." : "Seed simulators"}
           </Button>
-          <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50 aria-disabled:pointer-events-none aria-disabled:opacity-60"
+          <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-slate-200 bg-surface px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50 aria-disabled:pointer-events-none aria-disabled:opacity-60"
                  aria-disabled={busy !== null}>
             <input
               type="file"
@@ -376,7 +376,7 @@ function UsersCard() {
       <input
         type="search"
         placeholder="Filter by email or name..."
-        className="mb-3 w-full rounded border border-slate-200 bg-white px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand-400"
+        className="mb-3 w-full rounded border border-slate-200 bg-surface px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand-400"
         value={q}
         onChange={(e) => setQ(e.target.value)}
       />
@@ -508,7 +508,7 @@ function SignerRolePanel({
       {msg && <p className="text-xs text-emerald-700">{msg}</p>}
       <label className="block text-sm">
         <span className="mb-1 block font-medium text-slate-700">Role</span>
-        <select className="w-full rounded border border-slate-200 bg-white px-2 py-1.5" value={role} onChange={(e) => setRole(e.target.value)}>
+        <select className="w-full rounded border border-slate-200 bg-surface px-2 py-1.5" value={role} onChange={(e) => setRole(e.target.value)}>
           {api.SIGNER_ROLES.map((r) => (
             <option key={r} value={r}>{r}</option>
           ))}

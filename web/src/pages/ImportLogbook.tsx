@@ -243,7 +243,7 @@ function CellEditor({
     <select
       value={meta.options!.includes(value) ? value : ""}
       onChange={(e) => onSet(line, colName, e.target.value)}
-      className="min-w-[9rem] rounded-md border border-slate-300 bg-white px-2 py-1 text-sm outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500/30"
+      className="min-w-[9rem] rounded-md border border-slate-300 bg-surface px-2 py-1 text-sm outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500/30"
     >
       {!meta.options!.includes(value) && <option value="" disabled hidden>Select…</option>}
       {meta.options!.map((o) => (
@@ -255,7 +255,7 @@ function CellEditor({
       value={value}
       placeholder={meta.placeholder}
       onChange={(e) => onSet(line, colName, e.target.value)}
-      className="min-w-[9rem] rounded-md border border-slate-300 bg-white px-2 py-1 text-sm outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500/30"
+      className="min-w-[9rem] rounded-md border border-slate-300 bg-surface px-2 py-1 text-sm outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500/30"
     />
   );
 
@@ -546,7 +546,7 @@ export function ImportLogbook() {
   return (
     <div className="mx-auto max-w-4xl space-y-4">
       <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold">Import a logbook</h1>
+        <h1 className="text-2xl font-medium tracking-[-0.02em] text-ink">Import a logbook</h1>
         <Link to="/logbook" className="text-sm text-slate-500 hover:text-slate-700">Back to logbook</Link>
       </div>
 
@@ -594,7 +594,7 @@ export function ImportLogbook() {
               <select
                 value={source}
                 onChange={(e) => setSource(e.target.value as api.ImportSource)}
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30 sm:max-w-xs"
+                className="w-full rounded-lg border border-slate-300 bg-surface px-3 py-2 text-base outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30 sm:max-w-xs"
               >
                 <option value="default">Airdeck template</option>
                 <option value="capzlog">capzlog.aero export (CSV)</option>
@@ -640,7 +640,7 @@ export function ImportLogbook() {
                   onChange={(e) => { setCsv(e.target.value); setFileName(null); setGrid(null); }}
                   rows={6}
                   placeholder="date,off_block_utc,on_block_utc,departure_icao,arrival_icao,registration,function,..."
-                  className="block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-xs outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30"
+                  className="block w-full rounded-lg border border-slate-300 bg-surface px-3 py-2 font-mono text-xs outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30"
                 />
               </label>
             )}
@@ -665,7 +665,7 @@ export function ImportLogbook() {
                   <select
                     value={reportType}
                     onChange={(e) => setReportType(e.target.value as api.CapzlogReport)}
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30"
+                    className="w-full rounded-lg border border-slate-300 bg-surface px-3 py-2 text-base outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30"
                   >
                     {(Object.keys(CAPZLOG_REPORT_LABELS) as api.CapzlogReport[]).map((r) => (
                       <option key={r} value={r}>{CAPZLOG_REPORT_LABELS[r]}</option>
@@ -682,7 +682,7 @@ export function ImportLogbook() {
                   <select
                     value={dateFormat}
                     onChange={(e) => setDateFormat(e.target.value as api.CsvDateFormat)}
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30"
+                    className="w-full rounded-lg border border-slate-300 bg-surface px-3 py-2 text-base outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30"
                   >
                     <option value="auto">Detect automatically</option>
                     <option value="YMD">YYYY-MM-DD</option>
@@ -709,7 +709,7 @@ export function ImportLogbook() {
                     value={selfName}
                     onChange={(e) => setSelfName(e.target.value)}
                     placeholder="e.g. your full name"
-                    className="block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30"
+                    className="block w-full rounded-lg border border-slate-300 bg-surface px-3 py-2 text-sm outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30"
                   />
                   <span className="mt-1 block text-xs text-slate-500">
                     Only rows whose PIC exactly matches this become SELF. Instructor names on your dual flights are left as they are.
