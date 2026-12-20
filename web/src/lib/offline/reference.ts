@@ -15,6 +15,7 @@
 import Dexie, { type Table } from "dexie";
 import type { AircraftMatch, AirportRef } from "../../api";
 import * as api from "../../api";
+import { notifyChange } from "./db";
 
 interface RefAirport {
   icao: string;
@@ -118,12 +119,28 @@ export function ensureReferenceData(): Promise<void> {
         for (let i = 0; i < acRows.length; i += 5000) await refDb.aircraft.bulkPut(acRows.slice(i, i + 5000));
         await refDb.meta.put({ key: VERSION_KEY, value: manifest.version });
       });
+      // Let the UI know offline reference data is now on the device, so an
+      // "Offline ready" indicator can flip from "preparing" to "ready".
+      notifyChange();
     } catch {
       // Leave the store as-is; online lookups still work. Allow a later retry.
       ensuring = null;
     }
   })();
   return ensuring;
+}
+
+/**
+ * True once the on-device airport/aircraft data is loaded and usable offline.
+ * Drives the "Offline ready" indicator: until this is true, the log-a-flight
+ * form cannot resolve airports or aircraft without a connection.
+ */
+export async function isReferenceReady(): Promise<boolean> {
+  try {
+    return (await refDb.airports.count()) > 0;
+  } catch {
+    return false;
+  }
 }
 
 function toAirportRef(a: RefAirport): AirportRef {

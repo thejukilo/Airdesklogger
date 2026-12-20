@@ -7,7 +7,7 @@ import { StreetAutocomplete } from "../components/AddressAutocomplete";
 import { getBiometry, runBiometric } from "../lib/biometric";
 import { usePrices, formatPrice } from "../lib/prices";
 import { Capacitor } from "@capacitor/core";
-import { repo, syncNow, subscribeChange, type LocalEntry } from "../lib/offline";
+import { repo, ref, syncNow, subscribeChange, type LocalEntry } from "../lib/offline";
 
 // User-facing documentation destinations for the Import API. Point these at the
 // published docs once a public docs URL exists.
@@ -1071,18 +1071,22 @@ function SyncCard() {
   const [counts, setCounts] = useState<{ pending: number; error: number }>({ pending: 0, error: 0 });
   const [errors, setErrors] = useState<LocalEntry[]>([]);
   const [last, setLast] = useState<string | null>(null);
+  const [ready, setReady] = useState(true);
   const [online, setOnline] = useState<boolean>(typeof navigator === "undefined" ? true : navigator.onLine !== false);
   const [syncing, setSyncing] = useState(false);
 
   useEffect(() => {
     let alive = true;
     const refresh = () => {
-      void Promise.all([repo.syncCounts(), repo.listErrors(), repo.lastSyncedAt()]).then(([c, errs, l]) => {
-        if (!alive) return;
-        setCounts(c);
-        setErrors(errs);
-        setLast(l);
-      });
+      void Promise.all([repo.syncCounts(), repo.listErrors(), repo.lastSyncedAt(), ref.isReferenceReady()]).then(
+        ([c, errs, l, r]) => {
+          if (!alive) return;
+          setCounts(c);
+          setErrors(errs);
+          setLast(l);
+          setReady(r);
+        },
+      );
     };
     refresh();
     const unsub = subscribeChange(refresh);
@@ -1140,6 +1144,10 @@ function SyncCard() {
           <p className="flex items-center gap-2 text-[13px] text-ink">
             <span className={`h-2 w-2 flex-none rounded-full ${status.dot}`} aria-hidden />
             {status.text}
+          </p>
+          <p className="mt-1 flex items-center gap-2 text-[13px] text-ink">
+            <span className={`h-2 w-2 flex-none rounded-full ${ready ? "bg-green-500" : "bg-slate-400"}`} aria-hidden />
+            {ready ? "Ready to log offline" : "Preparing offline data..."}
           </p>
           <p className="mt-1 font-mono text-[12px] text-ink-2">{syncedAgo(last)}</p>
         </div>
