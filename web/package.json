@@ -6,9 +6,11 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -p tsconfig.json --noEmit && vite build",
+    "build:staging": "tsc -p tsconfig.json --noEmit && vite build --mode staging",
     "preview": "vite preview",
     "cap:add:ios": "cap add ios",
     "cap:sync": "npm run build && cap sync ios",
+    "cap:sync:staging": "npm run build:staging && cap sync ios",
     "cap:open": "cap open ios"
   },
   "dependencies": {
@@ -22,6 +24,7 @@
     "@fontsource/archivo": "^5.3.1",
     "@fontsource/ibm-plex-mono": "^5.3.2",
     "@fontsource/ibm-plex-sans": "^5.3.1",
+    "dexie": "^4.4.7",
     "leaflet": "^1.9.4",
     "pdfjs-dist": "^6.5.438",
     "qrcode": "^1.5.4",
