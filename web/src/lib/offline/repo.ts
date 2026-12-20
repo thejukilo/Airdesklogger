@@ -9,8 +9,9 @@
  * results back into the cache.
  */
 
+import * as api from "../../api";
 import type { EntryDetail, EntryRow, NewEntryRequest } from "../../api";
-import { db, notifyChange, type LocalEntry, type OutboxOp } from "./db";
+import { db, getMeta, notifyChange, type LocalEntry, type OutboxOp } from "./db";
 import { estimateEntryRow } from "./estimate";
 import { syncNow } from "./sync";
 
@@ -82,6 +83,31 @@ export async function syncCounts(): Promise<{ pending: number; error: number }> 
     db.entries.where("syncStatus").equals("error").count(),
   ]);
   return { pending, error };
+}
+
+/**
+ * When the on-device cache was last reconciled with the server (ISO), or null if
+ * it never has on this device. The sync engine records this at the end of every
+ * successful pull, which is the tail of every successful sync.
+ */
+export async function lastSyncedAt(): Promise<string | null> {
+  return (await getMeta<string>("lastPullAt")) ?? null;
+}
+
+/**
+ * Resolve a "same flight logged twice" overlap by keeping this device's version:
+ * void the clashing entry already in the logbook (an audited action the server
+ * refuses for a signed entry), then re-queue this one so it syncs into its place.
+ * The two can never both be kept, because a pilot cannot be on two flights at once.
+ * Shared by the logbook banner and the account sync panel so the action stays in
+ * one place. A no-op unless the entry carries an unlocked overlap conflict.
+ */
+export async function replaceConflicting(entryId: string): Promise<void> {
+  const e = await db.entries.get(entryId);
+  const c = e?.conflict;
+  if (!c || c.kind !== "overlap" || c.locked) return;
+  await api.deleteEntry(c.entryId);
+  await retryOne(entryId);
 }
 
 /** Retry entries the server rejected (e.g. after fixing a subscription lapse). */

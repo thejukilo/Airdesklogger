@@ -1,22 +1,13 @@
 import { useEffect, useState } from "react";
-import * as api from "../api";
 import { repo, subscribeChange } from "../lib/offline";
 import type { LocalEntry } from "../lib/offline";
 
-/**
- * Resolve a "same flight logged twice" overlap by keeping this device's version:
- * void the clashing entry already in the logbook (an audited action the server
- * refuses for a signed entry), then re-queue this one so it syncs into its place.
- * The two can never both be kept, because a pilot cannot be on two flights at once.
- */
-async function replaceWith(e: LocalEntry): Promise<void> {
-  if (e.conflict?.kind !== "overlap" || e.conflict.locked) return;
-  try {
-    await api.deleteEntry(e.conflict.entryId);
-    await repo.retryOne(e.id);
-  } catch {
-    // Leave it in the list; the message stays actionable (for example a transient error).
-  }
+// The keep-saved (discardLocal) and replace (replaceConflicting) actions live in
+// the offline repo so this banner and the account sync panel resolve a duplicate
+// the same way. Swallow errors here so a transient failure leaves the item in the
+// list, still actionable.
+function replaceWith(e: LocalEntry): void {
+  void repo.replaceConflicting(e.id).catch(() => {});
 }
 
 /**

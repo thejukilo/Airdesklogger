@@ -7,6 +7,7 @@ import { StreetAutocomplete } from "../components/AddressAutocomplete";
 import { getBiometry, runBiometric } from "../lib/biometric";
 import { usePrices, formatPrice } from "../lib/prices";
 import { Capacitor } from "@capacitor/core";
+import { repo, syncNow, subscribeChange, type LocalEntry } from "../lib/offline";
 
 // User-facing documentation destinations for the Import API. Point these at the
 // published docs once a public docs URL exists.
@@ -288,6 +289,8 @@ export function Account() {
 
       <div className="space-y-5">
         <SubscriptionCard />
+
+        <SyncCard />
 
         {/* Profile */}
         <Section>
@@ -1026,6 +1029,186 @@ function SubscriptionCard() {
           {busy === "sync" ? "Refreshing..." : "Refresh status"}
         </button>
       </div>
+    </Section>
+  );
+}
+
+/* ---- Offline sync status ---- */
+
+const SYNC_ERR_LINK = "text-[13px] font-medium text-red-700 underline underline-offset-2 hover:text-red-900";
+
+/** A friendly "last synced" label from an ISO timestamp (null = never on this device). */
+function syncedAgo(iso: string | null): string {
+  if (!iso) return "Not synced on this device yet";
+  const then = new Date(iso).getTime();
+  if (Number.isNaN(then)) return "Not synced on this device yet";
+  const secs = Math.max(0, Math.round((Date.now() - then) / 1000));
+  if (secs < 45) return "Last synced just now";
+  const mins = Math.round(secs / 60);
+  if (mins < 60) return `Last synced ${mins} ${mins === 1 ? "minute" : "minutes"} ago`;
+  const hrs = Math.round(mins / 60);
+  if (hrs < 24) return `Last synced ${hrs} ${hrs === 1 ? "hour" : "hours"} ago`;
+  const days = Math.round(hrs / 24);
+  if (days < 30) return `Last synced ${days} ${days === 1 ? "day" : "days"} ago`;
+  return `Last synced ${new Date(iso).toLocaleDateString()}`;
+}
+
+function syncEntryLabel(e: LocalEntry): string {
+  const c = e.content.columns;
+  if (!c) return e.id;
+  const route = [c.departurePlace, c.arrivalPlace].filter(Boolean).join(" to ");
+  return [c.date, route].filter(Boolean).join(" · ") || e.id;
+}
+
+/**
+ * Sync status and controls. Shows the current state (online/offline, waiting,
+ * synced), when the device last reconciled with the server, a manual "Sync now",
+ * and inline resolution for any entry the server rejected (including the
+ * "same flight logged twice" keep-or-replace choice). Auto-sync stays on; this
+ * panel is visibility plus a manual nudge, not a set of switches.
+ */
+function SyncCard() {
+  const [counts, setCounts] = useState<{ pending: number; error: number }>({ pending: 0, error: 0 });
+  const [errors, setErrors] = useState<LocalEntry[]>([]);
+  const [last, setLast] = useState<string | null>(null);
+  const [online, setOnline] = useState<boolean>(typeof navigator === "undefined" ? true : navigator.onLine !== false);
+  const [syncing, setSyncing] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    const refresh = () => {
+      void Promise.all([repo.syncCounts(), repo.listErrors(), repo.lastSyncedAt()]).then(([c, errs, l]) => {
+        if (!alive) return;
+        setCounts(c);
+        setErrors(errs);
+        setLast(l);
+      });
+    };
+    refresh();
+    const unsub = subscribeChange(refresh);
+    const goOnline = () => setOnline(true);
+    const goOffline = () => setOnline(false);
+    window.addEventListener("online", goOnline);
+    window.addEventListener("offline", goOffline);
+    // Keep the relative "last synced" label fresh while the page stays open.
+    const tick = setInterval(refresh, 30_000);
+    return () => {
+      alive = false;
+      unsub();
+      window.removeEventListener("online", goOnline);
+      window.removeEventListener("offline", goOffline);
+      clearInterval(tick);
+    };
+  }, []);
+
+  async function runSync() {
+    setSyncing(true);
+    try {
+      await syncNow();
+    } finally {
+      setSyncing(false);
+    }
+  }
+
+  const { pending, error } = counts;
+  const status = !online
+    ? {
+        dot: "bg-slate-400",
+        text:
+          pending > 0
+            ? `Offline. ${pending} ${pending === 1 ? "entry is" : "entries are"} saved on this device and will sync when you reconnect.`
+            : "Offline. Your logbook is available on this device.",
+      }
+    : error > 0
+      ? { dot: "bg-red-500", text: `${error} ${error === 1 ? "entry needs" : "entries need"} your attention below.` }
+      : pending > 0 || syncing
+        ? { dot: "bg-amber-500", text: pending > 0 ? `Syncing ${pending} ${pending === 1 ? "entry" : "entries"}...` : "Syncing..." }
+        : { dot: "bg-green-500", text: "All entries synced." };
+
+  return (
+    <Section>
+      <H2>Sync</H2>
+      <div className="mt-1">
+        <Desc>
+          Flights you log are saved on this device first, then synced to your account. You can keep logging with
+          no connection; entries upload on their own when you are back online.
+        </Desc>
+      </div>
+
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <p className="flex items-center gap-2 text-[13px] text-ink">
+            <span className={`h-2 w-2 flex-none rounded-full ${status.dot}`} aria-hidden />
+            {status.text}
+          </p>
+          <p className="mt-1 font-mono text-[12px] text-ink-2">{syncedAgo(last)}</p>
+        </div>
+        <button
+          type="button"
+          className={SECONDARY_BTN}
+          onClick={() => void runSync()}
+          disabled={syncing || !online}
+          title={online ? "Sync now" : "You are offline. Entries will sync when you reconnect."}
+        >
+          {syncing ? "Syncing..." : "Sync now"}
+        </button>
+      </div>
+
+      {errors.length > 0 && (
+        <div className="mt-4 rounded-[4px] border border-red-200 bg-red-50 p-3">
+          <p className="text-[13px] font-semibold text-red-700">
+            {errors.length} {errors.length === 1 ? "entry was" : "entries were"} not accepted
+          </p>
+          <ul className="mt-2 space-y-3">
+            {errors.map((e) => {
+              const overlap = e.conflict?.kind === "overlap" ? e.conflict : null;
+              return (
+                <li key={e.id} className="flex flex-col gap-1 border-t border-red-100 pt-3 first:border-0 first:pt-0">
+                  <span className="font-mono text-[13px] text-red-900">{syncEntryLabel(e)}</span>
+                  {overlap ? (
+                    <>
+                      <span className="text-[13px] text-red-700">
+                        This looks like the same flight as one already in your logbook ({overlap.date}). A pilot
+                        cannot be on two flights at once, so only one can be kept.
+                      </span>
+                      <span className="mt-0.5 flex flex-wrap gap-4">
+                        <button type="button" onClick={() => void repo.discardLocal(e.id)} className={SYNC_ERR_LINK}>
+                          Keep the saved one
+                        </button>
+                        {overlap.locked ? (
+                          <span className="text-[13px] text-red-700">
+                            The saved entry is signed. Open it to amend instead.
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => void repo.replaceConflicting(e.id).catch(() => {})}
+                            className={SYNC_ERR_LINK}
+                          >
+                            Replace it with this one
+                          </button>
+                        )}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      {e.syncError && <span className="text-[13px] text-red-700">{e.syncError}</span>}
+                      <span className="mt-0.5 flex gap-4">
+                        <button type="button" onClick={() => void repo.retryOne(e.id)} className={SYNC_ERR_LINK}>
+                          Retry
+                        </button>
+                        <button type="button" onClick={() => void repo.discardLocal(e.id)} className={SYNC_ERR_LINK}>
+                          Discard
+                        </button>
+                      </span>
+                    </>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
     </Section>
   );
 }
