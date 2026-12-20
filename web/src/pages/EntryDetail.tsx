@@ -3,6 +3,7 @@ import { EntryStatus } from "../components/EntryStatus";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "../auth";
 import * as api from "../api";
+import { repo } from "../lib/offline";
 import { Alert, Button, Card, Field } from "../components/ui";
 import { SignoffRequestForm } from "../components/SignoffRequestForm";
 import { SignaturePad, type SignaturePadHandle } from "../components/SignaturePad";
@@ -63,6 +64,21 @@ function methodLabel(method: string, email?: string | null): string {
   }
 }
 
+function isOnlineNow(): boolean {
+  return typeof navigator === "undefined" ? true : navigator.onLine !== false;
+}
+
+/** A read-only detail view synthesized from the cached list row, for an entry
+ * never opened online. The flight content is shown; history and signatures are
+ * empty until a connection lets the full record load. */
+function synthesizeDetail(row: api.EntryRow): api.EntryDetail {
+  return {
+    current: { version_no: 1, content: row.content, content_hash: "", locked: row.locked },
+    history: [],
+    signatures: [],
+  };
+}
+
 export function EntryDetail() {
   const { id = "" } = useParams();
   const navigate = useNavigate();
@@ -71,8 +87,16 @@ export function EntryDetail() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [deleting, setDeleting] = useState(false);
+  // True when the view was served from the on-device cache (offline, or the
+  // server was unreachable): the flight is shown read-only and the change
+  // history and signatures may be incomplete until a connection returns.
+  const [fromCache, setFromCache] = useState(false);
 
   async function deleteEntry() {
+    if (!isOnlineNow()) {
+      setError("Deleting an entry needs a connection.");
+      return;
+    }
     if (!window.confirm("Delete this entry? It will be removed from your logbook.")) return;
     setDeleting(true);
     try {
@@ -91,15 +115,39 @@ export function EntryDetail() {
   const [signError, setSignError] = useState<string | null>(null);
   const [signing, setSigning] = useState(false);
 
-  function load() {
+  async function load() {
     setLoading(true);
-    api
-      .getEntry(id)
-      .then(setEntry)
-      .catch((e) => setError(e instanceof Error ? e.message : "Could not load the entry."))
-      .finally(() => setLoading(false));
+    setError(null);
+    if (isOnlineNow()) {
+      try {
+        const detail = await api.getEntry(id);
+        setEntry(detail);
+        setFromCache(false);
+        void repo.putLocalDetail(id, detail); // cache for offline viewing
+        setLoading(false);
+        return;
+      } catch {
+        // Fall through to the cache: the server may be unreachable.
+      }
+    }
+    const cached = await repo.getLocalDetail(id);
+    if (cached) {
+      setEntry(cached);
+      setFromCache(true);
+    } else {
+      const row = await repo.getLocal(id);
+      if (row) {
+        setEntry(synthesizeDetail(row));
+        setFromCache(true);
+      } else {
+        setError("This entry isn't available offline yet. Reconnect to load it.");
+      }
+    }
+    setLoading(false);
   }
-  useEffect(load, [id]);
+  useEffect(() => {
+    void load();
+  }, [id]);
 
   if (loading) return <p className="text-sm text-ink-2">Loading...</p>;
   if (error) return <Alert>{error}</Alert>;
@@ -122,6 +170,10 @@ export function EntryDetail() {
 
   async function submitSignoff() {
     setSignError(null);
+    if (!isOnlineNow()) {
+      setSignError("Signing needs a connection.");
+      return;
+    }
     if (!signedPlace.trim()) {
       setSignError("The place where you are signing is required.");
       return;
@@ -144,7 +196,7 @@ export function EntryDetail() {
       setSignedPlace("");
       setHasSignature(false);
       pad.current?.clear();
-      load();
+      void load();
     } catch (err) {
       setSignError(err instanceof Error ? err.message : "Could not sign the entry.");
     } finally {
@@ -154,6 +206,12 @@ export function EntryDetail() {
 
   return (
     <div className="mx-auto max-w-2xl space-y-4">
+      {fromCache && (
+        <div className="rounded-[4px] border border-amber-200 bg-amber-50 px-3 py-2 text-[13px] text-amber-800">
+          Showing the saved copy of this flight. Change history and signatures need a connection, and
+          editing or signing is unavailable offline.
+        </div>
+      )}
       {/* Back link above the title, as Manager's <BackLink>. It returns to the
           logbook (it used to point at "/", the overview). */}
       <Link to="/logbook" className="inline-flex items-center gap-1 text-[13px] text-ink-2 hover:text-ink">

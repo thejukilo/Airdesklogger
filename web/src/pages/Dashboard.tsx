@@ -2,6 +2,9 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { EntryStatus } from "../components/EntryStatus";
 import { Link, useNavigate } from "react-router-dom";
 import * as api from "../api";
+import { repo, syncNow, subscribeChange } from "../lib/offline";
+import { SyncIndicator } from "../components/SyncIndicator";
+import { SyncErrorsBanner } from "../components/SyncErrorsBanner";
 import { Alert } from "../components/ui";
 
 /**
@@ -18,11 +21,28 @@ export function Dashboard() {
   const [exporting, setExporting] = useState(false);
 
   useEffect(() => {
-    api
-      .listEntries()
-      .then((r) => setEntries(r.entries))
-      .catch((e) => setError(e instanceof Error ? e.message : "Could not load your logbook."))
-      .finally(() => setLoading(false));
+    let alive = true;
+    const load = () =>
+      repo
+        .listEntries()
+        .then((r) => {
+          if (alive) setEntries(r.entries);
+        })
+        .catch((e) => {
+          if (alive) setError(e instanceof Error ? e.message : "Could not load your logbook.");
+        })
+        .finally(() => {
+          if (alive) setLoading(false);
+        });
+    // Show the cached logbook immediately, refresh from the server in the
+    // background, and re-read whenever a sync updates the local cache.
+    load();
+    void syncNow();
+    const unsub = subscribeChange(load);
+    return () => {
+      alive = false;
+      unsub();
+    };
   }, []);
 
   const stats = useMemo(() => computeStats(entries), [entries]);
@@ -74,9 +94,13 @@ export function Dashboard() {
 
   return (
     <div>
+      <SyncErrorsBanner />
       {/* Page header */}
       <div className="mb-4 sm:mb-6">
-        <h1 className="text-2xl font-medium tracking-[-0.02em] text-ink">Overview</h1>
+        <div className="flex items-baseline justify-between gap-4">
+          <h1 className="text-2xl font-medium tracking-[-0.02em] text-ink">Overview</h1>
+          <SyncIndicator />
+        </div>
         <p className="mt-1 min-h-[1.25rem] text-[13px] text-ink-2">{status}</p>
       </div>
 

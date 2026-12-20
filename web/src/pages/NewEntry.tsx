@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import * as api from "../api";
+import { repo, ref } from "../lib/offline";
+import { useAuth } from "../auth";
 import { Button, Field, NumberStepperField, Pill, Select } from "../components/ui";
 import { SEVERE_SKEW_MS, useClockSkew } from "../lib/clockSkew";
 import { spansTwilight, zonedWallClockToUtc } from "../lib/twilight";
@@ -530,6 +532,47 @@ function blockMinutes(date: string, start: string, end: string): number {
   return Math.round((e - s) / 60_000);
 }
 
+/** Zero-pad a "H:MM"/"HH:MM" time so it parses as a wall clock; passthrough otherwise. */
+function padHHMM(t: string): string {
+  const m = /^(\d{1,2}):(\d{1,2})$/.exec(t.trim());
+  return m ? `${m[1]!.padStart(2, "0")}:${m[2]!.padStart(2, "0")}` : t.trim();
+}
+
+/**
+ * Block time computed the way the server computes it. For a local-time entry
+ * across timezones the naive wall-clock gap is wrong (e.g. Frankfurt 10:00 to
+ * Sydney 05:23 next day looks like 19:23 but is really 09:23), so each end is
+ * resolved to a true UTC instant through its own aerodrome's IANA timezone
+ * before the difference is taken, using the same next-day heuristic for the
+ * arrival date that the saved payload uses. UTC-mode entries are already
+ * absolute instants, and when either timezone is unknown the server can only
+ * treat the wall clock as UTC as well, so both fall back to the plain
+ * wall-clock difference. Keeping this in step with the server is what stops a
+ * spurious "IFR time must be 0..block time." rejection on the auto-filled IFR
+ * time for a cross-timezone flight.
+ */
+function blockMinutesTz(
+  date: string,
+  start: string,
+  end: string,
+  mode: TimeMode,
+  depTz: string | null,
+  arrTz: string | null,
+): number {
+  if (mode === "local" && depTz && arrTz) {
+    const s = padHHMM(start);
+    const e = padHHMM(end);
+    const arrDate = e > s ? date : nextDay(date);
+    const dep = zonedWallClockToUtc(`${date}T${s}`, depTz);
+    const arr = zonedWallClockToUtc(`${arrDate}T${e}`, arrTz);
+    if (dep && arr) {
+      const minutes = Math.round((arr.getTime() - dep.getTime()) / 60_000);
+      if (minutes > 0) return minutes;
+    }
+  }
+  return blockMinutes(date, start, end);
+}
+
 /** Debounced ICAO lookup that sets a friendly airport name. Returns a cleanup. */
 function resolveAirport(code: string, setName: (n: string | null) => void): () => void {
   if (code.length !== 4) {
@@ -538,7 +581,7 @@ function resolveAirport(code: string, setName: (n: string | null) => void): () =
   }
   const t = setTimeout(async () => {
     try {
-      const { airports } = await api.searchAirports(code);
+      const { airports } = await ref.searchAirports(code);
       const exact = airports.find((a) => a.icao === code);
       setName(exact ? exact.name : "Unknown ICAO code");
     } catch {
@@ -556,7 +599,7 @@ function useAirportGeo(place: string): AirportGeo {
     let cancelled = false;
     const icao = place.trim().toUpperCase();
     if (icao.length !== 4 || icao === "ZZZZ") { setGeo(null); return; }
-    api.findAirport(icao)
+    ref.findAirport(icao)
       .then((row) => {
         if (cancelled) return;
         setGeo(row && row.latitude != null && row.longitude != null
@@ -826,6 +869,7 @@ function BottomSheetSelect({
 export function NewEntry() {
   const navigate = useNavigate();
   const location = useLocation();
+  const { user } = useAuth();
   const { id: editId } = useParams();
   const editing = Boolean(editId);
   // A wildly wrong system clock would otherwise pre-fill the "now" defaults
@@ -911,9 +955,26 @@ export function NewEntry() {
   const has = (key: string) => f.attributes.includes(key);
   const isSeries = has("series_of_flights");
 
-  // Calculated flight time from the block times, used as the ceiling for a
-  // series of flights (which may only be logged with a reduced time).
-  const computedBlock = f.blockStart && f.blockEnd ? blockMinutes(f.date || "1970-01-01", f.blockStart, f.blockEnd) : 0;
+  // Departure and arrival aerodrome geo (coords + IANA timezone), resolved
+  // offline-first. Declared before computedBlock so block time is computed the
+  // way the server does for a cross-timezone local-time entry, and reused by the
+  // civil-twilight split below.
+  const departureAirport = useAirportGeo(f.departurePlace);
+  const arrivalAirport = useAirportGeo(f.arrivalPlace);
+  // Calculated flight time from the block times. Used as the ceiling for a
+  // series of flights (which may only be logged with a reduced time) and to
+  // auto-fill the IFR time, so it must match the block time the server stores:
+  // timezone-aware once both aerodromes resolve (see blockMinutesTz).
+  const computedBlock = f.blockStart && f.blockEnd
+    ? blockMinutesTz(
+        f.date || "1970-01-01",
+        f.blockStart,
+        f.blockEnd,
+        timeMode,
+        departureAirport?.timezone ?? null,
+        arrivalAirport?.timezone ?? null,
+      )
+    : 0;
   // Arrival earlier than departure => the flight crossed midnight (next-day
   // arrival); surfaced as a "+1d" badge on the block-on field.
   const overnight = (() => {
@@ -939,10 +1000,8 @@ export function NewEntry() {
   // Civil-twilight detection: if the flight contains both day and night
   // minutes along its route (same per-minute great-circle sampling as the
   // server), the landings field splits into day and night inputs so the pilot
-  // can record intermediate landings accurately. Each aerodrome's coordinates
-  // and time zone are fetched lazily on each ICAO change.
-  const departureAirport = useAirportGeo(f.departurePlace);
-  const arrivalAirport = useAirportGeo(f.arrivalPlace);
+  // can record intermediate landings accurately. Uses the departure and arrival
+  // aerodromes resolved above (departureAirport / arrivalAirport).
   const splitLandings = (() => {
     if (!arrivalAirport && !departureAirport) return false;
     if (!f.blockStart || !f.blockEnd || !f.date) return false;
@@ -1066,7 +1125,7 @@ export function NewEntry() {
     setAircraftLookingUp(true);
     const t = setTimeout(async () => {
       try {
-        const { match, subtype, allowedCategories } = await api.lookupAircraft(reg);
+        const { match, subtype, allowedCategories } = await ref.lookupAircraft(reg);
         if (cancelled) return;
         if (match) {
           const known = ["AEROPLANE", "HELICOPTER", "SAILPLANE", "BALLOON"].includes(match.category)
@@ -1314,7 +1373,14 @@ export function NewEntry() {
     setBusy(true);
     try {
       const arrivalDate = f.blockEnd > f.blockStart ? f.date : nextDay(f.date);
-      const submitBlock = blockMinutes(f.date, f.blockStart, f.blockEnd);
+      const submitBlock = blockMinutesTz(
+        f.date,
+        f.blockStart,
+        f.blockEnd,
+        timeMode,
+        departureAirport?.timezone ?? null,
+        arrivalAirport?.timezone ?? null,
+      );
       const ifr = !isPowered
         ? 0
         : f.flightRules === "IFR"
@@ -1385,7 +1451,11 @@ export function NewEntry() {
         await api.amendEntry(editId, amendPayload as never);
         navigate(`/entry/${editId}`);
       } else {
-        await api.createEntry(payload as never);
+        // Local-first create: written to the device and queued, so it works
+        // offline and syncs (idempotently) when a connection returns. pilotId is
+        // only for the local estimate; the server derives the holder from the
+        // session. This page is behind RequireAuth, so user is present.
+        await repo.createEntry(payload as never, { pilotId: user?.id ?? "" });
         if (saveNext.current) {
           // Save & Next: keep the aircraft, date and pilot; start the next leg
           // from this flight's arrival. Everything else resets.

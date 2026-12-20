@@ -3,6 +3,9 @@ import { EntryStatus } from "../components/EntryStatus";
 import { createPortal } from "react-dom";
 import { Link, useNavigate } from "react-router-dom";
 import * as api from "../api";
+import { repo, syncNow, subscribeChange } from "../lib/offline";
+import { SyncIndicator } from "../components/SyncIndicator";
+import { SyncErrorsBanner } from "../components/SyncErrorsBanner";
 import { SignoffRequestForm } from "../components/SignoffRequestForm";
 import { useAuth } from "../auth";
 import { Alert, Button, Field } from "../components/ui";
@@ -336,12 +339,28 @@ export function Logbook() {
   const activeFilterTotal = nActiveFilters + (categoryFilter ? 1 : 0) + (sourceFilter ? 1 : 0) + (search.trim() ? 1 : 0);
 
   useEffect(() => {
+    let alive = true;
     setLoading(true);
-    api
-      .listEntries({ includeVoided: showDeleted })
-      .then((r) => setEntries(r.entries))
-      .catch((e) => setError(e instanceof Error ? e.message : "Could not load entries."))
-      .finally(() => setLoading(false));
+    const load = () =>
+      repo
+        .listEntries({ includeVoided: showDeleted })
+        .then((r) => {
+          if (alive) setEntries(r.entries);
+        })
+        .catch((e) => {
+          if (alive) setError(e instanceof Error ? e.message : "Could not load entries.");
+        })
+        .finally(() => {
+          if (alive) setLoading(false);
+        });
+    // Cached logbook first, then a background sync; re-read on any cache change.
+    load();
+    void syncNow();
+    const unsub = subscribeChange(load);
+    return () => {
+      alive = false;
+      unsub();
+    };
   }, [showDeleted]);
 
   /** The active filters in words, printed on every page of an extract. */
@@ -391,6 +410,7 @@ export function Logbook() {
 
   return (
     <div>
+      <SyncErrorsBanner />
       {/* Header: title + inline totals on the left, secondary actions on the right. */}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
@@ -402,6 +422,7 @@ export function Logbook() {
           </p>
         </div>
         <div className="flex items-center gap-2.5">
+          <SyncIndicator />
           <Link to="/import" className={SECONDARY_BTN}>Import</Link>
           <button type="button" className={SECONDARY_BTN} onClick={exportPdf} disabled={exporting || filteredEntries.length === 0}>
             {exporting ? "Preparing..." : "Export PDF"}

@@ -2,6 +2,8 @@ import { Navigate, Route, Routes, Link, useLocation } from "react-router-dom";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Capacitor } from "@capacitor/core";
 import { useAuth } from "./auth";
+import { deployEnv } from "./lib/environment";
+import { initOffline, shutdownOffline } from "./lib/offline";
 import { getBiometry, runBiometric } from "./lib/biometric";
 import { ClockSkewBanner } from "./components/ClockSkewBanner";
 import { SubscriptionBanner } from "./components/SubscriptionBanner";
@@ -471,16 +473,20 @@ function ExternalRedirect({ to }: { to: string }) {
 function MaybeLandingOrShell() {
   const { user, loading } = useAuth();
   const location = useLocation();
-  // The native app never shows a marketing page: an unauthenticated launch
-  // goes straight to sign-in, and the legacy "/landing" route maps to "/".
-  if (Capacitor.isNativePlatform()) {
+  // The marketing bounce is for production web only. The native app and every
+  // non-production web deployment (staging / preview) are test surfaces, not
+  // marketing ones: a signed-out visitor goes to the app's own sign-in and
+  // "/landing" maps to "/", so a preview URL stays usable instead of redirecting
+  // out to the live site.
+  const marketingBounce = !Capacitor.isNativePlatform() && deployEnv() === "production";
+  if (!marketingBounce) {
     if (location.pathname === "/landing") return <Navigate to="/" replace />;
     if (location.pathname === "/" && !user && !loading) return <Navigate to="/login" replace />;
     return <AppShell />;
   }
-  // Web: signed-out visitors at the root (or the legacy "/landing") are sent to
-  // the canonical marketing landing. Signed-in visitors fall through to the
-  // authenticated app shell. While auth is still loading we fall through too,
+  // Production web: signed-out visitors at the root (or the legacy "/landing") are
+  // sent to the canonical marketing landing. Signed-in visitors fall through to
+  // the authenticated app shell. While auth is still loading we fall through too,
   // so a signed-in reload is never bounced out to marketing.
   if (location.pathname === "/landing") return <ExternalRedirect to={MARKETING_LANDING_URL} />;
   if (location.pathname === "/" && !user && !loading) return <ExternalRedirect to={MARKETING_LANDING_URL} />;
@@ -488,6 +494,14 @@ function MaybeLandingOrShell() {
 }
 
 function AppShell() {
+  const { user } = useAuth();
+  // Prepare the offline store and start syncing once a holder is signed in; stop
+  // (without wiping) on sign-out. Keyed on the user id so a user switch re-runs.
+  useEffect(() => {
+    if (user?.id) void initOffline(user.id);
+    else shutdownOffline();
+  }, [user?.id]);
+
   return (
     <Shell>
       <Routes>
