@@ -26,6 +26,35 @@ export function isOnline(): boolean {
 }
 
 /**
+ * Real connectivity, judged by whether the app's requests actually reach the
+ * server, not just navigator.onLine. navigator.onLine is optimistic (it reports
+ * online when you are on a router with no internet, and is unreliable in
+ * webviews), so the UI must not trust it alone or it shows "online" while
+ * offline. The sync engine updates this from the outcome of its own requests;
+ * the indicator and sync panel read it so "Offline" reflects reality.
+ */
+let connected: boolean = typeof navigator === "undefined" ? true : navigator.onLine !== false;
+
+export function isConnected(): boolean {
+  return connected;
+}
+
+function setConnected(next: boolean): void {
+  if (connected === next) return;
+  connected = next;
+  notifyChange();
+}
+
+/**
+ * True when a thrown error means the request never reached the server (fetch
+ * itself failed: offline, DNS, TLS). An ApiError means the server responded, so
+ * we are online even if it rejected the request.
+ */
+function isNetworkError(err: unknown): boolean {
+  return !(err instanceof ApiError);
+}
+
+/**
  * An error that should stop the flush and be retried later rather than marking the
  * entry permanently failed: a dropped connection, an expired session, rate
  * limiting, or a server error. Everything else from the server (400/402/403/409/
@@ -87,6 +116,9 @@ export async function flush(): Promise<number> {
   for (const op of ops) {
     try {
       await sendOp(op);
+      // A successful upload proves we are online; flip now (not after the pull at
+      // the end) so the "Syncing N" state is visible while the queue drains.
+      setConnected(true);
       await db.transaction("rw", db.outbox, db.entries, async () => {
         await db.outbox.update(op.opId, { status: "done", lastError: undefined });
         const e = await db.entries.get(op.entryId);
@@ -140,7 +172,11 @@ async function sendOp(op: OutboxOp): Promise<void> {
  * immediate rerun if a trigger arrived while a sync was in flight.
  */
 export async function syncNow(): Promise<void> {
-  if (!isOnline()) return;
+  if (!isOnline()) {
+    // navigator is reliable in the negative: if it says offline, we are.
+    setConnected(false);
+    return;
+  }
   if (syncing) {
     rerun = true;
     return;
@@ -148,12 +184,13 @@ export async function syncNow(): Promise<void> {
   syncing = true;
   try {
     const confirmed = await flush();
-    // Pull to refresh the cache and replace any just-confirmed estimates with the
-    // server's authoritative rows. Tolerate a failed pull (e.g. went offline).
+    // Pull refreshes the cache and doubles as the connectivity probe: reaching
+    // the server (even a rejection) means online; a network failure means not.
     try {
       await pull();
-    } catch {
-      /* keep local state; next trigger retries */
+      setConnected(true);
+    } catch (err) {
+      setConnected(!isNetworkError(err));
     }
     void confirmed;
   } finally {
@@ -174,6 +211,9 @@ export function startSync(): void {
   started = true;
 
   window.addEventListener("online", () => void syncNow());
+  // Reflect a dropped connection immediately; syncNow re-probes on "online"
+  // because that event can fire before the internet is actually reachable.
+  window.addEventListener("offline", () => setConnected(false));
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") void syncNow();
   });

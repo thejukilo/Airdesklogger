@@ -7,7 +7,7 @@ import { StreetAutocomplete } from "../components/AddressAutocomplete";
 import { getBiometry, runBiometric } from "../lib/biometric";
 import { usePrices, formatPrice } from "../lib/prices";
 import { Capacitor } from "@capacitor/core";
-import { repo, ref, syncNow, subscribeChange, type LocalEntry } from "../lib/offline";
+import { repo, ref, syncNow, subscribeChange, isConnected, type LocalEntry } from "../lib/offline";
 
 // User-facing documentation destinations for the Import API. Point these at the
 // published docs once a public docs URL exists.
@@ -1072,12 +1072,13 @@ function SyncCard() {
   const [errors, setErrors] = useState<LocalEntry[]>([]);
   const [last, setLast] = useState<string | null>(null);
   const [ready, setReady] = useState(true);
-  const [online, setOnline] = useState<boolean>(typeof navigator === "undefined" ? true : navigator.onLine !== false);
+  const [online, setOnline] = useState<boolean>(isConnected());
   const [syncing, setSyncing] = useState(false);
 
   useEffect(() => {
     let alive = true;
     const refresh = () => {
+      setOnline(isConnected());
       void Promise.all([repo.syncCounts(), repo.listErrors(), repo.lastSyncedAt(), ref.isReferenceReady()]).then(
         ([c, errs, l, r]) => {
           if (!alive) return;
@@ -1090,17 +1091,16 @@ function SyncCard() {
     };
     refresh();
     const unsub = subscribeChange(refresh);
-    const goOnline = () => setOnline(true);
-    const goOffline = () => setOnline(false);
-    window.addEventListener("online", goOnline);
-    window.addEventListener("offline", goOffline);
+    // navigator events give an instant nudge; isConnected() is the source of truth.
+    window.addEventListener("online", refresh);
+    window.addEventListener("offline", refresh);
     // Keep the relative "last synced" label fresh while the page stays open.
     const tick = setInterval(refresh, 30_000);
     return () => {
       alive = false;
       unsub();
-      window.removeEventListener("online", goOnline);
-      window.removeEventListener("offline", goOffline);
+      window.removeEventListener("online", refresh);
+      window.removeEventListener("offline", refresh);
       clearInterval(tick);
     };
   }, []);

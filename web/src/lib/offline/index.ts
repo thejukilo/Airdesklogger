@@ -15,7 +15,7 @@ import { ensureReferenceData } from "./reference";
 export * as repo from "./repo";
 export * as ref from "./reference";
 export { subscribeChange } from "./db";
-export { syncNow } from "./sync";
+export { syncNow, isConnected } from "./sync";
 export type { SyncStatus, LocalEntry } from "./db";
 
 /**

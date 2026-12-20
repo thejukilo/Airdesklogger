@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { repo, ref, subscribeChange, syncNow } from "../lib/offline";
+import { repo, ref, subscribeChange, syncNow, isConnected } from "../lib/offline";
 
 /**
  * Compact status pill for offline logging. Reads from the local cache and
@@ -15,11 +15,12 @@ import { repo, ref, subscribeChange, syncNow } from "../lib/offline";
 export function SyncIndicator() {
   const [counts, setCounts] = useState<{ pending: number; error: number }>({ pending: 0, error: 0 });
   const [ready, setReady] = useState(true);
-  const [online, setOnline] = useState<boolean>(typeof navigator === "undefined" ? true : navigator.onLine !== false);
+  const [online, setOnline] = useState<boolean>(isConnected());
 
   useEffect(() => {
     let alive = true;
     const refresh = () => {
+      setOnline(isConnected());
       void repo.syncCounts().then((c) => {
         if (alive) setCounts(c);
       });
@@ -29,15 +30,14 @@ export function SyncIndicator() {
     };
     refresh();
     const unsub = subscribeChange(refresh);
-    const goOnline = () => setOnline(true);
-    const goOffline = () => setOnline(false);
-    window.addEventListener("online", goOnline);
-    window.addEventListener("offline", goOffline);
+    // navigator events give an instant nudge; isConnected() is the source of truth.
+    window.addEventListener("online", refresh);
+    window.addEventListener("offline", refresh);
     return () => {
       alive = false;
       unsub();
-      window.removeEventListener("online", goOnline);
-      window.removeEventListener("offline", goOffline);
+      window.removeEventListener("online", refresh);
+      window.removeEventListener("offline", refresh);
     };
   }, []);
 
