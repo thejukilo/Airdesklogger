@@ -661,14 +661,21 @@ export async function listEntriesForPilot(
  * being amended (excludeEntryId). Endpoints touch: a flight landing exactly when
  * another departs does not overlap.
  */
+export interface OverlappingFlight {
+  entryId: string;
+  date: string;
+  /** A signed (locked) clashing entry cannot be voided, so it cannot be replaced. */
+  locked: boolean;
+}
+
 export async function findOverlappingFlight(
   pilotId: string,
   startIso: string,
   endIso: string,
   excludeEntryId?: string,
-): Promise<string | null> {
+): Promise<OverlappingFlight | null> {
   const { rows } = await getPool().query(
-    `SELECT v.content->'columns'->>'date' AS date
+    `SELECT e.id, e.locked, v.content->'columns'->>'date' AS date
        FROM flight_entries e
        JOIN flight_entry_versions v ON v.entry_id = e.id AND v.version_no = e.current_version
       WHERE e.pilot_id = $1 AND e.voided = false
@@ -679,7 +686,9 @@ export async function findOverlappingFlight(
       LIMIT 1`,
     [pilotId, startIso, endIso, excludeEntryId ?? null],
   );
-  return rows[0] ? (rows[0].date as string) : null;
+  return rows[0]
+    ? { entryId: rows[0].id as string, date: rows[0].date as string, locked: Boolean(rows[0].locked) }
+    : null;
 }
 
 /**

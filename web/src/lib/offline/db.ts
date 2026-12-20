@@ -32,6 +32,9 @@ export interface LocalEntry extends EntryRow {
   deviceCreatedAt: string;
   /** Last error from a failed sync attempt, surfaced to the holder. */
   syncError?: string;
+  /** Set when the server rejected this entry as overlapping one already in the
+   * logbook, so the UI can offer a keep-existing / replace resolution. */
+  conflict?: { kind: "overlap"; entryId: string; date: string; locked: boolean };
 }
 
 /** Only creates are queued in this first slice; amend/delete stay online-only. */

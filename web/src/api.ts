@@ -29,9 +29,15 @@ export function setToken(token: string | null): void {
 
 export class ApiError extends Error {
   status: number;
-  constructor(status: number, message: string) {
+  /** Machine-readable code from the server's first issue (e.g. "OVERLAP"), when present. */
+  code?: string;
+  /** The parsed error body, for callers that need structured detail. */
+  body?: unknown;
+  constructor(status: number, message: string, opts: { code?: string; body?: unknown } = {}) {
     super(message);
     this.status = status;
+    this.code = opts.code;
+    this.body = opts.body;
   }
 }
 
@@ -72,7 +78,7 @@ async function request<T>(path: string, init: RequestInit = {}, attempt = 0): Pr
   recordServerDate(res.headers.get("date"), startedAt, Date.now());
   const text = await res.text();
 
-  let body: { error?: string; issues?: Array<{ message?: string }> } = {};
+  let body: { error?: string; code?: string; issues?: Array<{ message?: string; code?: string }>; overlap?: unknown } = {};
   if (text) {
     try {
       body = JSON.parse(text);
@@ -112,8 +118,9 @@ async function request<T>(path: string, init: RequestInit = {}, attempt = 0): Pr
     // A 401 on a request we sent a token with means the session is no longer
     // valid: drop it and let the app send the user back to sign in.
     if (res.status === 401 && token) onUnauthorized?.();
-    const message = body?.error ?? body?.issues?.[0]?.message ?? `Request failed (${res.status})`;
-    throw new ApiError(res.status, message);
+    const issue = body?.issues?.[0];
+    const message = body?.error ?? issue?.message ?? `Request failed (${res.status})`;
+    throw new ApiError(res.status, message, { code: issue?.code ?? body?.code, body });
   }
   return body as T;
 }

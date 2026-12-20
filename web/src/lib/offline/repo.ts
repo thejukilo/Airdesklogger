@@ -92,7 +92,7 @@ export async function retryFailed(): Promise<void> {
     for (const op of failed) {
       await db.outbox.update(op.opId, { status: "pending", lastError: undefined });
       const e = await db.entries.get(op.entryId);
-      if (e) await db.entries.update(op.entryId, { syncStatus: "pending", syncError: undefined });
+      if (e) await db.entries.update(op.entryId, { syncStatus: "pending", syncError: undefined, conflict: undefined });
     }
   });
   notifyChange();
@@ -110,7 +110,7 @@ export async function retryOne(entryId: string): Promise<void> {
     const ops = (await db.outbox.toArray()).filter((o) => o.entryId === entryId);
     for (const op of ops) await db.outbox.update(op.opId, { status: "pending", lastError: undefined });
     const e = await db.entries.get(entryId);
-    if (e) await db.entries.update(entryId, { syncStatus: "pending", syncError: undefined });
+    if (e) await db.entries.update(entryId, { syncStatus: "pending", syncError: undefined, conflict: undefined });
   });
   notifyChange();
   void syncNow();

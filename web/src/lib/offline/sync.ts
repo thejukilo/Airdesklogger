@@ -90,7 +90,7 @@ export async function flush(): Promise<number> {
       await db.transaction("rw", db.outbox, db.entries, async () => {
         await db.outbox.update(op.opId, { status: "done", lastError: undefined });
         const e = await db.entries.get(op.entryId);
-        if (e) await db.entries.update(op.entryId, { syncStatus: "synced", syncError: undefined });
+        if (e) await db.entries.update(op.entryId, { syncStatus: "synced", syncError: undefined, conflict: undefined });
       });
       confirmed += 1;
       notifyChange();
@@ -103,11 +103,22 @@ export async function flush(): Promise<number> {
         break;
       }
       // The server rejected this entry on its merits. Flag it and move on so one
-      // bad entry does not block the rest of the queue.
+      // bad entry does not block the rest of the queue. An overlap rejection
+      // carries the clashing entry, so the UI can offer a keep-existing /
+      // replace resolution instead of a bare error.
+      const overlap =
+        err instanceof ApiError && err.code === "OVERLAP" && err.body && typeof err.body === "object"
+          ? (err.body as { overlap?: { entryId: string; date: string; locked: boolean } }).overlap
+          : undefined;
       await db.transaction("rw", db.outbox, db.entries, async () => {
         await db.outbox.update(op.opId, { status: "failed", attempts: op.attempts + 1, lastError: message });
         const e = await db.entries.get(op.entryId);
-        if (e) await db.entries.update(op.entryId, { syncStatus: "error", syncError: message });
+        if (e)
+          await db.entries.update(op.entryId, {
+            syncStatus: "error",
+            syncError: message,
+            conflict: overlap ? { kind: "overlap", ...overlap } : undefined,
+          });
       });
       notifyChange();
     }

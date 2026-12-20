@@ -1,6 +1,23 @@
 import { useEffect, useState } from "react";
+import * as api from "../api";
 import { repo, subscribeChange } from "../lib/offline";
 import type { LocalEntry } from "../lib/offline";
+
+/**
+ * Resolve a "same flight logged twice" overlap by keeping this device's version:
+ * void the clashing entry already in the logbook (an audited action the server
+ * refuses for a signed entry), then re-queue this one so it syncs into its place.
+ * The two can never both be kept, because a pilot cannot be on two flights at once.
+ */
+async function replaceWith(e: LocalEntry): Promise<void> {
+  if (e.conflict?.kind !== "overlap" || e.conflict.locked) return;
+  try {
+    await api.deleteEntry(e.conflict.entryId);
+    await repo.retryOne(e.id);
+  } catch {
+    // Leave it in the list; the message stays actionable (for example a transient error).
+  }
+}
 
 /**
  * Surfaces entries the server refused to accept when they tried to sync, and lets
@@ -48,31 +65,68 @@ export function SyncErrorsBanner() {
         copy held on this device.
       </p>
       <ul className="mt-3 space-y-3">
-        {errors.map((e) => (
-          <li
-            key={e.id}
-            className="flex flex-col gap-1 border-t border-red-100 pt-3 first:border-0 first:pt-0"
-          >
-            <span className="font-mono text-[13px] text-red-900">{entryLabel(e)}</span>
-            {e.syncError && <span className="text-[13px] text-red-700">{e.syncError}</span>}
-            <span className="mt-0.5 flex gap-4">
-              <button
-                type="button"
-                onClick={() => void repo.retryOne(e.id)}
-                className="text-[13px] font-medium text-red-700 underline underline-offset-2 hover:text-red-900"
-              >
-                Retry
-              </button>
-              <button
-                type="button"
-                onClick={() => void repo.discardLocal(e.id)}
-                className="text-[13px] font-medium text-red-700 underline underline-offset-2 hover:text-red-900"
-              >
-                Discard
-              </button>
-            </span>
-          </li>
-        ))}
+        {errors.map((e) => {
+          const overlap = e.conflict?.kind === "overlap" ? e.conflict : null;
+          return (
+            <li
+              key={e.id}
+              className="flex flex-col gap-1 border-t border-red-100 pt-3 first:border-0 first:pt-0"
+            >
+              <span className="font-mono text-[13px] text-red-900">{entryLabel(e)}</span>
+              {overlap ? (
+                <>
+                  <span className="text-[13px] text-red-700">
+                    This looks like the same flight as one already in your logbook (
+                    {overlap.date}). A pilot cannot be on two flights at once, so only one can be
+                    kept.
+                  </span>
+                  <span className="mt-0.5 flex flex-wrap gap-4">
+                    <button
+                      type="button"
+                      onClick={() => void repo.discardLocal(e.id)}
+                      className="text-[13px] font-medium text-red-700 underline underline-offset-2 hover:text-red-900"
+                    >
+                      Keep the saved one
+                    </button>
+                    {overlap.locked ? (
+                      <span className="text-[13px] text-red-700">
+                        The saved entry is signed. Open it to amend instead.
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => void replaceWith(e)}
+                        className="text-[13px] font-medium text-red-700 underline underline-offset-2 hover:text-red-900"
+                      >
+                        Replace it with this one
+                      </button>
+                    )}
+                  </span>
+                </>
+              ) : (
+                <>
+                  {e.syncError && <span className="text-[13px] text-red-700">{e.syncError}</span>}
+                  <span className="mt-0.5 flex gap-4">
+                    <button
+                      type="button"
+                      onClick={() => void repo.retryOne(e.id)}
+                      className="text-[13px] font-medium text-red-700 underline underline-offset-2 hover:text-red-900"
+                    >
+                      Retry
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void repo.discardLocal(e.id)}
+                      className="text-[13px] font-medium text-red-700 underline underline-offset-2 hover:text-red-900"
+                    >
+                      Discard
+                    </button>
+                  </span>
+                </>
+              )}
+            </li>
+          );
+        })}
       </ul>
     </div>
   );
