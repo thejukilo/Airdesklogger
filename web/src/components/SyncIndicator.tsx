@@ -1,20 +1,21 @@
 import { useEffect, useState } from "react";
-import { repo, ref, subscribeChange, syncNow, isConnected } from "../lib/offline";
+import { repo, subscribeChange, syncNow, isConnected } from "../lib/offline";
 
 /**
- * Compact status pill for offline logging. Reads from the local cache and
- * refreshes on every sync change. States, in priority order:
+ * Compact sync-status pill. Reads from the local cache and refreshes on every
+ * sync change. States, in priority order:
  *   - rejected entries that need attention (with a Retry);
  *   - offline (and how many entries are waiting to upload);
  *   - syncing entries up;
- *   - online and all synced: "Offline ready" once the on-device reference data is
- *     loaded, or "Preparing offline" while it is still importing (first run or
- *     after an app update). The ready state reassures the pilot they can carry on
- *     logging with no connection.
+ *   - online and all synced: "Synced".
+ *
+ * This chip shows plain connection/sync status only. The "you can keep logging
+ * offline" reassurance (whether the on-device reference data is loaded) lives in
+ * the Account sync panel, where it has room to be explained without confusing a
+ * pilot who is currently online.
  */
 export function SyncIndicator() {
   const [counts, setCounts] = useState<{ pending: number; error: number }>({ pending: 0, error: 0 });
-  const [ready, setReady] = useState(true);
   const [online, setOnline] = useState<boolean>(isConnected());
 
   useEffect(() => {
@@ -23,9 +24,6 @@ export function SyncIndicator() {
       setOnline(isConnected());
       void repo.syncCounts().then((c) => {
         if (alive) setCounts(c);
-      });
-      void ref.isReferenceReady().then((r) => {
-        if (alive) setReady(r);
       });
     };
     refresh();
@@ -82,23 +80,13 @@ export function SyncIndicator() {
     );
   }
 
-  // Online and all synced. Show readiness for offline logging.
-  if (!ready) {
-    return (
-      <span className="inline-flex items-center gap-2 rounded-[4px] bg-slate-50 px-2.5 py-1 font-mono text-[11px] font-medium text-slate-600 ring-1 ring-slate-200">
-        <span className="h-1.5 w-1.5 rounded-full bg-slate-400" aria-hidden />
-        Preparing offline...
-      </span>
-    );
-  }
-
   return (
     <span
-      title="Your logbook and reference data are on this device. You can keep logging with no connection."
+      title="Your logbook is up to date on this device."
       className="inline-flex items-center gap-2 rounded-[4px] bg-green-50 px-2.5 py-1 font-mono text-[11px] font-medium text-green-700 ring-1 ring-green-200"
     >
       <span className="h-1.5 w-1.5 rounded-full bg-green-500" aria-hidden />
-      Offline ready
+      Synced
     </span>
   );
 }
