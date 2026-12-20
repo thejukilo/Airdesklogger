@@ -23,6 +23,7 @@
     "seed:aircraft-europe": "tsx src/db/seedAircraft.ts --europe",
     "seed:simulators": "tsx src/db/seedSimulators.ts",
     "import:simulators": "tsx src/db/importSimulators.ts",
+    "build:refdata": "tsx scripts/build-refdata.ts",
     "demo": "tsx src/demo.ts",
     "dev:setup": "tsx --env-file=scripts/dev/dev.env scripts/dev/setup.ts",
     "dev:api": "tsx --env-file=scripts/dev/dev.env scripts/dev/server.ts",

@@ -274,9 +274,25 @@ export async function prepareFlightEntry(
 
   const startIso = new Date(Math.min(...input.legs.map((l) => l.departureTime.getTime()))).toISOString();
   const endIso = new Date(Math.max(...input.legs.map((l) => l.arrivalTime.getTime()))).toISOString();
-  const clashDate = await findOverlappingFlight(pilotId, startIso, endIso, opts.excludeEntryId);
-  if (clashDate) {
-    return { ok: false, status: 422, body: { valid: false, issues: [{ field: "legs", message: `This flight overlaps an existing entry on ${clashDate}. A pilot cannot be on two flights at the same time.` }] } };
+  const clash = await findOverlappingFlight(pilotId, startIso, endIso, opts.excludeEntryId);
+  if (clash) {
+    return {
+      ok: false,
+      status: 422,
+      body: {
+        valid: false,
+        issues: [
+          {
+            field: "legs",
+            code: "OVERLAP",
+            message: `This flight overlaps an existing entry on ${clash.date}. A pilot cannot be on two flights at the same time.`,
+          },
+        ],
+        // Structured clash info so an offline client can offer a resolution
+        // (keep the existing flight, or replace it with this one).
+        overlap: { entryId: clash.entryId, date: clash.date, locked: clash.locked },
+      },
+    };
   }
 
   return { ok: true, input, derived: result.derived };

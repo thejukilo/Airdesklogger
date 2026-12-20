@@ -4,6 +4,7 @@
  *   PGHOST=/tmp PGUSER=postgres PGDATABASE=airdesklogger npm test
  */
 
+import { randomUUID } from "node:crypto";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { migrate } from "../src/db/migrate.js";
 import { getPool, closePool } from "../src/db/pool.js";
@@ -19,6 +20,7 @@ import {
   voidEntry,
   listEntriesForPilot,
   getEntryMeta,
+  EntryConflictError,
 } from "../src/db/repository.js";
 import { validateEntry } from "../src/domain/validation.js";
 import { verifyChain } from "../src/domain/hashChain.js";
@@ -65,6 +67,39 @@ describe.skipIf(!hasDb)("repository (integration)", () => {
     const cur = await getCurrentVersion(created.entryId);
     expect(cur.version_no).toBe(0);
     expect(cur.content_hash).toBe(created.contentHash);
+  });
+
+  it("a client-supplied id makes create idempotent: a replay never duplicates", async () => {
+    const pilot = await createPilot("Offline Pilot");
+    const input = entryFor(pilot);
+    const derived = validateEntry(input).derived!;
+    const clientId = randomUUID();
+
+    const first = await createEntry(input, derived, pilot, "initial entry", { clientId });
+    expect(first.entryId).toBe(clientId);
+    expect(first.idempotent).toBeFalsy();
+
+    // Replaying the same create (lost response, resumed outbox) must be a no-op.
+    const replay = await createEntry(input, derived, pilot, "initial entry", { clientId });
+    expect(replay.entryId).toBe(clientId);
+    expect(replay.idempotent).toBe(true);
+
+    // Exactly one entry, one version, one CREATE ledger record for this id.
+    const mine = await listEntriesForPilot(pilot);
+    expect(mine.filter((e) => e.id === clientId)).toHaveLength(1);
+    const creates = (await getLedger()).filter((r) => r.entryId === clientId && r.eventType === "CREATE");
+    expect(creates).toHaveLength(1);
+  });
+
+  it("rejects a client id that already belongs to another holder", async () => {
+    const owner = await createPilot("Id Owner");
+    const other = await createPilot("Id Thief");
+    const clientId = randomUUID();
+
+    await createEntry(entryFor(owner), validateEntry(entryFor(owner)).derived!, owner, "initial entry", { clientId });
+    await expect(
+      createEntry(entryFor(other), validateEntry(entryFor(other)).derived!, other, "initial entry", { clientId }),
+    ).rejects.toBeInstanceOf(EntryConflictError);
   });
 
   it("amends into a new immutable version (history preserved, not overwritten)", async () => {
