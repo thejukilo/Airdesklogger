@@ -296,6 +296,8 @@ export interface EntryRow {
   /** True when the holder has voided this entry. Only present when includeVoided is requested. */
   voided?: boolean;
   voided_at?: string | null;
+  /** Client-side offline-sync state. Never sent by the server; set by the local cache. */
+  syncStatus?: "synced" | "pending" | "error";
 }
 
 export function listEntries(opts: { includeVoided?: boolean } = {}): Promise<{ entries: EntryRow[] }> {
@@ -335,8 +337,11 @@ export interface NewEntryRequest {
   attributeDetails?: AttributeDetails;
 }
 
-export function createEntry(input: NewEntryRequest): Promise<{ entryId: string }> {
-  return request("/entries", { method: "POST", body: JSON.stringify(input) });
+export function createEntry(input: NewEntryRequest, clientId?: string): Promise<{ entryId: string }> {
+  // When offline logging mints the entry id client-side, it is sent in the body so
+  // the server upserts idempotently (a replayed create cannot duplicate the entry).
+  const body = clientId ? { ...input, id: clientId } : input;
+  return request("/entries", { method: "POST", body: JSON.stringify(body) });
 }
 
 export function amendEntry(id: string, input: NewEntryRequest & { reason?: string }): Promise<{ entryId: string }> {

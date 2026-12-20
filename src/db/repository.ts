@@ -141,6 +141,21 @@ export interface CreatedEntry {
   entryId: string;
   versionNo: number;
   contentHash: string;
+  /** True when a client-supplied id already existed, so this create was a no-op replay. */
+  idempotent?: boolean;
+}
+
+/**
+ * Thrown when a create supplies a client id that already belongs to a different
+ * holder. Random v4 UUIDs make this effectively impossible in normal use; it is
+ * a guard against a client replaying someone else's id. The handler maps it to a
+ * 409 so no other holder's entry is touched or revealed.
+ */
+export class EntryConflictError extends Error {
+  constructor(message = "Entry id already in use.") {
+    super(message);
+    this.name = "EntryConflictError";
+  }
 }
 
 export async function createEntry(
@@ -152,11 +167,59 @@ export async function createEntry(
     /** Runs inside the creating transaction after the entry is inserted; a
      * throw rolls the whole entry back (used for atomic import idempotency). */
     afterInsert?: (client: PoolClient, entryId: string) => Promise<void>;
+    /**
+     * A client-generated UUID for offline logging. When present the create is
+     * idempotent on that id: replaying it (flaky network, resumed sync outbox,
+     * double submit) never produces a duplicate entry. The id is identity only;
+     * it is never part of the hashed content or the ledger payload.
+     */
+    clientId?: string;
   } = {},
 ): Promise<CreatedEntry> {
   return withTransaction(async (client) => {
     const content = buildVersionContent(input, derived);
     const contentHash = hashContent(content);
+
+    if (opts.clientId) {
+      const inserted = await client.query(
+        `INSERT INTO flight_entries (id, pilot_id, current_version) VALUES ($1, $2, 0)
+         ON CONFLICT (id) DO NOTHING
+         RETURNING id`,
+        [opts.clientId, input.pilotId],
+      );
+      if (inserted.rows.length === 0) {
+        // The id already exists: this is a replayed create. Confirm it belongs to
+        // this holder, then return the existing entry untouched (no second
+        // version row, no second ledger record).
+        const { rows: existing } = await client.query(
+          "SELECT pilot_id, current_version FROM flight_entries WHERE id = $1",
+          [opts.clientId],
+        );
+        if (existing.length === 0 || existing[0].pilot_id !== input.pilotId) {
+          throw new EntryConflictError();
+        }
+        const versionNo = Number(existing[0].current_version);
+        const { rows: ver } = await client.query(
+          "SELECT content_hash FROM flight_entry_versions WHERE entry_id = $1 AND version_no = $2",
+          [opts.clientId, versionNo],
+        );
+        return {
+          entryId: opts.clientId,
+          versionNo,
+          contentHash: (ver[0]?.content_hash as string | undefined) ?? contentHash,
+          idempotent: true,
+        };
+      }
+
+      await client.query(
+        `INSERT INTO flight_entry_versions (entry_id, version_no, content, content_hash, change_reason, created_by)
+         VALUES ($1, 0, $2, $3, $4, $5)`,
+        [opts.clientId, content, contentHash, reason, actorId],
+      );
+      await appendLedger(client, { eventType: "CREATE", entryId: opts.clientId, payloadHash: contentHash, actorId });
+      if (opts.afterInsert) await opts.afterInsert(client, opts.clientId);
+      return { entryId: opts.clientId, versionNo: 0, contentHash };
+    }
 
     const { rows } = await client.query(
       "INSERT INTO flight_entries (pilot_id, current_version) VALUES ($1, 0) RETURNING id",
