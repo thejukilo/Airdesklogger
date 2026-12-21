@@ -6,6 +6,14 @@
     <title>Airdeck Log</title>
     <link rel="icon" type="image/svg+xml" href="/airdeck-mark.svg" />
     <meta name="theme-color" content="#0c1522" />
+    <!-- Installable PWA: let iOS/iPadOS add the app to the Home Screen and run it
+         standalone. An installed (A2HS) PWA is exempt from Safari's 7-day eviction
+         of script-writable storage, so unsynced offline entries survive. -->
+    <link rel="apple-touch-icon" href="/apple-touch-icon-180x180.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Airdeck" />
   </head>
   <body>
     <div id="root"></div>
